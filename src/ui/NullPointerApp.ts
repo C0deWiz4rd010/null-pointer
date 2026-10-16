@@ -16,6 +16,7 @@ import {
 import { SaveService, browserStorage } from '../game/meta/SaveService';
 import type { DraftItem, RunStats, CombatSnapshot, ModuleDefinition } from '../game/combat/CombatSystem';
 import { PixiRenderer } from '../renderer/PixiRenderer';
+import { nextFxLevel, type FxLevel } from '../core/fx';
 import { soundSystem } from '../audio/SoundSystem';
 
 const MAP_NODE_META: Record<NodeType, { icon: string; title: string; sub: string; reward: string }> = {
@@ -111,6 +112,7 @@ export class NullPointerApp {
     this.shell.appendChild(this.moduleSelectOverlay);
     this.shell.appendChild(this.helpOverlay);
     await this.renderer.attach(this.boardHost);
+    this.renderer.setFxLevel(this.currentFxLevel());
 
     this.renderer.onHexClick((hex) => {
       const snap = this.combat.snapshot();
@@ -999,11 +1001,21 @@ export class NullPointerApp {
   // ── Screen shake ───────────────────────────────────────────────────────────
 
   private triggerScreenShake(): void {
-    this.shell.classList.remove('screen-shake');
-    void this.shell.offsetWidth;
-    this.shell.classList.add('screen-shake');
     this.renderer.screenShake(5);
-    setTimeout(() => this.shell.classList.remove('screen-shake'), 400);
+  }
+
+  private currentFxLevel(): FxLevel {
+    if (this.meta.settings.fx) return this.meta.settings.fx;
+    const reduce = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    return reduce ? 'off' : 'full';
+  }
+
+  private cycleFxLevel(): FxLevel {
+    const next = nextFxLevel(this.currentFxLevel());
+    this.meta = { ...this.meta, settings: { ...this.meta.settings, fx: next } };
+    this.save.saveMeta(this.meta);
+    this.renderer.setFxLevel(next);
+    return next;
   }
 
   // ── Toasts / banners ───────────────────────────────────────────────────────
@@ -1100,6 +1112,7 @@ export class NullPointerApp {
       if (enemy.phaseTwo && !this.prevEnemyPhaseTwo.has(enemy.id)) {
         this.prevEnemyPhaseTwo.add(enemy.id);
         soundSystem.playPhaseTwo();
+        this.renderer.phaseShift(enemy.position);
       }
     }
 
@@ -1647,7 +1660,13 @@ export class NullPointerApp {
     endTurn.disabled = !snap.canEndTurn;
     endTurn.addEventListener('click', () => { this.combat.endTurn(); soundSystem.playEndTurn(); this.flushDamageEvents(); this.render(); });
 
-    actions.append(muteBtn, deckBtn, endTurn);
+    const fxLabel = () => `FX: ${this.currentFxLevel().toUpperCase()}`;
+    const fxBtn = document.createElement('button');
+    fxBtn.className = 'action-button';
+    fxBtn.textContent = fxLabel();
+    fxBtn.title = 'Visual effects: full (CRT, glow, particles) / low / off (also respects reduced motion)';
+    fxBtn.addEventListener('click', () => { this.cycleFxLevel(); fxBtn.textContent = fxLabel(); });
+    actions.append(muteBtn, fxBtn, deckBtn, endTurn);
     header.append(title, actions);
     return header;
   }

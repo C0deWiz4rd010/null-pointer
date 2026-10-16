@@ -374,8 +374,11 @@ button { font: inherit; }
 
 .board-shell {
   position: relative;
-  min-height: 460px;
+  height: clamp(380px, 64vh, 720px);
   padding: 10px;
+  /* The canvas has an explicit pixel size; never let it hold the grid column open. */
+  min-width: 0;
+  overflow: hidden;
 }
 
 .board-shell canvas {
@@ -901,7 +904,7 @@ button { font: inherit; }
 /* ── Responsive ──────────────────────────────────────────────────────────── */
 
 @media (max-width: 1100px) {
-  .layout { grid-template-columns: 1fr; }
+  .layout { grid-template-columns: minmax(0, 1fr); }
   .hud { max-height: none; }
 }
 
@@ -1704,3 +1707,13 @@ button { font: inherit; }
 .run-reward-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 10px; border: 1px solid rgba(0, 229, 255, 0.18); background: rgba(4, 10, 22, 0.8); word-break: break-all; }
 .run-reward-row.achievement { color: var(--warn); border-color: rgba(255, 220, 0, 0.4); }
 @media (max-width: 720px) { .records { grid-template-columns: 1fr; } }
+
+/* ── Reduced motion ──────────────────────────────────────────────────────── */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+}

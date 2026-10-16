@@ -1,3 +1,7 @@
+import '@fontsource/vt323/400.css';
+import '@fontsource/fira-code/400.css';
+import '@fontsource/fira-code/500.css';
+import '@fontsource/fira-code/700.css';
 import './styles.css';
 import { NullPointerApp } from './ui/NullPointerApp';
 

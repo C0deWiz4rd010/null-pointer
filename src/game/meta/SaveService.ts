@@ -1,4 +1,5 @@
 import { META_VERSION, defaultMeta, type MetaState } from './Meta';
+import { isFxLevel } from '../../core/fx';
 import type { RunSave } from '../combat/CombatSystem';
 
 /** The subset of the Web Storage API the game needs (lets tests inject a fake). */
@@ -59,7 +60,7 @@ export function migrateMeta(raw: unknown): MetaState {
       enemiesDefeated: Math.floor(num(totals.enemiesDefeated, 0)),
     },
     daily,
-    settings: { muted: settings.muted === true },
+    settings: { muted: settings.muted === true, ...(isFxLevel(settings.fx) ? { fx: settings.fx } : {}) },
   };
 }
 

@@ -5,6 +5,7 @@ import type { CardDefinition, CardEffect, FieldAddress, StatusInstance, StatusKi
 import type { CardCondition } from '../cards/types';
 import { canUpgrade, upgradeCard, UPGRADE_SUFFIX } from '../cards/upgrades';
 import type { EventEffect } from '../data/events';
+import { classifyIntent, type IntentKind } from './intents';
 import { PATTERN_ENEMIES, type EnemyAction, type EnemyTemplate, type EnemyTier } from './enemies';
 import {
   ACT_SCALE,
@@ -320,6 +321,8 @@ export interface CombatSnapshot {
   selectedCardId: string | null;
   enemyIntent: string;
   enemyIntents: string[];
+  /** Category of each entry in `enemyIntents` (same order), for board telegraphs. */
+  enemyIntentKinds: IntentKind[];
   grid: HexGrid;
   canEndTurn: boolean;
   playability: Record<string, CardPlayability>;
@@ -599,6 +602,7 @@ export class CombatSystem {
       selectedCardId: this.selectedCardId,
       enemyIntent: intents[0] ?? 'IDLE',
       enemyIntents: intents,
+      enemyIntentKinds: intents.map(classifyIntent),
       grid: this.grid,
       canEndTurn: !combatOver,
       playability: Object.fromEntries(this.hand.map((card) => [card.id, this.evaluateCardPlayability(card)])),

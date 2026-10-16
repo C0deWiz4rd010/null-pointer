@@ -1,70 +1,191 @@
-import { Application, Container, Graphics, Text } from 'pixi.js';
+import { Application, BLEND_MODES, BlurFilter, Container, Graphics, Rectangle, Text, type Filter } from 'pixi.js';
+import type { FxLevel } from '../core/fx';
 import type { CombatSnapshot, DamageEvent } from '../game/combat/CombatSystem';
+import type { IntentKind } from '../game/combat/intents';
 import { sameHex, type HexPos } from '../game/grid/HexGrid';
+import { createCrtFilter } from './crt';
+import { crtUnwarp } from './crtMath';
+import {
+  DEFAULT_TILE_BG,
+  DEFAULT_TILE_BORDER,
+  PARTICLE_GLYPHS,
+  PLAYER_GLYPH,
+  enemyGlyph,
+  fieldAccentColor,
+  fieldBgColor,
+} from './glyphs';
+import {
+  axialToPixel,
+  computeLayout,
+  formatCell,
+  hexKey,
+  hexPoints,
+  pixelToHex,
+  type HexLayout,
+  type Point,
+} from './hexGeometry';
+import { TweenPool, damp, easeOutCubic, pulse } from './tween';
+
+type FighterSnapshot = CombatSnapshot['player'];
+
+const PLAYER_COLOR = 0x00ff88;
+const ENEMY_COLOR = 0xff00ff;
+const ENEMY_P2_COLOR = 0xff2244;
+const FONT_UI = 'Fira Code';
+const FONT_DISPLAY = 'VT323';
+
+interface TileView {
+  cell: HexPos;
+  gfx: Graphics;
+  label: Text;
+  hint: Text;
+  key: string;
+  pulsing: boolean;
+}
+
+interface EntityView {
+  id: string;
+  isPlayer: boolean;
+  container: Container;
+  glow: Graphics;
+  rings: Graphics;
+  body: Graphics;
+  flashGfx: Graphics;
+  icon: Text;
+  bar: Graphics;
+  armorText: Text;
+  p2Text: Text;
+  pos: HexPos;
+  x: number;
+  y: number;
+  tx: number;
+  ty: number;
+  lungeX: number;
+  lungeY: number;
+  hp: number;
+  maxHp: number;
+  hpShown: number;
+  flash: number;
+  bobPhase: number;
+  scale: number;
+  staticKey: string;
+  layoutVersion: number;
+  color: number;
+}
+
+interface Particle {
+  text: Text;
+  vx: number;
+  vy: number;
+  life: number;
+  maxLife: number;
+  gravity: number;
+}
+
+interface Threat {
+  fromId: string;
+  kind: IntentKind;
+}
 
 interface FloatingTextEntry {
   text: Text;
   baseY: number;
-  startTime: number;
+  age: number;
 }
+
+interface AmbientColumn {
+  text: Text;
+  speed: number;
+  span: number;
+}
+
+const THREAT_COLOR: Partial<Record<IntentKind, number>> = { attack: 0xff3355, debuff: 0xffdd00 };
 
 export class PixiRenderer {
   private readonly app = new Application({
     antialias: true,
     backgroundAlpha: 0,
+    resolution: Math.min(2, window.devicePixelRatio || 1),
+    autoDensity: true,
   });
 
-  private readonly layer = new Container();
-
-  private readonly entities = new Container();
-
+  // Scene layers (back to front)
+  private readonly world = new Container();
+  private readonly ambientLayer = new Container();
+  private readonly tileLayer = new Container();
+  private readonly glowLayer = new Container();
+  private readonly telegraphGfx = new Graphics();
+  private readonly entityLayer = new Container();
+  private readonly fxLayer = new Container();
   private readonly floatingLayer = new Container();
 
-  private centerX = 0;
+  private readonly tweens = new TweenPool();
+  private readonly tiles = new Map<string, TileView>();
+  private readonly entities = new Map<string, EntityView>();
+  private particles: Particle[] = [];
+  private floatingTexts: FloatingTextEntry[] = [];
+  private ambient: AmbientColumn[] = [];
 
-  private centerY = 0;
+  private layout: HexLayout = { centerX: 0, centerY: 0, radius: 0 };
+  private layoutVersion = 0;
+  private width = 0;
+  private height = 0;
 
-  private hexRadius = 0;
+  private fx: FxLevel = 'full';
+  private crt: Filter | null = null;
+  private glowBlur = new BlurFilter(7, 2);
+  private time = 0;
 
+  private snapshot: CombatSnapshot | null = null;
+  private validTargets: HexPos[] = [];
+  private hover: HexPos | null = null;
+  private threats: Threat[] = [];
   private hexClickCallback: ((pos: HexPos) => void) | null = null;
 
-  private floatingTexts: FloatingTextEntry[] = [];
+  private shakeMagnitude = 0;
+  private shakeTime = 0;
+
+  // ── Setup ──────────────────────────────────────────────────────────────────
 
   async attach(host: HTMLElement): Promise<void> {
-    this.app.renderer.resize(host.clientWidth || 900, host.clientHeight || 560);
-    const canvas = this.app.view as HTMLCanvasElement;
-    if (canvas.parentElement !== host) {
-      host.prepend(canvas);
-    }
-    this.app.stage.addChild(this.layer);
-    this.app.stage.addChild(this.entities);
-    this.app.stage.addChild(this.floatingLayer);
+    await loadFonts();
 
-    // Animate floating damage numbers
-    this.app.ticker.add(() => {
-      const now = Date.now();
-      const DURATION = 1100;
-      for (const ft of this.floatingTexts) {
-        const age = now - ft.startTime;
-        const t = age / DURATION;
-        ft.text.alpha = Math.max(0, 1 - t * t);
-        ft.text.y = ft.baseY - t * 38;
-        ft.text.scale.set(1 + t * 0.25);
-      }
-      this.floatingTexts = this.floatingTexts.filter((ft) => {
-        const alive = Date.now() - ft.startTime < DURATION;
-        if (!alive) this.floatingLayer.removeChild(ft.text);
-        return alive;
-      });
-    });
+    const canvas = this.app.view as HTMLCanvasElement;
+    if (canvas.parentElement !== host) host.prepend(canvas);
+    canvas.style.display = 'block';
+
+    this.app.stage.addChild(this.world);
+    this.world.addChild(this.ambientLayer, this.tileLayer, this.glowLayer, this.telegraphGfx, this.entityLayer, this.fxLayer, this.floatingLayer);
+
+    this.resizeTo(host.clientWidth || 900, host.clientHeight || 560);
+    this.applyFxLevel();
+
+    if (typeof ResizeObserver !== 'undefined') {
+      new ResizeObserver((entries) => {
+        const box = entries[0]?.contentRect;
+        if (box && box.width > 0 && box.height > 0) this.resizeTo(box.width, box.height);
+      }).observe(host);
+    }
+
+    this.app.ticker.add(this.update);
 
     canvas.addEventListener('click', (e) => {
       if (!this.hexClickCallback) return;
-      const rect = canvas.getBoundingClientRect();
-      const sx = e.clientX - rect.left;
-      const sy = e.clientY - rect.top;
-      const hex = this.screenToHex(sx, sy);
+      const hex = this.hexAt(e.clientX, e.clientY, canvas);
       if (hex) this.hexClickCallback(hex);
+    });
+    canvas.addEventListener('pointermove', (e) => {
+      const hex = this.hexAt(e.clientX, e.clientY, canvas);
+      const same = hex === null ? this.hover === null : this.hover !== null && sameHex(hex, this.hover);
+      if (same) return;
+      this.hover = hex;
+      canvas.style.cursor = hex && this.validTargets.some((h) => sameHex(h, hex)) ? 'pointer' : 'default';
+      if (this.snapshot) this.syncTiles(this.snapshot);
+    });
+    canvas.addEventListener('pointerleave', () => {
+      if (this.hover === null) return;
+      this.hover = null;
+      if (this.snapshot) this.syncTiles(this.snapshot);
     });
   }
 
@@ -72,67 +193,83 @@ export class PixiRenderer {
     this.hexClickCallback = callback;
   }
 
-  /** Expanding ring / flash effect when an enemy dies. */
+  setFxLevel(level: FxLevel): void {
+    if (level === this.fx) return;
+    this.fx = level;
+    this.applyFxLevel();
+  }
+
+  getFxLevel(): FxLevel {
+    return this.fx;
+  }
+
+  private applyFxLevel(): void {
+    const full = this.fx === 'full';
+    if (full && !this.crt) this.crt = createCrtFilter(this.width, this.height);
+    this.world.filters = full && this.crt ? [this.crt] : null;
+    this.glowLayer.filters = full ? [this.glowBlur] : null;
+    this.ambientLayer.visible = full;
+    if (this.fx === 'off') {
+      this.clearTransientFx();
+      this.snapEntities();
+    }
+  }
+
+  private resizeTo(width: number, height: number): void {
+    this.width = Math.max(1, Math.floor(width));
+    this.height = Math.max(1, Math.floor(height));
+    this.app.renderer.resize(this.width, this.height);
+    this.layout = computeLayout(this.width, this.height);
+    this.layoutVersion += 1;
+    this.world.filterArea = new Rectangle(0, 0, this.width, this.height);
+    if (this.crt) this.crt.uniforms.uRes = [this.width, this.height];
+    this.rebuildAmbient();
+    if (this.snapshot) this.render(this.snapshot, this.validTargets);
+  }
+
+  private hexAt(clientX: number, clientY: number, canvas: HTMLCanvasElement): HexPos | null {
+    const rect = canvas.getBoundingClientRect();
+    let sx = clientX - rect.left;
+    let sy = clientY - rect.top;
+    if (this.fx === 'full') {
+      const p = crtUnwarp(sx, sy, rect.width || this.width, rect.height || this.height);
+      sx = p.x;
+      sy = p.y;
+    }
+    const grid = this.snapshot?.grid;
+    return pixelToHex(sx, sy, this.layout, grid ? (pos) => grid.isInside(pos) : undefined);
+  }
+
+  // ── Public effects API ─────────────────────────────────────────────────────
+
+  /** Expanding ring and data burst when an enemy dies. */
   triggerDeathFlash(pos: HexPos): void {
-    if (this.hexRadius === 0) return;
-    const point = axialToPixel(pos, this.centerX, this.centerY, this.hexRadius);
-    const ring = new Graphics()
-      .lineStyle(3, 0xff2244, 1)
-      .drawCircle(0, 0, this.hexRadius * 0.5);
-    ring.position.set(point.x, point.y);
-    this.entities.addChild(ring);
-
-    const fill = new Graphics()
-      .beginFill(0xff2244, 0.45)
-      .drawCircle(0, 0, this.hexRadius * 0.5)
-      .endFill();
-    fill.position.set(point.x, point.y);
-    this.entities.addChild(fill);
-
-    let t = 0;
-    const FRAMES = 18;
-    const tick = () => {
-      t += 1;
-      const progress = t / FRAMES;
-      const s = 1 + progress * 1.4;
-      ring.scale.set(s);
-      fill.scale.set(s);
-      ring.alpha = 1 - progress;
-      fill.alpha = (1 - progress) * 0.5;
-      if (t >= FRAMES) {
-        this.entities.removeChild(ring);
-        this.entities.removeChild(fill);
-        this.app.ticker.remove(tick);
-      }
-    };
-    this.app.ticker.add(tick);
+    if (this.layout.radius === 0) return;
+    const p = axialToPixel(pos, this.layout);
+    this.shockwave(p, 0xff2244, 1.4);
+    this.burst(p, 0xff2244, 26, 170);
+    this.shake(5);
   }
 
-  /** Brief screen-shake effect on the Pixi stage. */
+  /** Big shockwave when a boss enters phase two. */
+  phaseShift(pos: HexPos): void {
+    if (this.layout.radius === 0) return;
+    const p = axialToPixel(pos, this.layout);
+    this.shockwave(p, 0xff2244, 2.4);
+    this.shockwave(p, 0xffdd00, 1.6);
+    this.burst(p, 0xff2244, 30, 220);
+    this.shake(7);
+  }
+
+  /** Brief screen shake. Overlapping calls never stack; the stronger one wins. */
   screenShake(intensity = 5): void {
-    const { stage } = this.app;
-    const origX = stage.x;
-    const origY = stage.y;
-    let frame = 0;
-    const FRAMES = 10;
-    const tick = () => {
-      frame += 1;
-      const mag = intensity * (1 - frame / FRAMES);
-      stage.x = origX + (Math.random() - 0.5) * mag * 2;
-      stage.y = origY + (Math.random() - 0.5) * mag * 2;
-      if (frame >= FRAMES) {
-        stage.x = origX;
-        stage.y = origY;
-        this.app.ticker.remove(tick);
-      }
-    };
-    this.app.ticker.add(tick);
+    this.shake(intensity);
   }
 
-  /** Add a floating damage/heal number anchored to a hex position. */
+  /** Floating damage / heal number plus hit feedback (flash, sparks, beam, lunge). */
   addFloatingText(pos: HexPos, amount: number, kind: DamageEvent['kind']): void {
-    if (this.hexRadius === 0) return;
-    const point = axialToPixel(pos, this.centerX, this.centerY, this.hexRadius);
+    if (this.layout.radius === 0) return;
+    const p = axialToPixel(pos, this.layout);
 
     let color: number;
     let prefix: string;
@@ -140,9 +277,10 @@ export class PixiRenderer {
     else if (kind === 'self') { color = 0xff9900; prefix = '-'; }
     else { color = 0xff4d5c; prefix = '-'; }
 
+    const size = Math.max(22, Math.min(40, this.layout.radius * 0.55));
     const label = new Text(`${prefix}${amount}`, {
-      fontFamily: 'VT323',
-      fontSize: 32,
+      fontFamily: FONT_DISPLAY,
+      fontSize: size,
       fill: color,
       dropShadow: true,
       dropShadowColor: 0x000000,
@@ -150,328 +288,528 @@ export class PixiRenderer {
       dropShadowAlpha: 0.8,
     });
     label.anchor.set(0.5);
-    const baseY = point.y - 24;
-    label.position.set(point.x + (Math.random() - 0.5) * 20, baseY);
+    const baseY = p.y - this.layout.radius * 0.4;
+    label.position.set(p.x + (Math.random() - 0.5) * 20, baseY);
     this.floatingLayer.addChild(label);
-    this.floatingTexts.push({ text: label, baseY, startTime: Date.now() });
+    this.floatingTexts.push({ text: label, baseY, age: 0 });
+
+    const view = this.viewAt(pos);
+    if (kind === 'heal') {
+      this.burst({ x: p.x, y: p.y }, 0x00ff88, 8, 70, -40);
+      return;
+    }
+    if (view) view.flash = 1;
+    this.burst(p, kind === 'self' ? 0xff9900 : 0xff4d5c, Math.min(14, 5 + Math.round(amount / 3)), 120);
+    if (kind === 'hit') this.attackFx(pos, view?.isPlayer ?? false);
+    if (amount >= 12) this.shake(Math.min(6, 2 + amount / 8));
   }
 
+  // ── Scene sync ─────────────────────────────────────────────────────────────
+
   render(snapshot: CombatSnapshot, validTargetHexes: HexPos[] = []): void {
-    const width = this.app.renderer.width;
-    const height = this.app.renderer.height;
-    this.centerX = width / 2;
-    this.centerY = height / 2 + 10;
-    this.hexRadius = Math.min(width, height) / 9;
+    if (this.width === 0) return;
+    this.snapshot = snapshot;
+    this.validTargets = validTargetHexes;
+    this.syncTiles(snapshot);
+    this.syncEntities(snapshot);
+    this.syncThreats(snapshot);
+  }
 
-    const { centerX, centerY } = this;
-    const radius = this.hexRadius;
+  private tileState(snapshot: CombatSnapshot, cell: HexPos): {
+    key: string; bg: number; border: number; borderAlpha: number; borderWidth: number;
+    label: string; labelColor: number; hint: string; hintColor: number; pulsing: boolean;
+  } {
+    const selectedCard = snapshot.selectedCardId ? snapshot.hand.find((c) => c.id === snapshot.selectedCardId) ?? null : null;
+    const aoeRange = selectedCard?.target === 'aoe' ? selectedCard.range ?? { min: 0, max: 2 } : null;
 
-    this.layer.removeChildren();
-    this.entities.removeChildren();
+    const isEnemyCell = snapshot.enemies.some((en) => en.hp > 0 && sameHex(cell, en.position));
+    const isValidTarget = this.validTargets.some((h) => sameHex(h, cell));
+    const isPlayerCell = sameHex(cell, snapshot.player.position);
+    const fieldCell = snapshot.fieldCells.find((fc) => sameHex(fc.pos, cell));
+    const isHover = this.hover !== null && sameHex(this.hover, cell);
+    const isAoeEnemyTarget = aoeRange !== null && isEnemyCell
+      ? this.validTargets.some((anchor) => {
+          const dist = snapshot.grid.distance(anchor, cell);
+          return dist >= aoeRange.min && dist <= aoeRange.max;
+        })
+      : false;
 
-    const selectedCard = snapshot.selectedCardId
-      ? snapshot.hand.find((c) => c.id === snapshot.selectedCardId) ?? null
-      : null;
-    const isAoeMode = selectedCard?.target === 'aoe';
-    const aoeRange = isAoeMode ? (selectedCard!.range ?? { min: 0, max: 2 }) : null;
+    let bg = DEFAULT_TILE_BG;
+    if (isAoeEnemyTarget) bg = 0x3a0a2b;
+    else if (isEnemyCell) bg = 0x2a0818;
+    else if (isPlayerCell) bg = 0x062214;
+    else if (fieldCell) bg = fieldBgColor(fieldCell.address);
+    if (isValidTarget && isHover) bg = 0x2a2a08;
 
+    let border = DEFAULT_TILE_BORDER;
+    let borderAlpha = 0.18;
+    let borderWidth = 1.5;
+    if (isValidTarget) { border = 0xffff00; borderAlpha = isHover ? 1 : 0.9; borderWidth = isHover ? 4 : 3; }
+    else if (isAoeEnemyTarget) { border = 0xff00ff; borderAlpha = 0.8; borderWidth = 3; }
+    else if (isPlayerCell) { border = 0x00ff88; borderAlpha = 0.5; borderWidth = 2; }
+    else if (isEnemyCell) { border = 0xff4466; borderAlpha = 0.5; borderWidth = 2; }
+    else if (fieldCell) { border = fieldAccentColor(fieldCell.address); borderAlpha = 0.55; borderWidth = 2; }
+    else if (isHover) { borderAlpha = 0.4; }
+
+    const label = fieldCell ? fieldCell.address : formatCell(cell);
+    const labelColor = fieldCell ? fieldAccentColor(fieldCell.address) : 0x4ab8a0;
+    let hint = '';
+    let hintColor = 0xffff00;
+    if (isAoeEnemyTarget) { hint = 'IN BLAST'; hintColor = 0xff00ff; }
+    else if (isValidTarget && fieldCell) { hint = 'TARGET'; hintColor = 0xffff00; }
+
+    const key = [bg, border, borderAlpha, borderWidth, label, labelColor, hint, this.layoutVersion].join('|');
+    return { key, bg, border, borderAlpha, borderWidth, label, labelColor, hint, hintColor, pulsing: isValidTarget || isAoeEnemyTarget };
+  }
+
+  private syncTiles(snapshot: CombatSnapshot): void {
+    const { radius } = this.layout;
     for (const cell of snapshot.grid.cells) {
-      const point = axialToPixel(cell, centerX, centerY, radius);
-      const isEnemyCell = snapshot.enemies.some((en) => en.hp > 0 && sameHex(cell, en.position));
-      const isValidTarget = validTargetHexes.some((h) => sameHex(h, cell));
-      const isPlayerCell = sameHex(cell, snapshot.player.position);
-      const fieldCell = snapshot.fieldCells.find((fc) => sameHex(fc.pos, cell));
+      const id = hexKey(cell);
+      let view = this.tiles.get(id);
+      if (!view) {
+        view = this.createTile(cell);
+        this.tiles.set(id, view);
+      }
+      const state = this.tileState(snapshot, cell);
+      view.pulsing = state.pulsing;
+      if (view.key === state.key) continue;
+      view.key = state.key;
 
-      const isAoeEnemyTarget = isAoeMode && isEnemyCell && aoeRange !== null
-        ? validTargetHexes.some((anchor) => {
-            const dist = snapshot.grid.distance(anchor, cell);
-            return dist >= aoeRange!.min && dist <= aoeRange!.max;
-          })
-        : false;
+      const p = axialToPixel(cell, this.layout);
+      view.gfx.position.set(p.x, p.y);
+      const origin = { x: 0, y: 0 };
+      view.gfx.clear()
+        .lineStyle(state.borderWidth, state.border, state.borderAlpha)
+        .beginFill(state.bg, 0.95)
+        .drawPolygon(hexPoints(origin, radius))
+        .endFill()
+        .lineStyle(1, state.border, state.borderAlpha * 0.35)
+        .drawPolygon(hexPoints(origin, radius * 0.84));
 
-      // Background fill per cell type
-      let bgColor = 0x0a1622;
-      if (isAoeEnemyTarget) bgColor = 0x3a0a2b;
-      else if (isEnemyCell) bgColor = 0x2a0818;
-      else if (isPlayerCell) bgColor = 0x062214;
-      else if (fieldCell) bgColor = fieldBgColor(fieldCell.address);
+      view.label.text = state.label;
+      view.label.style.fill = state.labelColor;
+      view.label.style.fontSize = Math.max(10, Math.min(16, radius * 0.24));
+      view.hint.text = state.hint;
+      view.hint.visible = state.hint !== '';
+      view.hint.style.fill = state.hintColor;
+      view.hint.style.fontSize = Math.max(9, Math.min(12, radius * 0.17));
+      view.hint.position.set(0, radius * 0.4);
+    }
+  }
 
-      let borderColor = 0x1affd5;
-      let borderAlpha = 0.18;
-      let borderWidth = 1.5;
-      if (isValidTarget) { borderColor = 0xffff00; borderAlpha = 0.9; borderWidth = 3; }
-      else if (isAoeEnemyTarget) { borderColor = 0xff00ff; borderAlpha = 0.8; borderWidth = 3; }
-      else if (isPlayerCell) { borderColor = 0x00ff88; borderAlpha = 0.5; borderWidth = 2; }
-      else if (isEnemyCell) { borderColor = 0xff4466; borderAlpha = 0.5; borderWidth = 2; }
-      else if (fieldCell) { borderColor = fieldBorderColor(fieldCell.address); borderAlpha = 0.55; borderWidth = 2; }
+  private createTile(cell: HexPos): TileView {
+    const gfx = new Graphics();
+    const label = new Text('', { fontFamily: FONT_UI, fontSize: 12, fill: 0x4ab8a0 });
+    label.anchor.set(0.5);
+    const hint = new Text('', { fontFamily: FONT_UI, fontSize: 9, fill: 0xffff00 });
+    hint.anchor.set(0.5);
+    gfx.addChild(label, hint);
+    this.tileLayer.addChild(gfx);
+    return { cell, gfx, label, hint, key: '', pulsing: false };
+  }
 
-      const tile = new Graphics()
-        .lineStyle(borderWidth, borderColor, borderAlpha)
-        .beginFill(bgColor, 0.95)
-        .drawPolygon(hexPoints(point, radius))
-        .endFill();
-      this.layer.addChild(tile);
+  private syncEntities(snapshot: CombatSnapshot): void {
+    const seen = new Set<string>();
+    const fighters: Array<{ f: FighterSnapshot; isPlayer: boolean }> = [
+      { f: snapshot.player, isPlayer: true },
+      ...snapshot.enemies.filter((e) => e.hp > 0).map((f) => ({ f, isPlayer: false })),
+    ];
 
-      // Cell label
-      const cellLabel = fieldCell ? fieldCell.address : formatCell(cell);
-      const labelColor = fieldCell ? fieldAddressColor(fieldCell.address) : 0x4ab8a0;
-      const label = new Text(cellLabel, {
-        fontFamily: 'Fira Code',
-        fontSize: fieldCell ? 10 : 12,
-        fill: labelColor,
-      });
-      label.anchor.set(0.5);
-      label.position.set(point.x, point.y);
-      this.layer.addChild(label);
+    for (const { f, isPlayer } of fighters) {
+      seen.add(f.id);
+      let view = this.entities.get(f.id);
+      const target = axialToPixel(f.position, this.layout);
+      if (!view) {
+        view = this.createEntity(f.id, isPlayer);
+        view.x = view.tx = target.x;
+        view.y = view.ty = target.y;
+        this.entities.set(f.id, view);
+        this.spawnIn(view);
+      }
+      view.pos = { ...f.position };
+      view.tx = target.x;
+      view.ty = target.y;
+      view.hp = f.hp;
+      view.maxHp = f.maxHp;
+      this.refreshEntityStatic(view, f);
+      if (this.fx === 'off') { view.x = view.tx; view.y = view.ty; view.hpShown = view.hp; }
+      this.drawBar(view);
+      this.placeEntity(view);
+    }
 
-      if (isAoeEnemyTarget) {
-        const hint = new Text('IN BLAST', { fontFamily: 'Fira Code', fontSize: 8, fill: 0xff00ff });
-        hint.anchor.set(0.5);
-        hint.position.set(point.x, point.y + 16);
-        this.layer.addChild(hint);
-      } else if (isValidTarget && fieldCell) {
-        const hint = new Text('TARGET', { fontFamily: 'Fira Code', fontSize: 8, fill: 0xffff00 });
-        hint.anchor.set(0.5);
-        hint.position.set(point.x, point.y + 16);
-        this.layer.addChild(hint);
+    for (const [id, view] of [...this.entities]) {
+      if (seen.has(id)) continue;
+      this.entities.delete(id);
+      this.dissolve(view);
+    }
+  }
+
+  private createEntity(id: string, isPlayer: boolean): EntityView {
+    const container = new Container();
+    const glow = new Graphics();
+    glow.blendMode = BLEND_MODES.ADD;
+    const rings = new Graphics();
+    const body = new Graphics();
+    const flashGfx = new Graphics();
+    const icon = new Text(isPlayer ? PLAYER_GLYPH : enemyGlyph(id), { fontFamily: FONT_UI, fontSize: 18, fontWeight: '700', fill: 0x050f15 });
+    icon.anchor.set(0.5);
+    const bar = new Graphics();
+    const armorText = new Text('', { fontFamily: FONT_UI, fontSize: 11, fill: 0x88ccff });
+    armorText.anchor.set(0.5);
+    const p2Text = new Text('!!', { fontFamily: FONT_DISPLAY, fontSize: 18, fill: 0xff2244 });
+    p2Text.anchor.set(0.5);
+    p2Text.visible = false;
+
+    container.addChild(rings, bar, body, flashGfx, icon, armorText, p2Text);
+    this.glowLayer.addChild(glow);
+    this.entityLayer.addChild(container);
+
+    return {
+      id, isPlayer, container, glow, rings, body, flashGfx, icon, bar, armorText, p2Text,
+      pos: { q: 0, r: 0 }, x: 0, y: 0, tx: 0, ty: 0, lungeX: 0, lungeY: 0,
+      hp: 0, maxHp: 1, hpShown: -1, flash: 0, bobPhase: Math.random() * Math.PI * 2, scale: 1,
+      staticKey: '', layoutVersion: -1, color: isPlayer ? PLAYER_COLOR : ENEMY_COLOR,
+    };
+  }
+
+  /** Redraws the parts of an entity that only change with status, phase, armor or layout. */
+  private refreshEntityStatic(view: EntityView, f: FighterSnapshot): void {
+    const color = view.isPlayer ? PLAYER_COLOR : f.phaseTwo ? ENEMY_P2_COLOR : ENEMY_COLOR;
+    const statusKey = f.statuses.filter((s) => s.value > 0).map((s) => s.kind).sort().join(',');
+    const key = `${color}|${f.phaseTwo ? 1 : 0}|${statusKey}|${f.armor}|${this.layoutVersion}`;
+    if (key === view.staticKey) return;
+    view.staticKey = key;
+    view.layoutVersion = this.layoutVersion;
+    view.color = color;
+    const r = this.layout.radius;
+
+    view.glow.clear().beginFill(color, f.phaseTwo ? 0.5 : 0.3).drawCircle(0, 0, r * 0.58).endFill();
+    view.body.clear().beginFill(color, 0.9).drawCircle(0, 0, r * 0.32).endFill();
+    view.flashGfx.clear().beginFill(0xffffff, 1).drawCircle(0, 0, r * 0.34).endFill();
+    view.flashGfx.alpha = 0;
+
+    view.icon.style.fontSize = Math.max(14, Math.min(30, r * 0.4));
+
+    const has = (kind: string) => f.statuses.some((s) => s.kind === kind && s.value > 0);
+    view.rings.clear();
+    if (has('burn')) view.rings.lineStyle(2.5, 0xff4422, 0.88).drawCircle(0, 0, r * 0.44);
+    if (has('vulnerable')) view.rings.lineStyle(2.5, 0xffdd00, 0.8).drawCircle(0, 0, r * 0.47);
+    if (has('root')) view.rings.lineStyle(2, 0x9999bb, 0.75).drawCircle(0, 0, r * 0.5);
+    if (has('regen')) view.rings.lineStyle(2, 0x00ff88, 0.55).drawCircle(0, 0, r * 0.53);
+    if (has('shieldBreak')) view.rings.lineStyle(2, 0xff8800, 0.7).drawCircle(0, 0, r * 0.42);
+
+    view.armorText.visible = f.armor > 0;
+    view.armorText.text = `[${f.armor}]`;
+    view.armorText.style.fontSize = Math.max(10, Math.min(15, r * 0.2));
+    view.armorText.position.set(r * 0.5, -r * 0.45);
+
+    view.p2Text.visible = Boolean(f.phaseTwo);
+    view.p2Text.position.set(-r * 0.5, -r * 0.45);
+  }
+
+  private drawBar(view: EntityView): void {
+    const r = this.layout.radius;
+    const width = r * 1.1;
+    const height = Math.max(5, r * 0.085);
+    const y = r * 0.52;
+    const shown = Math.max(0, view.hpShown < 0 ? view.hp : view.hpShown);
+    const fraction = Math.max(0, Math.min(1, shown / Math.max(1, view.maxHp)));
+    const real = Math.max(0, Math.min(1, view.hp / Math.max(1, view.maxHp)));
+    const color = real > 0.5 ? 0x00ff88 : real > 0.25 ? 0xffaa00 : 0xff3344;
+    view.bar.clear()
+      .beginFill(0x0a1a10, 0.85).drawRect(-width / 2, y, width, height).endFill()
+      // The pale "trail" shows recently lost HP draining away.
+      .beginFill(0xffffff, 0.35).drawRect(-width / 2, y, width * fraction, height).endFill()
+      .beginFill(color, 0.95).drawRect(-width / 2, y, width * Math.min(fraction, real), height).endFill();
+  }
+
+  private placeEntity(view: EntityView): void {
+    view.container.position.set(view.x + view.lungeX, view.y + view.lungeY);
+    view.glow.position.set(view.x + view.lungeX, view.y + view.lungeY);
+    view.container.scale.set(view.scale);
+    view.glow.scale.set(view.scale);
+  }
+
+  private spawnIn(view: EntityView): void {
+    if (this.fx === 'off') return;
+    view.scale = 0.2;
+    view.container.alpha = 0;
+    this.tweens.add(260, (t) => {
+      view.scale = 0.2 + 0.8 * t;
+      view.container.alpha = t;
+      view.glow.alpha = t;
+    }, undefined, easeOutCubic);
+  }
+
+  private dissolve(view: EntityView): void {
+    const finish = () => {
+      view.container.destroy({ children: true });
+      view.glow.destroy();
+    };
+    if (this.fx === 'off') { finish(); return; }
+    this.tweens.add(260, (t) => {
+      view.scale = 1 - 0.6 * t;
+      view.container.alpha = 1 - t;
+      view.glow.alpha = 1 - t;
+      this.placeEntity(view);
+    }, finish);
+  }
+
+  private viewAt(pos: HexPos): EntityView | undefined {
+    for (const v of this.entities.values()) if (sameHex(v.pos, pos)) return v;
+    return undefined;
+  }
+
+  private syncThreats(snapshot: CombatSnapshot): void {
+    const living = snapshot.enemies.filter((e) => e.hp > 0);
+    this.threats = [];
+    living.forEach((enemy, i) => {
+      const kind = snapshot.enemyIntentKinds[i];
+      if (kind === 'attack' || kind === 'debuff') this.threats.push({ fromId: enemy.id, kind });
+    });
+  }
+
+  // ── Effects ────────────────────────────────────────────────────────────────
+
+  private attackFx(targetPos: HexPos, targetIsPlayer: boolean): void {
+    if (this.fx === 'off') return;
+    const player = [...this.entities.values()].find((v) => v.isPlayer);
+    const attacker = targetIsPlayer ? [...this.entities.values()].find((v) => !v.isPlayer) : player;
+    const target = axialToPixel(targetPos, this.layout);
+    if (!attacker) return;
+    const from = { x: attacker.x, y: attacker.y };
+    const color = targetIsPlayer ? 0xff3355 : 0x1affd5;
+
+    const beam = new Graphics();
+    this.fxLayer.addChild(beam);
+    this.tweens.add(200, (t) => {
+      beam.clear()
+        .lineStyle(Math.max(1, 5 * (1 - t)), color, 0.9 * (1 - t))
+        .moveTo(from.x, from.y)
+        .lineTo(target.x, target.y);
+    }, () => beam.destroy());
+
+    // Lunge toward the target and back.
+    const dx = target.x - from.x;
+    const dy = target.y - from.y;
+    const len = Math.hypot(dx, dy) || 1;
+    const reach = Math.min(14, this.layout.radius * 0.28);
+    this.tweens.add(170, (t) => {
+      attacker.lungeX = (dx / len) * reach * pulse(t);
+      attacker.lungeY = (dy / len) * reach * pulse(t);
+    }, () => { attacker.lungeX = 0; attacker.lungeY = 0; });
+  }
+
+  private shockwave(p: Point, color: number, maxScale: number): void {
+    if (this.fx === 'off') return;
+    const ring = new Graphics().lineStyle(3, color, 1).drawCircle(0, 0, this.layout.radius * 0.5);
+    ring.position.set(p.x, p.y);
+    this.fxLayer.addChild(ring);
+    this.tweens.add(380, (t) => {
+      ring.scale.set(1 + (maxScale - 1) * t * 1.6);
+      ring.alpha = 1 - t;
+    }, () => ring.destroy(), easeOutCubic);
+  }
+
+  private burst(p: Point, color: number, count: number, speed: number, gravity = 90): void {
+    if (this.fx === 'off') return;
+    const max = this.fx === 'full' ? 150 : 60;
+    const n = this.fx === 'full' ? count : Math.ceil(count / 2);
+    for (let i = 0; i < n && this.particles.length < max; i += 1) {
+      const glyph = PARTICLE_GLYPHS[Math.floor(Math.random() * PARTICLE_GLYPHS.length)];
+      const text = new Text(glyph, { fontFamily: FONT_UI, fontSize: 12 + Math.random() * 6, fontWeight: '700', fill: color });
+      text.anchor.set(0.5);
+      text.position.set(p.x, p.y);
+      this.fxLayer.addChild(text);
+      const angle = Math.random() * Math.PI * 2;
+      const v = speed * (0.35 + Math.random() * 0.65);
+      const life = 0.4 + Math.random() * 0.35;
+      this.particles.push({ text, vx: Math.cos(angle) * v, vy: Math.sin(angle) * v, life, maxLife: life, gravity });
+    }
+  }
+
+  private shake(intensity: number): void {
+    if (this.fx === 'off') return;
+    this.shakeMagnitude = Math.max(this.shakeMagnitude, Math.min(10, intensity));
+    this.shakeTime = 0;
+  }
+
+  private clearTransientFx(): void {
+    this.tweens.clear();
+    for (const p of this.particles) p.text.destroy();
+    this.particles = [];
+    for (const f of this.floatingTexts) f.text.destroy();
+    this.floatingTexts = [];
+    this.fxLayer.removeChildren().forEach((c) => c.destroy());
+    this.shakeMagnitude = 0;
+    this.world.position.set(0, 0);
+  }
+
+  private snapEntities(): void {
+    for (const v of this.entities.values()) {
+      v.x = v.tx; v.y = v.ty; v.lungeX = 0; v.lungeY = 0; v.scale = 1; v.hpShown = v.hp;
+      v.container.alpha = 1; v.glow.alpha = 1;
+      this.drawBar(v);
+      this.placeEntity(v);
+    }
+  }
+
+  private rebuildAmbient(): void {
+    for (const col of this.ambient) col.text.destroy();
+    this.ambient = [];
+    this.ambientLayer.removeChildren();
+    const spacing = 34;
+    const count = Math.max(4, Math.floor(this.width / spacing));
+    const rows = Math.ceil(this.height / 16) + 6;
+    for (let i = 0; i < count; i += 1) {
+      let s = '';
+      for (let r = 0; r < rows; r += 1) s += `${Math.random() < 0.5 ? '0' : '1'}\n`;
+      const text = new Text(s.trimEnd(), { fontFamily: FONT_UI, fontSize: 13, fill: 0x1affd5, lineHeight: 16 });
+      text.alpha = 0.04 + Math.random() * 0.07;
+      text.position.set(i * spacing + 6, -Math.random() * this.height);
+      this.ambientLayer.addChild(text);
+      this.ambient.push({ text, speed: 14 + Math.random() * 30, span: rows * 16 });
+    }
+  }
+
+  // ── Frame update ───────────────────────────────────────────────────────────
+
+  private readonly update = (): void => {
+    const dtMs = Math.min(100, this.app.ticker.deltaMS);
+    const dt = dtMs / 1000;
+    this.time += dt;
+    this.tweens.tick(dtMs);
+
+    const animated = this.fx !== 'off';
+
+    for (const v of this.entities.values()) {
+      if (animated) {
+        v.x = damp(v.x, v.tx, 14, dt);
+        v.y = damp(v.y, v.ty, 14, dt);
+        const prevShown = v.hpShown;
+        v.hpShown = damp(v.hpShown < 0 ? v.hp : v.hpShown, v.hp, 5, dt);
+        if (v.hpShown !== prevShown) this.drawBar(v);
+      }
+      const bob = this.fx === 'full' ? Math.sin(this.time * 2 + v.bobPhase) * 1.5 : 0;
+      v.container.position.set(v.x + v.lungeX, v.y + v.lungeY + bob);
+      v.glow.position.set(v.x + v.lungeX, v.y + v.lungeY + bob);
+      v.glow.alpha = 0.75 + (this.fx === 'full' ? Math.sin(this.time * 3 + v.bobPhase) * 0.25 : 0);
+      if (v.flash > 0) {
+        v.flash = Math.max(0, v.flash - dt * 4.5);
+        v.flashGfx.alpha = v.flash * 0.9;
       }
     }
 
-    // Render player entity
-    this.entities.addChild(
-      makeEntity(snapshot.player.position, centerX, centerY, radius, 0x00ff88, '◈', {
-        hp: snapshot.player.hp,
-        maxHp: snapshot.player.maxHp,
-        armor: snapshot.player.armor,
-        isPlayer: true,
-        statuses: snapshot.player.statuses,
-      }),
-    );
+    if (animated) {
+      for (const t of this.tiles.values()) {
+        t.gfx.alpha = t.pulsing ? 0.82 + Math.sin(this.time * 6) * 0.18 : 1;
+      }
+    }
 
-    // Render enemies
-    for (const en of snapshot.enemies) {
-      if (en.hp <= 0) continue;
-      const glyph = enemyGlyph(en.archetype);
-      const color = en.phaseTwo ? 0xff2244 : 0xff00ff;
-      this.entities.addChild(
-        makeEntity(en.position, centerX, centerY, radius, color, glyph, {
-          hp: en.hp,
-          maxHp: en.maxHp,
-          armor: en.armor,
-          isPlayer: false,
-          phaseTwo: en.phaseTwo,
-          statuses: en.statuses,
-        }),
-      );
+    this.updateParticles(dt);
+    this.updateFloating(dt);
+    this.updateTelegraphs();
+    this.updateAmbient(dt);
+    this.updateShake(dt);
+    if (this.crt) this.crt.uniforms.uTime = this.time;
+  };
+
+  private updateParticles(dt: number): void {
+    if (this.particles.length === 0) return;
+    this.particles = this.particles.filter((p) => {
+      p.life -= dt;
+      if (p.life <= 0) { p.text.destroy(); return false; }
+      p.vy += p.gravity * dt;
+      p.text.x += p.vx * dt;
+      p.text.y += p.vy * dt;
+      p.text.alpha = Math.min(1, (p.life / p.maxLife) * 1.6);
+      return true;
+    });
+  }
+
+  private updateFloating(dt: number): void {
+    if (this.floatingTexts.length === 0) return;
+    const DURATION = 1.1;
+    this.floatingTexts = this.floatingTexts.filter((ft) => {
+      ft.age += dt;
+      const t = ft.age / DURATION;
+      if (t >= 1) { ft.text.destroy(); return false; }
+      ft.text.alpha = Math.max(0, 1 - t * t);
+      ft.text.y = ft.baseY - t * 38;
+      ft.text.scale.set(1 + t * 0.25);
+      return true;
+    });
+  }
+
+  private updateTelegraphs(): void {
+    const g = this.telegraphGfx;
+    g.clear();
+    if (this.threats.length === 0 || !this.snapshot) return;
+    const player = [...this.entities.values()].find((v) => v.isPlayer);
+    if (!player) return;
+    const animated = this.fx !== 'off';
+    const r = this.layout.radius;
+
+    for (const threat of this.threats) {
+      const from = this.entities.get(threat.fromId);
+      if (!from) continue;
+      const color = THREAT_COLOR[threat.kind] ?? 0xff3355;
+      const dx = player.x - from.x;
+      const dy = player.y - from.y;
+      const len = Math.hypot(dx, dy);
+      if (len < 1) continue;
+      const ux = dx / len;
+      const uy = dy / len;
+      // Dashed line between the edges of the two entities; dashes crawl toward the target.
+      const start = r * 0.42;
+      const end = len - r * 0.5;
+      const dash = 9;
+      const gap = 7;
+      const offset = animated ? (this.time * 34) % (dash + gap) : 0;
+      g.lineStyle(2, color, 0.55);
+      for (let d = start - offset; d < end; d += dash + gap) {
+        const a = Math.max(start, d);
+        const b = Math.min(end, d + dash);
+        if (b <= a) continue;
+        g.moveTo(from.x + ux * a, from.y + uy * a).lineTo(from.x + ux * b, from.y + uy * b);
+      }
+      // Pulsing marker on the threatened hex.
+      const wobble = animated ? Math.sin(this.time * 5) * 0.06 : 0;
+      g.lineStyle(2.5, color, 0.7).drawCircle(player.x, player.y, r * (0.62 + wobble));
     }
   }
 
-  /** Convert screen coords → nearest grid hex. */
-  private screenToHex(sx: number, sy: number): HexPos | null {
-    if (this.hexRadius === 0) return null;
-    const r = this.hexRadius;
-    const relY = sy - this.centerY;
-    const rCoord = relY / (r * 1.5);
-    const relX = sx - this.centerX;
-    const qCoord = relX / (r * Math.sqrt(3)) - rCoord / 2;
+  private updateAmbient(dt: number): void {
+    if (this.fx !== 'full') return;
+    for (const col of this.ambient) {
+      col.text.y += col.speed * dt;
+      if (col.text.y > this.height) col.text.y = -col.span;
+    }
+  }
 
-    const s = -qCoord - rCoord;
-    let rq = Math.round(qCoord);
-    let rr = Math.round(rCoord);
-    const rs = Math.round(s);
-
-    const qDiff = Math.abs(rq - qCoord);
-    const rDiff = Math.abs(rr - rCoord);
-    const sDiff = Math.abs(rs - s);
-
-    if (qDiff > rDiff && qDiff > sDiff) rq = -rr - rs;
-    else if (rDiff > sDiff) rr = -rq - rs;
-
-    const candidate = { q: rq, r: rr };
-    const point = axialToPixel(candidate, this.centerX, this.centerY, r);
-    const dx = sx - point.x;
-    const dy = sy - point.y;
-    return Math.sqrt(dx * dx + dy * dy) < r * 0.9 ? candidate : null;
+  private updateShake(dt: number): void {
+    if (this.shakeMagnitude <= 0.05) {
+      if (this.shakeMagnitude !== 0) { this.shakeMagnitude = 0; this.world.position.set(0, 0); }
+      return;
+    }
+    this.shakeTime += dt;
+    this.shakeMagnitude *= Math.exp(-dt * 9);
+    this.world.position.set((Math.random() - 0.5) * this.shakeMagnitude * 2, (Math.random() - 0.5) * this.shakeMagnitude * 2);
   }
 }
 
-// ── Entity rendering ──────────────────────────────────────────────────────────
-
-interface EntityOptions {
-  hp: number;
-  maxHp: number;
-  armor: number;
-  isPlayer: boolean;
-  phaseTwo?: boolean;
-  statuses?: Array<{ kind: string; value: number; duration: number }>;
-}
-
-function makeEntity(
-  pos: HexPos,
-  centerX: number,
-  centerY: number,
-  radius: number,
-  color: number,
-  glyph: string,
-  opts: EntityOptions,
-): Container {
-  const point = axialToPixel(pos, centerX, centerY, radius);
-  const container = new Container();
-
-  // Glow
-  const glow = new Graphics().beginFill(color, opts.phaseTwo ? 0.35 : 0.18).drawCircle(0, 0, radius * 0.58).endFill();
-
-  // Body circle
-  const body = new Graphics().beginFill(color, 0.9).drawCircle(0, 0, radius * 0.32).endFill();
-
-  // Glyph icon
-  const icon = new Text(glyph, {
-    fontFamily: 'Fira Code',
-    fontSize: 18,
-    fill: 0x050f15,
-  });
-  icon.anchor.set(0.5);
-
-  // HP bar (below entity)
-  const barWidth = radius * 1.1;
-  const barHeight = 5;
-  const barY = radius * 0.52;
-  const hpFraction = Math.max(0, opts.hp / opts.maxHp);
-
-  const barBg = new Graphics()
-    .beginFill(0x0a1a10, 0.8)
-    .drawRect(-barWidth / 2, barY, barWidth, barHeight)
-    .endFill();
-
-  const hpColor = hpFraction > 0.5 ? 0x00ff88 : hpFraction > 0.25 ? 0xffaa00 : 0xff3344;
-  const barFill = new Graphics()
-    .beginFill(hpColor, 0.9)
-    .drawRect(-barWidth / 2, barY, barWidth * hpFraction, barHeight)
-    .endFill();
-
-  // Status effect rings (drawn before body so they appear behind)
-  const hasBurn     = opts.statuses?.some((s) => s.kind === 'burn'        && s.value > 0) ?? false;
-  const hasRoot     = opts.statuses?.some((s) => s.kind === 'root'        && s.value > 0) ?? false;
-  const hasVuln     = opts.statuses?.some((s) => s.kind === 'vulnerable'  && s.value > 0) ?? false;
-  const hasRegen    = opts.statuses?.some((s) => s.kind === 'regen'       && s.value > 0) ?? false;
-  const hasShBreak  = opts.statuses?.some((s) => s.kind === 'shieldBreak' && s.value > 0) ?? false;
-
-  if (hasBurn) {
-    const ring = new Graphics().lineStyle(2.5, 0xff4422, 0.88).drawCircle(0, 0, radius * 0.44);
-    container.addChild(ring);
-  }
-  if (hasVuln) {
-    const ring = new Graphics().lineStyle(2.5, 0xffdd00, 0.80).drawCircle(0, 0, radius * 0.47);
-    container.addChild(ring);
-  }
-  if (hasRoot) {
-    const ring = new Graphics().lineStyle(2, 0x9999bb, 0.75).drawCircle(0, 0, radius * 0.50);
-    container.addChild(ring);
-  }
-  if (hasRegen) {
-    const ring = new Graphics().lineStyle(2, 0x00ff88, 0.55).drawCircle(0, 0, radius * 0.53);
-    container.addChild(ring);
-  }
-  if (hasShBreak) {
-    const ring = new Graphics().lineStyle(2, 0xff8800, 0.70).drawCircle(0, 0, radius * 0.42);
-    container.addChild(ring);
-  }
-
-  container.addChild(glow, barBg, barFill, body, icon);
-
-  // Armor indicator
-  if (opts.armor > 0) {
-    const armorText = new Text(`🛡${opts.armor}`, {
-      fontFamily: 'Fira Code',
-      fontSize: 10,
-      fill: 0x88ccff,
-    });
-    armorText.anchor.set(0.5);
-    armorText.position.set(radius * 0.5, -radius * 0.45);
-    container.addChild(armorText);
-  }
-
-  // Phase 2 indicator
-  if (opts.phaseTwo) {
-    const p2 = new Text('!!', {
-      fontFamily: 'VT323',
-      fontSize: 16,
-      fill: 0xff2244,
-    });
-    p2.anchor.set(0.5);
-    p2.position.set(-radius * 0.5, -radius * 0.45);
-    container.addChild(p2);
-  }
-
-  container.position.set(point.x, point.y);
-  return container;
-}
-
-// ── Coordinate helpers ────────────────────────────────────────────────────────
-
-function axialToPixel(pos: HexPos, centerX: number, centerY: number, radius: number): { x: number; y: number } {
-  const x = centerX + radius * Math.sqrt(3) * (pos.q + pos.r / 2);
-  const y = centerY + radius * 1.5 * pos.r;
-  return { x, y };
-}
-
-function hexPoints(center: { x: number; y: number }, radius: number): number[] {
-  const pts: number[] = [];
-  for (let i = 0; i < 6; i += 1) {
-    const angle = (Math.PI / 180) * (60 * i - 30);
-    pts.push(center.x + radius * Math.cos(angle), center.y + radius * Math.sin(angle));
-  }
-  return pts;
-}
-
-function formatCell(pos: HexPos): string {
-  const q = (pos.q + 2).toString(16).toUpperCase();
-  const r = (pos.r + 2).toString(16).toUpperCase();
-  return `${q},${r}`;
-}
-
-function enemyGlyph(archetype: string): string {
-  if (archetype.includes('scheduler')) return '⏰';
-  if (archetype.includes('sentinel')) return '🔒';
-  if (archetype.includes('garbage')) return '🗑';
-  if (archetype.includes('fault')) return '💥';
-  if (archetype.includes('orphaned')) return '👻';
-  return '⚙';
-}
-
-function fieldBgColor(addr: string): number {
-  switch (addr) {
-    case '0x0D': return 0x071e2e;
-    case '0x0A': return 0x071e12;
-    case '0x80': return 0x1c1a06;
-    case '0x00': return 0x0a0a0a;
-    case '0xFF': return 0x1c0606;
-    case '0x7F': return 0x14080a;
-    default: return 0x0a1622;
-  }
-}
-
-function fieldBorderColor(addr: string): number {
-  switch (addr) {
-    case '0x0D': return 0x00d4ff;
-    case '0x0A': return 0x00ff88;
-    case '0x80': return 0xffd700;
-    case '0x00': return 0x888888;
-    case '0xFF': return 0xff4422;
-    case '0x7F': return 0xcc00aa;
-    default: return 0x1affd5;
-  }
-}
-
-function fieldAddressColor(address: string): number {
-  switch (address) {
-    case '0x0D': return 0x00d4ff;
-    case '0x0A': return 0x00ff88;
-    case '0x80': return 0xffd700;
-    case '0x00': return 0x888888;
-    case '0xFF': return 0xff4422;
-    case '0x7F': return 0xcc00aa;
-    default: return 0xaaaaaa;
+/** Waits for the bundled fonts so the first frame never renders in a fallback face. */
+async function loadFonts(): Promise<void> {
+  if (typeof document === 'undefined' || !document.fonts) return;
+  try {
+    await Promise.all([
+      document.fonts.load(`16px '${FONT_DISPLAY}'`),
+      document.fonts.load(`400 14px '${FONT_UI}'`),
+      document.fonts.load(`700 14px '${FONT_UI}'`),
+    ]);
+  } catch {
+    // Fall back to the system monospace font.
   }
 }
 

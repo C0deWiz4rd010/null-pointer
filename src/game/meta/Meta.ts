@@ -1,3 +1,4 @@
+import type { FxLevel } from '../../core/fx';
 import type { RunStats } from '../combat/CombatSystem';
 import { MAX_ASCENSION } from '../run/RunPlan';
 
@@ -23,6 +24,8 @@ export interface RunRecord {
 
 export interface MetaSettings {
   muted: boolean;
+  /** Visual effects level; undefined means "decide from prefers-reduced-motion". */
+  fx?: FxLevel;
 }
 
 export interface MetaState {
