@@ -950,18 +950,18 @@ export class CombatSystem {
 
   /** Heal the player between combats (carries over into next combat's starting HP). */
   healPlayer(amount: number): void {
-    const modHp = MODULES.find((m) => m.id === this.selectedModuleId)?.hp ?? BASE_PLAYER.hp;
-    const base = this.carryOverHp ?? this.player.hp;
-    this.carryOverHp = Math.min(modHp, base + amount);
-    this.pushLog(`Event :: +${amount} HP recovered (${this.carryOverHp}/${modHp}).`);
+    const modHp = this.player.maxHp;
+    this.player.hp = Math.min(modHp, this.player.hp + amount);
+    this.carryOverHp = this.player.hp;
+    this.pushLog(`Event :: +${amount} HP recovered (${this.player.hp}/${modHp}).`);
   }
 
   /** Deal event damage between combats (carries over, never kills). */
   applyEventDamage(amount: number): void {
-    const base = this.carryOverHp ?? this.player.hp;
-    this.carryOverHp = Math.max(1, base - amount);
+    this.player.hp = Math.max(1, this.player.hp - amount);
+    this.carryOverHp = this.player.hp;
     this.runStats.totalDamageTaken += amount;
-    this.pushLog(`Event hazard :: −${amount} HP (carry-over: ${this.carryOverHp}).`);
+    this.pushLog(`Event hazard :: −${amount} HP (now ${this.player.hp}).`);
   }
 
   /** Return a random card of the given rarity (non-exhaust) using the seeded RNG. */
@@ -1931,6 +1931,19 @@ export class CombatSystem {
 }
 
 // ── Exported helpers ──────────────────────────────────────────────────────────
+
+export interface EnemyInfo {
+  id: string;
+  name: string;
+  archetype: string;
+  tier: EnemyTier;
+}
+
+/** Display info for a registered enemy id (used by the map screen). */
+export function getEnemyInfo(id: string): EnemyInfo {
+  const e = ENEMIES.find((en) => en.id === id);
+  return { id, name: e?.name ?? id, archetype: e?.archetype ?? 'unknown process', tier: e?.tier ?? 'normal' };
+}
 
 function formatStatus(kind: StatusKind, value: number, duration: number): string {
   return `${formatStatusLabel(kind)} ×${value} for ${duration} turn${duration === 1 ? '' : 's'}`;

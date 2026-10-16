@@ -8,6 +8,7 @@ if (!root) {
 }
 
 const app = new NullPointerApp(root);
+if (import.meta.env.DEV) (window as unknown as { __np: NullPointerApp }).__np = app; // dev-only debug hook
 Promise.resolve(app.mount()).catch((err: unknown) => {
   console.error('NULL_POINTER failed to start', err);
   root.textContent = 'FATAL: failed to start NULL_POINTER. See console.';

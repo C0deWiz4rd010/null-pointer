@@ -1,4 +1,5 @@
-import { CombatSystem, MODULES } from '../game/combat/CombatSystem';
+import { CombatSystem, MODULES, getEnemyInfo } from '../game/combat/CombatSystem';
+import { ACTS, type NodeType } from '../game/run/RunPlan';
 import type { DraftItem, RunStats, CombatSnapshot, ModuleDefinition } from '../game/combat/CombatSystem';
 import { PixiRenderer } from '../renderer/PixiRenderer';
 import { soundSystem } from '../audio/SoundSystem';
@@ -88,9 +89,18 @@ const GAME_EVENTS: GameEvent[] = [
   },
 ];
 
+const MAP_NODE_META: Record<NodeType, { icon: string; title: string; sub: string; reward: string }> = {
+  fight: { icon: '⚔️', title: 'FIGHT', sub: 'Standard encounter.', reward: 'Reward: cycles + card draft' },
+  elite: { icon: '💀', title: 'ELITE', sub: 'Dangerous process.', reward: 'Reward: relic + card + more cycles' },
+  boss: { icon: '👁', title: 'BOSS', sub: 'Act guardian.', reward: 'Reward: relic + card + many cycles' },
+  event: { icon: '📋', title: 'EVENT', sub: 'A random system event.', reward: 'Reward: varies — card, relic, or HP' },
+  rest: { icon: '🔧', title: 'DEFRAG', sub: 'Rest and defragment memory sectors.', reward: 'Reward: +30% max HP' },
+  shop: { icon: '⚙', title: 'BLACK MARKET', sub: 'Spend cycles on cards, relics and repairs.', reward: 'Buy · purge · patch' },
+};
+
 // ── App State ──────────────────────────────────────────────────────────────────
 
-type AppState = 'module-select' | 'combat' | 'map' | 'event' | 'draft' | 'gameover' | 'victory' | 'deckviewer';
+type AppState = 'module-select' | 'combat' | 'map' | 'event' | 'shop' | 'draft' | 'gameover' | 'victory' | 'deckviewer';
 
 // ── NullPointerApp ─────────────────────────────────────────────────────────────
 
@@ -128,6 +138,9 @@ export class NullPointerApp {
   private prevEnemyPhaseTwo = new Set<string>();
 
   private currentEventIdx = 0;
+
+  /** Index of the shop's card-removal service while the player is picking a card to purge. */
+  private shopRemoveIndex: number | null = null;
 
   constructor(private readonly root: HTMLElement) {
     this.boardHost.className = 'board-shell panel';
@@ -184,11 +197,23 @@ export class NullPointerApp {
         return;
       }
 
-      // Map: [A/B/C]
+      // Map: [A/B/C] pick a node
       if (this.appState === 'map') {
-        if (e.key === 'a' || e.key === 'A') { e.preventDefault(); this.handleMapChoice('fight'); }
-        if (e.key === 'b' || e.key === 'B') { e.preventDefault(); this.handleMapChoice('event'); }
-        if (e.key === 'c' || e.key === 'C') { e.preventDefault(); this.handleMapChoice('rest'); }
+        const idx = ['a', 'b', 'c'].indexOf(e.key.toLowerCase());
+        if (idx >= 0) { e.preventDefault(); this.handleMapChoice(idx); }
+        return;
+      }
+
+      // Shop: [1-6] buy, [L] leave
+      if (this.appState === 'shop') {
+        if (e.key === 'l' || e.key === 'L' || e.key === 'Escape') {
+          e.preventDefault();
+          if (this.shopRemoveIndex !== null) this.shopRemoveIndex = null; else this.leaveShop();
+          this.renderOutcomeOverlay(this.combat.snapshot());
+          return;
+        }
+        const n = parseInt(e.key, 10);
+        if (!isNaN(n) && n >= 1) { e.preventDefault(); this.handleShopBuy(n - 1); }
         return;
       }
 
@@ -379,65 +404,104 @@ export class NullPointerApp {
 
   // ── Run Map ────────────────────────────────────────────────────────────────
 
-  private handleMapChoice(path: 'fight' | 'event' | 'rest'): void {
-    if (path === 'rest') {
-      this.combat.healPlayer(25);
-      this.goToNextCombat();
-    } else if (path === 'event') {
+  private handleMapChoice(index: number): void {
+    const node = this.combat.enterNode(index);
+    if (!node) return;
+    if (node.enemyId) {
+      this.beginCombat();
+      return;
+    }
+    if (node.type === 'rest') {
+      const amount = this.combat.restHealAmount();
+      this.combat.healPlayer(amount);
+      soundSystem.playRelicPick();
+      this.flashNotice('DEFRAG COMPLETE', `+${amount} HP restored`);
+      this.afterNode();
+    } else if (node.type === 'event') {
       this.currentEventIdx = this.combat.rollInt(GAME_EVENTS.length);
       this.appState = 'event';
-      this.renderOutcomeOverlay(this.combat.snapshot());
-    } else {
-      this.goToNextCombat();
+      this.render();
+    } else if (node.type === 'shop') {
+      this.combat.openShop();
+      this.shopRemoveIndex = null;
+      this.appState = 'shop';
+      this.render();
     }
   }
 
-  private buildMapScreen(currentEncounter: number): HTMLElement {
-    const nextEnc = currentEncounter + 1;
+  /** Back to the route map after a non-combat node was resolved. */
+  private afterNode(): void {
+    this.appState = 'map';
+    this.render();
+  }
+
+  private flashNotice(title: string, body: string): void {
+    const toast = document.createElement('div');
+    toast.className = 'combat-toast';
+    const inner = document.createElement('div');
+    inner.className = 'combat-toast-inner';
+    const t1 = document.createElement('span');
+    t1.className = 'toast-enemy-name';
+    t1.textContent = title;
+    const t2 = document.createElement('span');
+    t2.className = 'toast-intro-text';
+    t2.textContent = body;
+    inner.append(t1, t2);
+    toast.appendChild(inner);
+    this.shell.appendChild(toast);
+    setTimeout(() => {
+      toast.classList.add('fading');
+      setTimeout(() => toast.remove(), 600);
+    }, 1800);
+  }
+
+  private buildMapScreen(snap: CombatSnapshot): HTMLElement {
     const screen = document.createElement('div');
     screen.className = 'outcome-screen map-screen';
 
-    screen.innerHTML = `
-      <div class="outcome-tag">PATH SELECTION</div>
-      <h2 class="outcome-title" style="font-size:36px">ROUTE TO ENCOUNTER ${nextEnc}</h2>
-      <p class="outcome-subtitle">Choose your approach. [A] [B] [C] to select.</p>
-    `;
+    const floorsPerAct = snap.maxEncounters / ACTS;
+    const nextFloor = snap.encounterNumber + 1;
+    const actFloor = ((nextFloor - 1) % floorsPerAct) + 1;
+    const nextAct = Math.floor((nextFloor - 1) / floorsPerAct) + 1;
+
+    const tag = document.createElement('div');
+    tag.className = 'outcome-tag';
+    tag.textContent = `ACT ${nextAct} · FLOOR ${actFloor}/${floorsPerAct} · ${snap.cycles} CYCLES`;
+    const title = document.createElement('h2');
+    title.className = 'outcome-title';
+    title.style.fontSize = '36px';
+    title.textContent = 'CHOOSE YOUR ROUTE';
+    const sub = document.createElement('p');
+    sub.className = 'outcome-subtitle';
+    sub.textContent = 'Pick one node. [A] [B] [C] to select.';
+    screen.append(tag, title, sub);
 
     const nodes = document.createElement('div');
     nodes.className = 'map-nodes';
+    nodes.style.gridTemplateColumns = `repeat(${Math.max(1, snap.nextChoices.length)}, 1fr)`;
 
-    const nodeData = [
-      {
-        key: 'A', cls: 'fight', icon: '⚔️', title: 'ENGAGE',
-        sub: 'Direct engagement. Standard encounter.',
-        reward: 'Reward: draft 2–3 cards or relic',
-        cb: () => this.handleMapChoice('fight'),
-      },
-      {
-        key: 'B', cls: 'event', icon: '📋', title: 'EVENT',
-        sub: 'A random system event. Risk and reward.',
-        reward: 'Reward: varies — card, relic, or HP',
-        cb: () => this.handleMapChoice('event'),
-      },
-      {
-        key: 'C', cls: 'rest', icon: '🔧', title: 'DEFRAG',
-        sub: 'Rest and defragment memory sectors.',
-        reward: 'Reward: +25 HP restored',
-        cb: () => this.handleMapChoice('rest'),
-      },
-    ];
-
-    for (const n of nodeData) {
+    for (const [idx, node] of snap.nextChoices.entries()) {
+      const info = node.enemyId ? getEnemyInfo(node.enemyId) : null;
+      const meta = MAP_NODE_META[node.type];
       const btn = document.createElement('button');
-      btn.className = `map-node ${n.cls}`;
-      btn.innerHTML = `
-        <div class="map-node-key">[${n.key}]</div>
-        <div class="map-node-icon">${n.icon}</div>
-        <h3 class="map-node-title">${n.title}</h3>
-        <div class="map-node-sub">${n.sub}</div>
-        <div class="map-node-reward">${n.reward}</div>
-      `;
-      btn.addEventListener('click', n.cb);
+      btn.className = `map-node ${node.type}`;
+      const key = document.createElement('div');
+      key.className = 'map-node-key';
+      key.textContent = `[${'ABC'[idx]}]`;
+      const icon = document.createElement('div');
+      icon.className = 'map-node-icon';
+      icon.textContent = meta.icon;
+      const h = document.createElement('h3');
+      h.className = 'map-node-title';
+      h.textContent = meta.title;
+      const subEl = document.createElement('div');
+      subEl.className = 'map-node-sub';
+      subEl.textContent = info ? `${info.name} — ${info.archetype}` : meta.sub;
+      const reward = document.createElement('div');
+      reward.className = 'map-node-reward';
+      reward.textContent = meta.reward;
+      btn.append(key, icon, h, subEl, reward);
+      btn.addEventListener('click', () => this.handleMapChoice(idx));
       nodes.appendChild(btn);
     }
 
@@ -445,11 +509,116 @@ export class NullPointerApp {
     return screen;
   }
 
+  // ── Shop Screen ────────────────────────────────────────────────────────────
+
+  private handleShopBuy(index: number): void {
+    const snap = this.combat.snapshot();
+    const item = snap.shopStock[index];
+    if (!item) return;
+    if (item.kind === 'remove') {
+      if (snap.cycles < item.price) { soundSystem.playError(); return; }
+      this.shopRemoveIndex = index;
+      this.renderOutcomeOverlay(snap);
+      return;
+    }
+    const result = this.combat.buyShopItem(index);
+    if (result.ok) soundSystem.playRelicPick(); else soundSystem.playError();
+    this.render();
+  }
+
+  private handleShopRemove(cardId: string): void {
+    if (this.shopRemoveIndex === null) return;
+    const result = this.combat.buyShopItem(this.shopRemoveIndex, cardId);
+    this.shopRemoveIndex = null;
+    if (result.ok) soundSystem.playRelicPick(); else soundSystem.playError();
+    this.render();
+  }
+
+  private leaveShop(): void {
+    this.shopRemoveIndex = null;
+    this.afterNode();
+  }
+
+  private buildShopScreen(snap: CombatSnapshot): HTMLElement {
+    const screen = document.createElement('div');
+    screen.className = 'outcome-screen shop-screen';
+
+    const header = document.createElement('header');
+    const tag = document.createElement('div');
+    tag.className = 'outcome-tag';
+    tag.textContent = 'BLACK MARKET';
+    const title = document.createElement('h2');
+    title.className = 'outcome-title';
+    title.textContent = `CYCLES: ${snap.cycles}`;
+    const sub = document.createElement('p');
+    sub.className = 'outcome-subtitle';
+    sub.textContent = this.shopRemoveIndex === null
+      ? '[1]–[6] buy · [L] leave'
+      : 'Pick a card to purge from your deck. [Esc] cancel';
+    header.append(tag, title, sub);
+    screen.appendChild(header);
+
+    if (this.shopRemoveIndex !== null) {
+      const list = document.createElement('div');
+      list.className = 'shop-remove-list';
+      for (const card of snap.deckContents) {
+        const b = document.createElement('button');
+        b.className = 'action-button shop-remove-card';
+        b.textContent = `${card.id} ${card.name}`;
+        b.addEventListener('click', () => this.handleShopRemove(card.id));
+        list.appendChild(b);
+      }
+      screen.appendChild(list);
+      return screen;
+    }
+
+    const grid = document.createElement('div');
+    grid.className = 'shop-grid';
+    for (const [idx, item] of snap.shopStock.entries()) {
+      const wrap = document.createElement('div');
+      wrap.className = `shop-item${snap.cycles < item.price ? ' unaffordable' : ''}`;
+      const onBuy = () => this.handleShopBuy(idx);
+      if (item.kind === 'card') wrap.appendChild(this.buildDraftCardButton(item.card, idx + 1, onBuy));
+      else if (item.kind === 'relic') wrap.appendChild(this.buildDraftRelicButton(item.relic, idx + 1, onBuy));
+      else {
+        const btn = document.createElement('button');
+        btn.className = 'draft-card shop-service';
+        const label = document.createElement('h3');
+        label.className = 'card-name';
+        label.textContent = item.kind === 'remove' ? 'PURGE A CARD' : `PATCH +${item.amount} HP`;
+        const desc = document.createElement('div');
+        desc.className = 'draft-desc';
+        desc.textContent = item.kind === 'remove'
+          ? 'Permanently delete one card from your deck. Price rises with each purge.'
+          : 'Restore integrity from the black market.';
+        const hint = document.createElement('div');
+        hint.className = 'draft-shortcut-hint';
+        hint.textContent = `[${idx + 1}]`;
+        btn.append(hint, label, desc);
+        btn.addEventListener('click', onBuy);
+        wrap.appendChild(btn);
+      }
+      const price = document.createElement('div');
+      price.className = 'shop-price';
+      price.textContent = `${item.price} ⚙`;
+      wrap.appendChild(price);
+      grid.appendChild(wrap);
+    }
+    screen.appendChild(grid);
+
+    const leave = document.createElement('button');
+    leave.className = 'action-button draft-skip';
+    leave.textContent = 'LEAVE [L]';
+    leave.addEventListener('click', () => this.leaveShop());
+    screen.appendChild(leave);
+    return screen;
+  }
+
   // ── Event Screen ───────────────────────────────────────────────────────────
 
   private handleEventChoice(idx: number): void {
     const ev = GAME_EVENTS[this.currentEventIdx];
-    if (!ev) { this.goToNextCombat(); return; }
+    if (!ev) { this.afterNode(); return; }
     const choice = ev.choices[idx];
     if (!choice) return;
     this.resolveEventChoice(choice);
@@ -491,7 +660,7 @@ export class NullPointerApp {
       default:
         break;
     }
-    this.goToNextCombat();
+    this.afterNode();
   }
 
   private buildEventScreen(): HTMLElement {
@@ -536,13 +705,13 @@ export class NullPointerApp {
 
   // ── Navigation ─────────────────────────────────────────────────────────────
 
-  private goToNextCombat(): void {
+  /** Reset transient UI state and show the freshly started combat (after `enterNode` hit a combat node). */
+  private beginCombat(): void {
     this.draftCallbacks = [];
     this.prevOutcome = 'ongoing';
     this.prevRound = 1;
     this.prevEnemyHps.clear();
     this.prevEnemyPhaseTwo.clear();
-    this.combat.advanceEncounter();
     this.appState = 'combat';
     const introSnap = this.combat.snapshot();
     this.prevPlayerHp = introSnap.player.hp;
@@ -569,7 +738,7 @@ export class NullPointerApp {
     toast.className = 'combat-toast';
     toast.innerHTML = `
       <div class="combat-toast-inner">
-        <span class="toast-enc-label">ENCOUNTER ${snap.encounterNumber} / ${snap.maxEncounters}</span>
+        <span class="toast-enc-label">ACT ${snap.act + 1} · FLOOR ${snap.encounterNumber} / ${snap.maxEncounters}${snap.enemyTier === 'normal' ? '' : ` · ${snap.enemyTier.toUpperCase()}`}</span>
         <span class="toast-enemy-name">&gt;&gt; ${enemyName}</span>
         <span class="toast-intro-text">${snap.enemyIntroText}</span>
       </div>
@@ -708,7 +877,12 @@ export class NullPointerApp {
     }
     if (this.appState === 'map') {
       ov.className = 'outcome-overlay';
-      ov.replaceChildren(this.buildMapScreen(snap.encounterNumber));
+      ov.replaceChildren(this.buildMapScreen(snap));
+      return;
+    }
+    if (this.appState === 'shop') {
+      ov.className = 'outcome-overlay';
+      ov.replaceChildren(this.buildShopScreen(snap));
       return;
     }
     if (this.appState === 'event') {
@@ -748,13 +922,11 @@ export class NullPointerApp {
     screen.className = 'outcome-screen draft-screen';
 
     const hasRelic = this.draftItems.some((i) => i.kind === 'relic');
-    const nextEnc = snap.encounterNumber + 1;
-
     const header = document.createElement('header');
     header.innerHTML = `
       <div class="outcome-tag">MODULE PURGED · ENCOUNTER ${snap.encounterNumber}/${snap.maxEncounters}</div>
       <h2 class="outcome-title">SELECT REWARD</h2>
-      <p class="outcome-subtitle">${hasRelic ? 'Choose a card or install a relic. ' : 'Install a new opcode. '}${snap.encounterNumber < snap.maxEncounters - 1 ? `Path selection follows (Encounter ${nextEnc}).` : 'Prepare for the final encounter.'}</p>
+      <p class="outcome-subtitle">${hasRelic ? 'Choose a card or install a relic. ' : 'Install a new opcode. '}Route selection follows.</p>
       <p class="outcome-subtitle" style="margin-top:2px;font-size:11px;color:var(--muted)">[1] [2] [3] pick &nbsp;·&nbsp; [S] skip</p>
     `;
 
@@ -834,14 +1006,7 @@ export class NullPointerApp {
   private advanceFromDraft(): void {
     this.draftCallbacks = [];
     this.prevOutcome = 'ongoing';
-    const snap = this.combat.snapshot();
-    // Show map for encounters 1 and 2 (before 2nd and 3rd encounter)
-    if (snap.encounterNumber < snap.maxEncounters - 1) {
-      this.appState = 'map';
-      this.renderOutcomeOverlay(snap);
-      return;
-    }
-    this.goToNextCombat();
+    this.afterNode();
   }
 
   // ── Game Over + Victory ────────────────────────────────────────────────────
@@ -984,7 +1149,7 @@ export class NullPointerApp {
       </div>
       <div class="encounter-tracker">
         <div class="encounter-nodes">${nodes}</div>
-        <div class="encounter-label">ENC ${snap.encounterNumber}/${snap.maxEncounters}</div>
+        <div class="encounter-label">ACT ${snap.act + 1} · FLOOR ${snap.encounterNumber}/${snap.maxEncounters} · ⚙ ${snap.cycles}</div>
         <div class="bar encounter-bar" style="margin-top:4px"><div class="bar-fill player" style="width:${pct}%"></div></div>
       </div>
     `;
