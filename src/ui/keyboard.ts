@@ -1,0 +1,74 @@
+import type { AppState } from './appState';
+
+export type ModalKind = 'help' | 'settings' | 'deck';
+
+export type KeyAction =
+  | { type: 'none' }
+  | { type: 'help' }
+  | { type: 'settings' }
+  | { type: 'mute' }
+  | { type: 'closeModal' }
+  | { type: 'deck' }
+  | { type: 'endTurn' }
+  | { type: 'card'; index: number }
+  | { type: 'cancel' }
+  | { type: 'screen'; key: string };
+
+export interface KeyInput {
+  key: string;
+  ctrl?: boolean;
+  alt?: boolean;
+  meta?: boolean;
+  /** True while the user types into a text field or drags a slider. */
+  typing?: boolean;
+}
+
+export interface KeyContext {
+  state: AppState;
+  modal: ModalKind | null;
+  /** Keys the active screen handles (lower-case). */
+  screenKeys: ReadonlySet<string>;
+  hasSelection: boolean;
+}
+
+/** Number of cards a hand can hold at most (nvidia module: 6). */
+const MAX_HAND_KEYS = 6;
+
+/**
+ * Pure routing of a key press to an action, depending on where the player is. Keeping this
+ * separate from the DOM makes the rules (and the old bugs around D and Esc) unit-testable.
+ */
+export function resolveKey(input: KeyInput, ctx: KeyContext): KeyAction {
+  if (input.ctrl || input.alt || input.meta) return { type: 'none' };
+  if (input.typing) return { type: 'none' };
+
+  const key = input.key.length === 1 ? input.key.toLowerCase() : input.key.toLowerCase();
+
+  if (key === '?') return { type: 'help' };
+
+  if (ctx.modal) {
+    if (key === 'escape') return { type: 'closeModal' };
+    if (key === 'd' && ctx.modal === 'deck') return { type: 'closeModal' };
+    if (key === 'o' && ctx.modal === 'settings') return { type: 'closeModal' };
+    if (key === 'm') return { type: 'mute' };
+    return { type: 'none' };
+  }
+
+  if (key === 'm') return { type: 'mute' };
+  if (key === 'o') return { type: 'settings' };
+
+  if (ctx.state === 'combat') {
+    if (/^[1-9]$/.test(key)) {
+      const n = Number(key);
+      return n <= MAX_HAND_KEYS ? { type: 'card', index: n - 1 } : { type: 'none' };
+    }
+    if (key === 'e') return { type: 'endTurn' };
+    if (key === 'd') return { type: 'deck' };
+    if (key === 'escape') return ctx.hasSelection ? { type: 'cancel' } : { type: 'none' };
+    return { type: 'none' };
+  }
+
+  if (ctx.screenKeys.has(key)) return { type: 'screen', key };
+  if (key === 'd' && ctx.state !== 'module-select' && ctx.state !== 'gameover' && ctx.state !== 'victory') return { type: 'deck' };
+  return { type: 'none' };
+}

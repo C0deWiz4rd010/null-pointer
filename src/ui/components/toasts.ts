@@ -1,0 +1,41 @@
+import type { CombatSnapshot } from '../../game/combat/CombatSystem';
+import { h } from '../dom';
+
+function fadeOut(el: HTMLElement, afterMs: number, removeMs = 600): void {
+  setTimeout(() => {
+    el.classList.add('fading');
+    setTimeout(() => el.remove(), removeMs);
+  }, afterMs);
+}
+
+/** Banner announcing the enemy at the start of a fight. */
+export function showCombatIntro(host: HTMLElement, snap: CombatSnapshot): void {
+  if (!snap.enemyIntroText) return;
+  const enemyName = snap.enemies[0]?.name ?? '???';
+  const tier = snap.enemyTier === 'normal' ? '' : ` · ${snap.enemyTier.toUpperCase()}`;
+  const toast = h('div', { class: 'combat-toast', role: 'status' },
+    h('div', { class: 'combat-toast-inner' },
+      h('span', { class: 'toast-enc-label', text: `ACT ${snap.act + 1} · FLOOR ${snap.encounterNumber} / ${snap.maxEncounters}${tier}` }),
+      h('span', { class: 'toast-enemy-name', text: `>> ${enemyName}` }),
+      h('span', { class: 'toast-intro-text', text: snap.enemyIntroText })));
+  host.appendChild(toast);
+  fadeOut(toast, 2800);
+}
+
+export function showRoundBanner(host: HTMLElement, round: number): void {
+  const banner = h('div', { class: 'round-banner', aria: { hidden: true } },
+    h('span', { class: 'round-banner-num', text: String(round) }),
+    h('span', { class: 'round-banner-label', text: 'ROUND' }));
+  host.appendChild(banner);
+  fadeOut(banner, 900, 500);
+}
+
+/** Short message in the same style as the combat intro. */
+export function flashNotice(host: HTMLElement, title: string, body: string): void {
+  const toast = h('div', { class: 'combat-toast', role: 'status' },
+    h('div', { class: 'combat-toast-inner' },
+      h('span', { class: 'toast-enemy-name', text: title }),
+      h('span', { class: 'toast-intro-text', text: body })));
+  host.appendChild(toast);
+  fadeOut(toast, 1800);
+}

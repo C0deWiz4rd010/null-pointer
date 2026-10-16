@@ -69,6 +69,7 @@ export function migrateMeta(raw: unknown): MetaState {
         ? { textScale: Math.min(1.5, Math.max(0.85, settings.textScale)) }
         : {}),
       ...(settings.tutorialDone === true ? { tutorialDone: true } : {}),
+      ...(typeof settings.autoTarget === 'boolean' ? { autoTarget: settings.autoTarget } : {}),
     },
   };
 }

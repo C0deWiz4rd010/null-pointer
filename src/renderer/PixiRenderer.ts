@@ -141,6 +141,9 @@ export class PixiRenderer {
   private hover: HexPos | null = null;
   private threats: Threat[] = [];
   private hexClickCallback: ((pos: HexPos) => void) | null = null;
+  private hexHoverCallback: ((pos: HexPos | null, clientX: number, clientY: number) => void) | null = null;
+  private textScale = 1;
+  private topInset = 0;
 
   private shakeMagnitude = 0;
   private shakeTime = 0;
@@ -179,18 +182,43 @@ export class PixiRenderer {
       const same = hex === null ? this.hover === null : this.hover !== null && sameHex(hex, this.hover);
       if (same) return;
       this.hover = hex;
+      this.hexHoverCallback?.(hex, e.clientX, e.clientY);
       canvas.style.cursor = hex && this.validTargets.some((h) => sameHex(h, hex)) ? 'pointer' : 'default';
       if (this.snapshot) this.syncTiles(this.snapshot);
     });
-    canvas.addEventListener('pointerleave', () => {
+    canvas.addEventListener('pointerleave', (e) => {
       if (this.hover === null) return;
       this.hover = null;
+      this.hexHoverCallback?.(null, e.clientX, e.clientY);
       if (this.snapshot) this.syncTiles(this.snapshot);
     });
   }
 
   onHexClick(callback: ((pos: HexPos) => void) | null): void {
     this.hexClickCallback = callback;
+  }
+
+  /** Called when the hovered hex changes (null when the pointer leaves the board). */
+  onHexHover(callback: ((pos: HexPos | null, clientX: number, clientY: number) => void) | null): void {
+    this.hexHoverCallback = callback;
+  }
+
+  /** Reserves space at the top of the canvas (HTML boxes that overlap the board on small screens). */
+  setTopInset(px: number): void {
+    const next = Math.max(0, Math.round(px));
+    if (next === this.topInset) return;
+    this.topInset = next;
+    if (this.width > 0) this.resizeTo(this.width, this.height);
+  }
+
+  /** Scales the text drawn on the board (hex labels, hints, armor numbers). */
+  setTextScale(scale: number): void {
+    const next = Math.min(1.5, Math.max(0.85, scale));
+    if (next === this.textScale) return;
+    this.textScale = next;
+    this.layoutVersion += 1;
+    for (const view of this.entities.values()) view.staticKey = '';
+    if (this.snapshot) this.render(this.snapshot, this.validTargets);
   }
 
   setFxLevel(level: FxLevel): void {
@@ -219,7 +247,7 @@ export class PixiRenderer {
     this.width = Math.max(1, Math.floor(width));
     this.height = Math.max(1, Math.floor(height));
     this.app.renderer.resize(this.width, this.height);
-    this.layout = computeLayout(this.width, this.height);
+    this.layout = computeLayout(this.width, this.height, this.topInset);
     this.layoutVersion += 1;
     this.world.filterArea = new Rectangle(0, 0, this.width, this.height);
     if (this.crt) this.crt.uniforms.uRes = [this.width, this.height];
@@ -389,11 +417,11 @@ export class PixiRenderer {
 
       view.label.text = state.label;
       view.label.style.fill = state.labelColor;
-      view.label.style.fontSize = Math.max(10, Math.min(16, radius * 0.24));
+      view.label.style.fontSize = Math.max(10, Math.min(16, radius * 0.24)) * this.textScale;
       view.hint.text = state.hint;
       view.hint.visible = state.hint !== '';
       view.hint.style.fill = state.hintColor;
-      view.hint.style.fontSize = Math.max(9, Math.min(12, radius * 0.17));
+      view.hint.style.fontSize = Math.max(9, Math.min(12, radius * 0.17)) * this.textScale;
       view.hint.position.set(0, radius * 0.4);
     }
   }
@@ -501,7 +529,7 @@ export class PixiRenderer {
 
     view.armorText.visible = f.armor > 0;
     view.armorText.text = `[${f.armor}]`;
-    view.armorText.style.fontSize = Math.max(10, Math.min(15, r * 0.2));
+    view.armorText.style.fontSize = Math.max(10, Math.min(15, r * 0.2)) * this.textScale;
     view.armorText.position.set(r * 0.5, -r * 0.45);
 
     view.p2Text.visible = Boolean(f.phaseTwo);

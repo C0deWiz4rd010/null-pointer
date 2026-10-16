@@ -19,12 +19,14 @@ const BOARD_ROWS = 5;
 /**
  * Fits the pointy-top board into `width` x `height`. The board is roughly
  * `radius * sqrt(3) * BOARD_COLS` wide and `radius * 1.5 * BOARD_ROWS + radius / 2` tall.
+ * `topInset` reserves space at the top (for the intent boxes on small screens).
  */
-export function computeLayout(width: number, height: number): HexLayout {
+export function computeLayout(width: number, height: number, topInset = 0): HexLayout {
+  const usable = Math.max(1, height - topInset);
   const byWidth = (width * 0.96) / (Math.sqrt(3) * BOARD_COLS);
-  const byHeight = (height * 0.94) / (1.5 * BOARD_ROWS + 0.5);
+  const byHeight = (usable * 0.94) / (1.5 * BOARD_ROWS + 0.5);
   const radius = Math.max(18, Math.min(byWidth, byHeight, 96));
-  return { centerX: width / 2, centerY: height / 2, radius };
+  return { centerX: width / 2, centerY: topInset + usable / 2, radius };
 }
 
 export function axialToPixel(pos: HexPos, layout: HexLayout): Point {

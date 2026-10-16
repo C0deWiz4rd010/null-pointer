@@ -269,18 +269,6 @@ class SoundSystem {
   playDamage(amount: number, onPlayer: boolean): void {
     this.play(hitSfx(amount, onPlayer), { volume: Math.min(1.25, 0.8 + amount / 40) });
   }
-
-  // Legacy names kept until every caller uses `play`.
-  playCardPlay(): void { this.play('cardPlay'); }
-  playHit(): void { this.play('hitLight'); }
-  playHeal(): void { this.play('heal'); }
-  playEndTurn(): void { this.play('endTurn'); }
-  playEnemyDeath(): void { this.play('enemyDeath'); }
-  playVictory(): void { this.play('victory'); }
-  playDefeat(): void { this.play('defeat'); }
-  playRelicPick(): void { this.play('relic'); }
-  playError(): void { this.play('uiError'); }
-  playPhaseTwo(): void { this.play('phaseTwo'); }
 }
 
 export const soundSystem = new SoundSystem();

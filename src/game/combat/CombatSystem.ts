@@ -637,6 +637,55 @@ export class CombatSystem {
     return events;
   }
 
+  /**
+   * Estimated outcome of playing `cardId` against `targetHex` (or the nearest valid enemy):
+   * includes field multipliers, pending triggers, conditions and the target's Vulnerable.
+   * Enemy armor is not subtracted, so the number is "gross damage".
+   */
+  previewCard(cardId: string, targetHex?: HexPos): CardPreview | null {
+    const card = this.hand.find((c) => c.id === cardId);
+    if (!card) return null;
+
+    const effectMul = this.isPlayerOnField('0x80') ? 2 : 1;
+    const trigger = this.pendingTriggers.find((tr) => tr.kind === 'damageMultiplier')?.value ?? 1;
+    const dmgMul = effectMul * trigger * (this.isPlayerOnField('0xFF') ? 1.5 : 1);
+
+    const living = this.enemies.filter((e) => e.hp > 0);
+    const foe = (targetHex ? living.find((e) => sameHex(e.position, targetHex)) : undefined)
+      ?? living.find((e) => {
+        const range = card.range ?? { min: 1, max: 1 };
+        const dist = this.grid.distance(this.player.position, e.position);
+        return dist >= range.min && dist <= range.max;
+      })
+      ?? this.enemy;
+
+    const vulnerable = this.statusValue(foe, 'vulnerable');
+    const withVulnerable = (raw: number) => raw + (vulnerable > 0 ? Math.ceil(raw * 0.5 * vulnerable) : 0);
+    let jit = this.jitArmed && this.hasRelic('jit_compiler') ? 4 : 0;
+
+    const out: CardPreview = { damage: 0, armor: 0, heal: 0, selfDamage: 0 };
+    for (const effect of card.effects) {
+      if (effect.condition && !this.evaluateCondition(effect.condition, foe)) continue;
+      switch (effect.type) {
+        case 'damage':
+          out.damage += withVulnerable(Math.round(effect.value * dmgMul) + jit);
+          jit = 0;
+          break;
+        case 'stackPop':
+          out.damage += withVulnerable(Math.round(Math.min(this.player.stackCount, effect.value) * 4 * dmgMul));
+          break;
+        case 'damagePerStack':
+          out.damage += withVulnerable(Math.round(Math.max(1, this.player.stackCount) * effect.value * dmgMul));
+          break;
+        case 'armor': out.armor += Math.round(effect.value * effectMul); break;
+        case 'heal': out.heal += Math.round(effect.value * effectMul); break;
+        case 'selfDamage': out.selfDamage += effect.value; break;
+        default: break;
+      }
+    }
+    return out;
+  }
+
   selectCard(cardId: string): void {
     this.selectedCardId = this.selectedCardId === cardId ? null : cardId;
   }
@@ -2264,6 +2313,14 @@ export class CombatSystem {
   private formatPos(pos: HexPos): string {
     return `${pos.q},${pos.r}`;
   }
+}
+
+/** What playing a card would do right now (before enemy armor), for the card face preview. */
+export interface CardPreview {
+  damage: number;
+  armor: number;
+  heal: number;
+  selfDamage: number;
 }
 
 // ── Run save format ───────────────────────────────────────────────────────────

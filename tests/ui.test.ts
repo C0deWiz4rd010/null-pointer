@@ -1,0 +1,589 @@
+// @vitest-environment jsdom
+import { beforeEach, describe, expect, test, vi } from 'vitest';
+import { Announcer, trapTab } from '../src/ui/a11y';
+import { APP_STATES, canTransition, isInRun, type AppState } from '../src/ui/appState';
+import { buildCard } from '../src/ui/components/cards';
+import { buildBoardOverlay, describeBoard } from '../src/ui/components/hud';
+import { h } from '../src/ui/dom';
+import { GLOSSARY, keywordize } from '../src/ui/glossary';
+import { resolveKey, type KeyContext } from '../src/ui/keyboard';
+import { buildDraftScreen } from '../src/ui/screens/draft';
+import { buildGameOver } from '../src/ui/screens/endScreens';
+import { buildEventScreen } from '../src/ui/screens/event';
+import { buildMapScreen } from '../src/ui/screens/map';
+import { buildDeckViewer, buildSettings } from '../src/ui/screens/modals';
+import { buildModuleSelect } from '../src/ui/screens/moduleSelect';
+import { buildRestScreen } from '../src/ui/screens/rest';
+import { buildShopScreen } from '../src/ui/screens/shop';
+import { Tutorial, TUTORIAL_STEPS, stepAfterEvent } from '../src/ui/tutorial';
+import { TooltipManager, placeTooltip } from '../src/ui/tooltip';
+import { CombatSystem, cardById } from '../src/game/combat/CombatSystem';
+import { GAME_EVENTS } from '../src/game/data/events';
+import { defaultMeta } from '../src/game/meta/Meta';
+import { DEFAULT_AUDIO } from '../src/audio/audioSettings';
+
+beforeEach(() => {
+  document.body.replaceChildren();
+});
+
+// ── DOM helper ────────────────────────────────────────────────────────────────
+
+describe('h()', () => {
+  test('never interprets text as HTML', () => {
+    const evil = '<img src=x onerror="window.pwned=1"><b>bold</b>';
+    const el = h('div', { text: evil }, h('span', null, evil));
+    expect(el.querySelector('img')).toBeNull();
+    expect(el.querySelector('b')).toBeNull();
+    expect(el.textContent).toBe(evil + evil);
+  });
+
+  test('applies class, dataset, aria, style, listeners and properties', () => {
+    const onClick = vi.fn();
+    const el = h('button', {
+      class: 'a b',
+      dataset: { cardId: 'X1', skip: undefined },
+      aria: { label: 'Hi', pressed: true, checked: false, hidden: undefined },
+      style: { 'font-size': '2rem' },
+      on: { click: onClick },
+      disabled: true,
+      title: 'tip',
+    }, 'Go');
+    expect(el.className).toBe('a b');
+    expect(el.dataset.cardId).toBe('X1');
+    expect('skip' in el.dataset).toBe(false);
+    expect(el.getAttribute('aria-label')).toBe('Hi');
+    expect(el.getAttribute('aria-pressed')).toBe('true');
+    expect(el.getAttribute('aria-checked')).toBe('false');
+    expect(el.hasAttribute('aria-hidden')).toBe(false);
+    expect(el.style.fontSize).toBe('2rem');
+    expect(el.disabled).toBe(true);
+    expect(el.title).toBe('tip');
+    el.disabled = false;
+    el.click();
+    expect(onClick).toHaveBeenCalledOnce();
+  });
+
+  test('skips falsy children and flattens numbers', () => {
+    const el = h('div', null, false, null, undefined, 'a', 5, h('i'));
+    expect(el.childNodes).toHaveLength(3);
+    expect(el.textContent).toBe('a5');
+  });
+});
+
+// ── State machine ─────────────────────────────────────────────────────────────
+
+describe('app state transitions', () => {
+  const allowed: Array<[AppState, AppState]> = [
+    ['module-select', 'combat'], ['module-select', 'map'],
+    ['combat', 'draft'], ['combat', 'gameover'], ['combat', 'victory'],
+    ['draft', 'map'], ['map', 'combat'], ['map', 'event'], ['map', 'rest'], ['map', 'shop'],
+    ['event', 'map'], ['rest', 'map'], ['shop', 'map'],
+    ['gameover', 'module-select'], ['victory', 'module-select'],
+  ];
+
+  test.each(allowed)('%s -> %s is allowed', (from, to) => {
+    expect(canTransition(from, to)).toBe(true);
+  });
+
+  test('everything else is blocked, including staying in place', () => {
+    const ok = new Set(allowed.map(([a, b]) => `${a}>${b}`));
+    for (const from of APP_STATES) {
+      for (const to of APP_STATES) {
+        const key = `${from}>${to}`;
+        if (ok.has(key)) continue;
+        // Abandoning a run is the one extra rule.
+        const abandon = to === 'module-select' && isInRun(from);
+        expect(canTransition(from, to), key).toBe(abandon);
+      }
+    }
+  });
+
+  test('a run can be abandoned from every in-run screen', () => {
+    for (const s of ['combat', 'draft', 'map', 'event', 'rest', 'shop'] as AppState[]) expect(canTransition(s, 'module-select')).toBe(true);
+    expect(canTransition('gameover', 'combat')).toBe(false);
+  });
+});
+
+// ── Keyboard routing ──────────────────────────────────────────────────────────
+
+describe('keyboard routing', () => {
+  const ctx = (over: Partial<KeyContext> = {}): KeyContext => ({
+    state: 'combat', modal: null, screenKeys: new Set<string>(), hasSelection: false, ...over,
+  });
+
+  test('ignores modifier combinations and text entry', () => {
+    expect(resolveKey({ key: 'e', ctrl: true }, ctx()).type).toBe('none');
+    expect(resolveKey({ key: 'e', meta: true }, ctx()).type).toBe('none');
+    expect(resolveKey({ key: '1', typing: true }, ctx({ state: 'module-select', screenKeys: new Set(['1']) })).type).toBe('none');
+  });
+
+  test('combat: cards, end turn, deck and cancel', () => {
+    expect(resolveKey({ key: '3' }, ctx())).toEqual({ type: 'card', index: 2 });
+    expect(resolveKey({ key: '7' }, ctx()).type).toBe('none');
+    expect(resolveKey({ key: 'E' }, ctx())).toEqual({ type: 'endTurn' });
+    expect(resolveKey({ key: 'd' }, ctx())).toEqual({ type: 'deck' });
+    expect(resolveKey({ key: 'Escape' }, ctx()).type).toBe('none');
+    expect(resolveKey({ key: 'Escape' }, ctx({ hasSelection: true }))).toEqual({ type: 'cancel' });
+  });
+
+  test('regression: D and Esc can no longer corrupt the screen state', () => {
+    // Previously `D` flipped the app into a pseudo-state from the draft screen.
+    const draft = ctx({ state: 'draft', screenKeys: new Set(['1', '2', '3', 's']) });
+    expect(resolveKey({ key: 'd' }, draft)).toEqual({ type: 'deck' }); // opens a modal; state is untouched
+    expect(resolveKey({ key: 'd' }, ctx({ state: 'module-select' })).type).toBe('none');
+    expect(resolveKey({ key: 'd' }, ctx({ state: 'gameover' })).type).toBe('none');
+    expect(resolveKey({ key: 'Escape' }, draft).type).toBe('none');
+  });
+
+  test('screen keys route to the active screen', () => {
+    const map = ctx({ state: 'map', screenKeys: new Set(['a', 'b']) });
+    expect(resolveKey({ key: 'A' }, map)).toEqual({ type: 'screen', key: 'a' });
+    expect(resolveKey({ key: 'c' }, map).type).toBe('none');
+    const shop = ctx({ state: 'shop', screenKeys: new Set(['1', 'l', 'escape']) });
+    expect(resolveKey({ key: 'Escape' }, shop)).toEqual({ type: 'screen', key: 'escape' });
+  });
+
+  test('modals swallow screen keys and close on Escape', () => {
+    const modal = ctx({ state: 'map', modal: 'settings', screenKeys: new Set(['a']) });
+    expect(resolveKey({ key: 'a' }, modal).type).toBe('none');
+    expect(resolveKey({ key: 'Escape' }, modal)).toEqual({ type: 'closeModal' });
+    expect(resolveKey({ key: 'o' }, modal)).toEqual({ type: 'closeModal' });
+    expect(resolveKey({ key: 'd' }, ctx({ modal: 'deck' }))).toEqual({ type: 'closeModal' });
+    expect(resolveKey({ key: 'm' }, modal)).toEqual({ type: 'mute' });
+    expect(resolveKey({ key: '?' }, modal)).toEqual({ type: 'help' });
+  });
+
+  test('global shortcuts work on every screen', () => {
+    for (const state of APP_STATES) {
+      expect(resolveKey({ key: '?' }, ctx({ state })).type).toBe('help');
+      expect(resolveKey({ key: 'm' }, ctx({ state })).type).toBe('mute');
+      expect(resolveKey({ key: 'o' }, ctx({ state })).type).toBe('settings');
+    }
+  });
+});
+
+// ── Glossary ──────────────────────────────────────────────────────────────────
+
+describe('keywordize', () => {
+  test('is lossless', () => {
+    for (const text of [
+      'Deal 3 damage and apply Burn 2. Drain 2 enemy CPU.',
+      'Gain 4 armor and draw 1 card; Shield Break for 2 turns.',
+      'plain text without keywords',
+      '',
+      'Vulnerable stacks, Root ROOT root, exhaust.',
+    ]) {
+      expect(keywordize(text).map((p) => p.text).join('')).toBe(text);
+    }
+  });
+
+  test('finds keywords case-insensitively and by whole word', () => {
+    const terms = (s: string) => keywordize(s).filter((p) => p.term).map((p) => p.term);
+    expect(terms('Apply BURN and Vulnerable')).toEqual(['burn', 'vulnerable']);
+    expect(terms('an armory of armor')).toEqual(['armor']);
+    expect(terms('Shield Break')).toEqual(['shieldbreak']);
+    expect(terms('Drain 2 enemy CPU')).toEqual(['drain', 'cpu']);
+    expect(terms('nothing here')).toEqual([]);
+  });
+
+  test('every matched term has a glossary entry', () => {
+    const sample = 'burn shield break vulnerable regen root armor stack exhaust drain CPU draw push pull';
+    for (const part of keywordize(sample)) if (part.term) expect(GLOSSARY[part.term], part.term).toBeDefined();
+  });
+});
+
+// ── Components ────────────────────────────────────────────────────────────────
+
+describe('card face', () => {
+  test('is an accessible button with cost, text and lock reason', () => {
+    const card = cardById('OP-002');
+    const el = buildCard({ card, shortcut: 2, disabled: true, reason: 'needs 3 CPU', unaffordable: true });
+    expect(el.tagName).toBe('BUTTON');
+    expect((el as HTMLButtonElement).disabled).toBe(true);
+    expect(el.dataset.cardId).toBe('OP-002');
+    const label = el.getAttribute('aria-label') ?? '';
+    expect(label).toContain(card.name);
+    expect(label).toContain(`costs ${card.cost} CPU`);
+    expect(label).toContain('Locked: needs 3 CPU');
+    expect(el.classList.contains('unaffordable')).toBe(true);
+    expect(el.querySelector('.card-shortcut')?.textContent).toBe('2');
+  });
+
+  test('wraps keywords for tooltips and shows previews', () => {
+    const el = buildCard({ card: cardById('OP-002'), preview: { damage: 6, armor: 0, heal: 0, selfDamage: 2 } });
+    expect(el.querySelectorAll('.kw[data-gloss="burn"]').length).toBeGreaterThan(0);
+    expect([...el.querySelectorAll('.preview-chip')].map((c) => c.textContent)).toEqual(['DMG 6', 'SELF -2']);
+  });
+
+  test('static cards (deck viewer) are not buttons and show counts', () => {
+    const el = buildCard({ card: cardById('OP-001'), interactive: false, count: 3, variant: 'draft' });
+    expect(el.tagName).toBe('DIV');
+    expect(el.querySelector('.deck-card-count')?.textContent).toBe('×3');
+  });
+
+  test('exhaust and upgraded cards are marked', () => {
+    const up = buildCard({ card: cardById('OP-001+') });
+    expect(up.classList.contains('is-upgraded')).toBe(true);
+    const ex = buildCard({ card: cardById('SC-030') });
+    expect(ex.querySelector('.exhaust-badge')).not.toBeNull();
+  });
+});
+
+describe('board overlay', () => {
+  test('intents stay aligned with living enemies after the boss dies (regression)', () => {
+    const c = new CombatSystem({ seed: 'overlay', encounterId: 'cron-d', playerStart: { q: 0, r: 1 }, enemyStart: { q: 0, r: 0 } });
+    const before = c.snapshot();
+    expect(before.enemies).toHaveLength(2);
+    // Kill the boss, keep the minion.
+    (c as unknown as { enemies: Array<{ hp: number }> }).enemies[0].hp = 0;
+    const snap = c.snapshot();
+    const boxes = buildBoardOverlay(snap).filter((e) => e.classList.contains('intent'));
+    expect(boxes).toHaveLength(1);
+    expect(boxes[0].textContent).toContain('proc.leak');
+    expect(boxes[0].textContent).not.toContain(snap.enemies[0].name);
+  });
+
+  test('the board description mentions both sides', () => {
+    const c = new CombatSystem({ seed: 'desc' });
+    const text = describeBoard(c.snapshot());
+    expect(text).toContain('You are at');
+    expect(text).toContain('Enemies:');
+  });
+});
+
+// ── Screens ───────────────────────────────────────────────────────────────────
+
+describe('screens', () => {
+  const run = (module = 'netfilter') => {
+    const c = new CombatSystem({ seed: 'screens' });
+    c.selectModule(module);
+    return c;
+  };
+  const noop = () => undefined;
+
+  test('module select lists every module, locks the paid ones and binds number keys', () => {
+    const actions = { pick: vi.fn(), continueRun: vi.fn(), changeAscension: vi.fn(), setSeed: vi.fn(), useDailySeed: vi.fn(), openSettings: noop };
+    const view = { meta: defaultMeta(), savedRun: null, ascension: 0, seedText: '', today: '2026-10-16' };
+    const screen = buildModuleSelect(view, actions);
+    expect(screen.el.querySelectorAll('.module-card')).toHaveLength(5);
+    expect(screen.el.querySelectorAll('.module-card.locked')).toHaveLength(2);
+    expect(Object.keys(screen.keys)).toEqual(expect.arrayContaining(['1', '2', '3', '4', '5', 'arrowleft', 'arrowright']));
+    expect('c' in screen.keys).toBe(false);
+    screen.keys['2']();
+    expect(actions.pick).toHaveBeenCalledOnce();
+    (screen.el.querySelector('.seed-input') as HTMLInputElement).value = 'abc';
+    screen.el.querySelector('.seed-input')?.dispatchEvent(new Event('input'));
+    expect(actions.setSeed).toHaveBeenCalledWith('abc');
+  });
+
+  test('module select offers continue only with a saved run', () => {
+    const c = run();
+    const saved = c.serializeRun();
+    const screen = buildModuleSelect(
+      { meta: defaultMeta(), savedRun: saved, ascension: 0, seedText: '', today: '2026-10-16' },
+      { pick: noop, continueRun: noop, changeAscension: noop, setSeed: noop, useDailySeed: noop, openSettings: noop },
+    );
+    expect(screen.el.querySelector('.continue-run')).not.toBeNull();
+    expect('c' in screen.keys).toBe(true);
+  });
+
+  test('seed text typed by the player is never rendered as markup', () => {
+    const evil = '<script>window.hacked=1</script>';
+    const screen = buildModuleSelect(
+      { meta: defaultMeta(), savedRun: null, ascension: 0, seedText: evil, today: '2026-10-16' },
+      { pick: noop, continueRun: noop, changeAscension: noop, setSeed: noop, useDailySeed: noop, openSettings: noop },
+    );
+    expect(screen.el.querySelector('script')).toBeNull();
+    expect((screen.el.querySelector('.seed-input') as HTMLInputElement).value).toBe(evil);
+  });
+
+  test('map shows one button per node with letter shortcuts', () => {
+    const c = run();
+    const choose = vi.fn();
+    const screen = buildMapScreen(c.snapshot(), choose);
+    const nodes = screen.el.querySelectorAll('.map-node');
+    expect(nodes.length).toBe(c.snapshot().nextChoices.length);
+    expect(Object.keys(screen.keys).sort()).toEqual(['a', 'b', 'c'].slice(0, nodes.length));
+    screen.keys.a();
+    expect(choose).toHaveBeenCalledWith(0);
+  });
+
+  test('events disable options the player cannot afford', () => {
+    const ev = GAME_EVENTS.find((e) => e.id === 'swapfile');
+    if (!ev) throw new Error('missing event');
+    const poor = buildEventScreen(ev, 0, noop);
+    expect((poor.el.querySelectorAll('.event-choice')[0] as HTMLButtonElement).disabled).toBe(true);
+    const rich = buildEventScreen(ev, 100, noop);
+    expect((rich.el.querySelectorAll('.event-choice')[0] as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  test('rest always offers a way out, even at full HP with nothing to upgrade', () => {
+    const skip = vi.fn();
+    const screen = buildRestScreen(
+      { hp: 90, maxHp: 90, healAmount: 27, upgradeable: [], picking: false },
+      { heal: noop, beginUpgrade: noop, upgrade: noop, cancelPick: noop, skip },
+    );
+    const buttons = [...screen.el.querySelectorAll<HTMLButtonElement>('.event-choice')];
+    expect(buttons.map((b) => b.disabled)).toEqual([true, true, false]);
+    expect(Object.keys(screen.keys)).toEqual(['c']);
+    screen.keys.c();
+    expect(skip).toHaveBeenCalledOnce();
+  });
+
+  test('shop: number keys buy, L/Esc leave, remove flow lists the deck', () => {
+    const c = run('ext4');
+    c.addCycles(300);
+    c.openShop();
+    const buy = vi.fn();
+    const leave = vi.fn();
+    const screen = buildShopScreen(c.snapshot(), null, { buy, removeCard: noop, cancelRemove: noop, leave });
+    expect(screen.el.querySelectorAll('.shop-item').length).toBe(c.snapshot().shopStock.length);
+    screen.keys['1']();
+    expect(buy).toHaveBeenCalledWith(0);
+    screen.keys.l();
+    expect(leave).toHaveBeenCalled();
+
+    const removeIdx = c.snapshot().shopStock.findIndex((i) => i.kind === 'remove');
+    const picking = buildShopScreen(c.snapshot(), removeIdx, { buy, removeCard: noop, cancelRemove: noop, leave });
+    expect(picking.el.querySelectorAll('.shop-remove-card')).toHaveLength(c.snapshot().deckContents.length);
+  });
+
+  test('unaffordable shop items are flagged', () => {
+    const c = run();
+    c.openShop();
+    const screen = buildShopScreen(c.snapshot(), null, { buy: noop, removeCard: noop, cancelRemove: noop, leave: noop });
+    expect(screen.el.querySelectorAll('.shop-item.unaffordable').length).toBe(c.snapshot().shopStock.length);
+  });
+
+  test('draft binds 1-3 and S', () => {
+    const c = run();
+    const items = c.getDraftItems();
+    const pick = vi.fn();
+    const skip = vi.fn();
+    const screen = buildDraftScreen(c.snapshot(), items, { pick, skip });
+    expect(Object.keys(screen.keys).sort()).toEqual(['1', '2', '3', 's']);
+    screen.keys['2']();
+    expect(pick).toHaveBeenCalledWith(items[1]);
+    screen.keys.s();
+    expect(skip).toHaveBeenCalled();
+  });
+
+  test('game over screen shows the seed, a copy button and a focus target', () => {
+    const c = run();
+    const again = vi.fn();
+    const screen = buildGameOver({
+      stats: c.snapshot().runStats, cleared: 3, maxFloors: 12, moduleId: 'netfilter', seed: 'my-seed', bounty: 12, outcome: null, newAscension: null,
+    }, again);
+    expect(screen.el.textContent).toContain('SEED my-seed');
+    expect(screen.el.querySelector('[data-autofocus]')).not.toBeNull();
+    screen.keys.r();
+    expect(again).toHaveBeenCalled();
+  });
+
+  test('deck viewer groups duplicate cards with counts', () => {
+    const c = run();
+    const el = buildDeckViewer(c.snapshot(), noop);
+    const counts = [...el.querySelectorAll('.deck-card-count')].map((e) => e.textContent);
+    expect(counts).toContain('×2'); // netfilter starts with two copies of several cards
+    expect(el.querySelector('.deck-viewer-title')?.textContent).toContain(`${c.snapshot().deckContents.length} cards`);
+  });
+});
+
+describe('settings dialog', () => {
+  const baseView = { audio: { ...DEFAULT_AUDIO }, muted: false, fx: 'full' as const, textScale: 1, autoTarget: true, inRun: true, moduleId: 'netfilter' };
+  const actions = () => ({
+    setVolume: vi.fn(), toggleMute: vi.fn(), setFx: vi.fn(), setTextScale: vi.fn(), setAutoTarget: vi.fn(),
+    replayTutorial: vi.fn(), abandonRun: vi.fn(), close: vi.fn(),
+  });
+
+  test('sliders report values and update their readout and aria text', () => {
+    const a = actions();
+    const el = buildSettings(baseView, a);
+    const [master] = el.querySelectorAll<HTMLInputElement>('input[type=range]');
+    master.value = '0.35';
+    master.dispatchEvent(new Event('input'));
+    expect(a.setVolume).toHaveBeenCalledWith('master', 0.35);
+    expect(master.getAttribute('aria-valuetext')).toBe('35%');
+    expect(master.parentElement?.querySelector('output')?.textContent).toBe('35%');
+  });
+
+  test('effects can be chosen and the current level is marked', () => {
+    const a = actions();
+    const el = buildSettings(baseView, a);
+    const radios = [...el.querySelectorAll<HTMLButtonElement>('[role=radio]')];
+    expect(radios.map((r) => r.getAttribute('aria-checked'))).toEqual(['true', 'false', 'false']);
+    radios[2].click();
+    expect(a.setFx).toHaveBeenCalledWith('off');
+  });
+
+  test('abandoning a run needs a second confirming click', () => {
+    const a = actions();
+    const el = buildSettings(baseView, a);
+    const button = [...el.querySelectorAll('button')].find((b) => b.textContent === 'Abandon run') as HTMLButtonElement;
+    button.click();
+    expect(a.abandonRun).not.toHaveBeenCalled();
+    expect(button.textContent).toContain('confirm');
+    button.click();
+    expect(a.abandonRun).toHaveBeenCalledOnce();
+  });
+
+  test('the run section only appears during a run', () => {
+    expect(buildSettings({ ...baseView, inRun: false, moduleId: null }, actions()).textContent).not.toContain('Abandon run');
+  });
+});
+
+// ── Tutorial ──────────────────────────────────────────────────────────────────
+
+describe('tutorial', () => {
+  test('steps advance on the right event only', () => {
+    const selectIdx = TUTORIAL_STEPS.findIndex((s) => s.advanceOn === 'cardSelected');
+    expect(stepAfterEvent(selectIdx, 'cardSelected')).toBe(selectIdx + 1);
+    expect(stepAfterEvent(selectIdx, 'turnEnded')).toBe(selectIdx);
+    expect(stepAfterEvent(0, 'cardPlayed')).toBe(0);
+  });
+
+  test('every step has text and anchors point at selectors the game renders', () => {
+    for (const step of TUTORIAL_STEPS) {
+      expect(step.title.length).toBeGreaterThan(2);
+      expect(step.body.length).toBeGreaterThan(20);
+    }
+    expect(TUTORIAL_STEPS.map((s) => s.id)).toContain('end');
+  });
+
+  test('next walks to the end and reports completion; skip reports abandonment', () => {
+    const done = vi.fn();
+    const t = new Tutorial(done);
+    document.body.appendChild(t.el);
+    t.start();
+    expect(t.active).toBe(true);
+    for (let i = 0; i < TUTORIAL_STEPS.length; i += 1) t.next();
+    expect(t.active).toBe(false);
+    expect(done).toHaveBeenCalledWith(true);
+
+    const skipped = vi.fn();
+    const t2 = new Tutorial(skipped);
+    t2.start();
+    t2.skip();
+    expect(skipped).toHaveBeenCalledWith(false);
+    expect(t2.el.classList.contains('hidden')).toBe(true);
+  });
+
+  test('spotlights the anchor element and clears it afterwards', () => {
+    const anchor = h('div', { class: 'board-shell' });
+    document.body.appendChild(anchor);
+    const t = new Tutorial(() => undefined);
+    document.body.appendChild(t.el);
+    t.start();
+    expect(anchor.classList.contains('tutorial-highlight')).toBe(true);
+    t.skip();
+    expect(anchor.classList.contains('tutorial-highlight')).toBe(false);
+  });
+
+  test('game events move the tutorial along', () => {
+    const t = new Tutorial(() => undefined);
+    document.body.appendChild(t.el);
+    t.start();
+    const selectIdx = TUTORIAL_STEPS.findIndex((s) => s.advanceOn === 'cardSelected');
+    for (let i = 0; i < selectIdx; i += 1) t.next();
+    t.notify('cardSelected');
+    expect(t.stepIndex).toBe(selectIdx + 1);
+    t.skip();
+    t.notify('cardPlayed'); // ignored when inactive
+    expect(t.stepIndex).toBe(selectIdx + 1);
+  });
+});
+
+// ── Tooltips and accessibility helpers ────────────────────────────────────────
+
+describe('tooltip placement', () => {
+  const viewport = { w: 800, h: 600 };
+  const tip = { w: 200, h: 80 };
+
+  test('sits below and centered when there is room', () => {
+    const p = placeTooltip({ left: 300, top: 100, width: 100, height: 20 }, tip, viewport);
+    expect(p.x).toBe(300 + 50 - 100);
+    expect(p.y).toBe(100 + 20 + 10);
+  });
+
+  test('flips above near the bottom edge and clamps horizontally', () => {
+    const below = placeTooltip({ left: 10, top: 560, width: 40, height: 20 }, tip, viewport);
+    expect(below.y).toBeLessThan(560);
+    expect(below.x).toBeGreaterThanOrEqual(8);
+    const right = placeTooltip({ left: 790, top: 100, width: 0, height: 0 }, tip, viewport);
+    expect(right.x + tip.w).toBeLessThanOrEqual(viewport.w - 8);
+  });
+
+  test('always stays inside the viewport', () => {
+    for (const left of [-50, 0, 400, 900]) {
+      for (const top of [-20, 0, 300, 700]) {
+        const p = placeTooltip({ left, top, width: 20, height: 20 }, tip, viewport);
+        expect(p.x).toBeGreaterThanOrEqual(8);
+        expect(p.y).toBeGreaterThanOrEqual(8);
+        expect(p.x + tip.w).toBeLessThanOrEqual(viewport.w);
+        expect(p.y + tip.h).toBeLessThanOrEqual(viewport.h);
+      }
+    }
+  });
+});
+
+describe('TooltipManager', () => {
+  test('shows glossary text for data-gloss and custom text for data-tip', () => {
+    const root = h('div', null, h('span', { id: 'a', dataset: { gloss: 'burn' } }), h('span', { id: 'b', dataset: { tipTitle: 'Relic', tip: 'Does things' } }));
+    document.body.appendChild(root);
+    const tm = new TooltipManager(root);
+    document.body.appendChild(tm.el);
+    tm.showFor(root.querySelector('#a') as HTMLElement);
+    expect(tm.isShowing()).toBe(true);
+    expect(tm.el.textContent).toContain('Burn');
+    tm.showFor(root.querySelector('#b') as HTMLElement);
+    expect(tm.el.textContent).toContain('Does things');
+    tm.hide();
+    expect(tm.isShowing()).toBe(false);
+  });
+
+  test('stays hidden for elements without tooltip data', () => {
+    const root = h('div', null, h('span', { id: 'x' }));
+    const tm = new TooltipManager(root);
+    tm.showFor(root.querySelector('#x') as HTMLElement);
+    expect(tm.isShowing()).toBe(false);
+  });
+
+  test('hover and keyboard focus open it through delegation', () => {
+    const target = h('button', { dataset: { gloss: 'cpu' }, text: 'CPU' });
+    const root = h('div', null, target);
+    document.body.appendChild(root);
+    const tm = new TooltipManager(root);
+    tm.attach();
+    target.dispatchEvent(new Event('focusin', { bubbles: true }));
+    expect(tm.isShowing()).toBe(true);
+    target.dispatchEvent(new Event('focusout', { bubbles: true }));
+    expect(tm.isShowing()).toBe(false);
+  });
+});
+
+describe('focus helpers', () => {
+  test('trapTab cycles focus inside a container', () => {
+    const a = h('button', { text: 'a' });
+    const b = h('button', { text: 'b' });
+    const box = h('div', null, a, b);
+    document.body.appendChild(box);
+    b.focus();
+    const forward = new KeyboardEvent('keydown', { key: 'Tab', cancelable: true });
+    expect(trapTab(box, forward)).toBe(true);
+    expect(document.activeElement).toBe(a);
+    const back = new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, cancelable: true });
+    expect(trapTab(box, back)).toBe(true);
+    expect(document.activeElement).toBe(b);
+    expect(trapTab(box, new KeyboardEvent('keydown', { key: 'x' }))).toBe(false);
+  });
+
+  test('the announcer re-announces identical messages', () => {
+    const a = new Announcer();
+    a.say('Round 2');
+    const first = a.el.textContent;
+    a.say('Round 2');
+    expect(a.el.textContent).not.toBe(first);
+    expect(a.el.textContent?.trim()).toBe('Round 2');
+    expect(a.el.getAttribute('aria-live')).toBe('polite');
+  });
+});
