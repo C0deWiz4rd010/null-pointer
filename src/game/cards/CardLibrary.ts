@@ -716,7 +716,7 @@ export const CARD_LIBRARY: CardDefinition[] = [
     ascii: 'printf(input)',
     cost: 2,
     rarity: 'rare',
-    description: 'Format string exploit: drain 4 enemy CPU and deal 3 damage per drained CPU (12 total).',
+    description: 'Format string exploit: drain 4 enemy CPU and deal 12 damage.',
     tags: ['exploit', 'cpu', 'damage', 'ranged'],
     target: 'enemy',
     range: { min: 1, max: 4 },
@@ -932,22 +932,18 @@ const MODULE_DECKS: Record<string, string[]> = {
   ],
 };
 
-export function startingDeckForModule(moduleId: string): CardDefinition[] {
-  const byId = (id: string) => {
+function byId(id: string): CardDefinition {
     const card = CARD_LIBRARY.find((c) => c.id === id);
     if (!card) throw new Error(`Card not found: ${id}`);
     return card;
-  };
+}
+
+export function startingDeckForModule(moduleId: string): CardDefinition[] {
   const ids = MODULE_DECKS[moduleId] ?? MODULE_DECKS['netfilter'];
   return ids.map(byId);
 }
 
 export function startingDeck(): CardDefinition[] {
-  const byId = (id: string) => {
-    const card = CARD_LIBRARY.find((c) => c.id === id);
-    if (!card) throw new Error(`Card not found: ${id}`);
-    return card;
-  };
   return [
     byId('OP-001'), // MOV ×2
     byId('OP-001'),

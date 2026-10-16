@@ -520,11 +520,6 @@ export class CombatSystem {
     }
   }
 
-  /** Legacy alias kept for backwards-compat. */
-  cycleEnemyProfile(): void {
-    this.advanceEncounter();
-  }
-
   playCard(cardId: string, targetHex?: HexPos): void {
     const handIndex = this.hand.findIndex((card) => card.id === cardId);
     if (handIndex === -1 || this.player.hp <= 0 || this.enemies.every((e) => e.hp <= 0)) return;
