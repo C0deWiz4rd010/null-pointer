@@ -10,17 +10,17 @@ const relic = (id: string) => {
 describe('phase 1 engine fixes', () => {
   test('HP carries over between encounters', () => {
     const combat = new CombatSystem();
-    combat.healPlayer(0); // no-op, ensures carry-over path is safe
+    const maxHp = combat.snapshot().player.maxHp;
     combat.applyEventDamage(30);
     combat.advanceEncounter();
-    expect(combat.snapshot().player.hp).toBe(50);
+    expect(combat.snapshot().player.hp).toBe(maxHp - 30);
   });
 
   test('advancing without events keeps current HP instead of restoring full HP', () => {
     const combat = new CombatSystem({ deck: Array(5).fill(cardById('SC-022')) });
     combat.playCard('SC-022'); // malloc: -6 HP
     const hpAfter = combat.snapshot().player.hp;
-    expect(hpAfter).toBeLessThan(80);
+    expect(hpAfter).toBeLessThan(combat.snapshot().player.maxHp);
     combat.advanceEncounter();
     expect(combat.snapshot().player.hp).toBe(hpAfter);
   });
@@ -35,7 +35,7 @@ describe('phase 1 engine fixes', () => {
   test('self damage triggers NULL_DEREFERENCE instead of killing the player', () => {
     const combat = new CombatSystem({ deck: Array(5).fill(cardById('SC-022')) });
     combat.addRelic(relic('null_dereference'));
-    combat.applyEventDamage(75); // leaves 5 HP
+    combat.applyEventDamage(combat.snapshot().player.maxHp - 5); // leaves 5 HP
     combat.advanceEncounter();
     combat.playCard('SC-022');
     const snap = combat.snapshot();

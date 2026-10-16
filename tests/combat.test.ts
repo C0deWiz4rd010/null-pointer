@@ -10,8 +10,8 @@ describe('CombatSystem', () => {
 
     expect(snapshot.round).toBe(1);
     expect(snapshot.hand).toHaveLength(5);
-    expect(snapshot.player.hp).toBe(80);
-    expect(snapshot.enemy.hp).toBe(72);
+    expect(snapshot.player.hp).toBe(snapshot.player.maxHp);
+    expect(snapshot.enemy.hp).toBe(snapshot.enemy.maxHp);
   });
 
   test('playing an in-range damage card spends CPU and hurts the enemy', () => {

@@ -25,8 +25,8 @@ export const MODULES: ModuleDefinition[] = [
     archetype: 'packet filter daemon',
     emoji: '🔥',
     flavor: '"DROP everything. ACCEPT nothing."',
-    passive: 'All enemies take 2 damage at the start of each round.',
-    hp: 80,
+    passive: 'All enemies take 5 damage at the start of each round.',
+    hp: 90,
     cpu: 8,
     complexity: '★★☆☆☆',
   },
@@ -38,7 +38,7 @@ export const MODULES: ModuleDefinition[] = [
     flavor: '"Your data is safe. Probably."',
     passive: 'Start each combat with 4 armor.',
     hp: 120,
-    cpu: 6,
+    cpu: 7,
     complexity: '★★★☆☆',
   },
   {
@@ -48,8 +48,8 @@ export const MODULES: ModuleDefinition[] = [
     emoji: '🎮',
     flavor: '"One core is never enough."',
     passive: 'Draw 1 extra card per round (hand size: 6).',
-    hp: 90,
-    cpu: 10,
+    hp: 75,
+    cpu: 9,
     complexity: '★★★★☆',
   },
 ];
@@ -267,7 +267,7 @@ const ENEMIES: EnemyTemplate[] = [
     id: 'cron-d',
     name: 'cron.d',
     archetype: 'scheduler daemon',
-    hp: 72,
+    hp: 80,
     cpu: 6,
     position: { q: 0, r: -2 },
     behavior: 'scheduler',
@@ -278,7 +278,7 @@ const ENEMIES: EnemyTemplate[] = [
     id: 'heap-warden',
     name: 'heap.warden',
     archetype: 'memory sentinel',
-    hp: 64,
+    hp: 78,
     cpu: 7,
     position: { q: 1, r: -2 },
     behavior: 'sentinel',
@@ -289,7 +289,7 @@ const ENEMIES: EnemyTemplate[] = [
     id: 'gc-daemon',
     name: 'gc.daemon',
     archetype: 'garbage collector',
-    hp: 88,
+    hp: 100,
     cpu: 8,
     position: { q: 0, r: -2 },
     behavior: 'collector',
@@ -301,7 +301,7 @@ const ENEMIES: EnemyTemplate[] = [
     id: 'kernel-panic',
     name: 'kernel.panic',
     archetype: 'system fault daemon',
-    hp: 100,
+    hp: 120,
     cpu: 9,
     position: { q: 1, r: -2 },
     behavior: 'panicker',
@@ -334,7 +334,7 @@ const BASE_PLAYER = {
   cpuMax: 8,
 };
 
-const NETFILTER_DROP_DAMAGE = 2;
+const NETFILTER_DROP_DAMAGE = 5;
 const DEFAULT_SEED = 'NULL_POINTER_VERTICAL_SLICE';
 const MAX_ENCOUNTERS = 4;
 

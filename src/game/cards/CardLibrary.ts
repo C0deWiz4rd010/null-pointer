@@ -911,16 +911,16 @@ const MODULE_DECKS: Record<string, string[]> = {
     'OP-037', 'OP-037', // AND ×2 (cpu drain)
     'EX-026', 'EX-026', // BIT_FLIP ×2 (burn)
     'OP-015',           // JMP
-    'OP-018',           // NOP
+    'EX-026',           // BIT_FLIP (burn)
   ],
   ext4: [
     'OP-001', 'OP-001', // MOV ×2
-    'OP-033', 'OP-033', // CLC ×2 (armor)
-    'DP-023', 'DP-023', // 0xD15C ×2 (regen+armor)
-    'OP-034',           // STC (cleanse)
-    'OP-016',           // CALL (ranged+draw)
+    'OP-033',           // CLC (armor)
+    'OP-005', 'OP-005', // DEC ×2 (damage + shield break)
+    'DP-023',           // 0xD15C (regen+armor)
+    'OP-016', 'OP-016', // CALL ×2 (ranged+draw)
     'OP-044',           // RET (draw 2)
-    'DP-004',           // 0x0D (push+heal)
+    'OP-041',           // INC (damage + draw + armor)
   ],
   nvidia: [
     'OP-012', 'OP-012', // SHL ×2 (arm next ×2 + draw)
