@@ -1,93 +1,9 @@
 import { CombatSystem, MODULES, getEnemyInfo } from '../game/combat/CombatSystem';
 import { ACTS, type NodeType } from '../game/run/RunPlan';
+import { GAME_EVENTS, type EventChoice } from '../game/data/events';
 import type { DraftItem, RunStats, CombatSnapshot, ModuleDefinition } from '../game/combat/CombatSystem';
 import { PixiRenderer } from '../renderer/PixiRenderer';
 import { soundSystem } from '../audio/SoundSystem';
-
-// ── Event System ───────────────────────────────────────────────────────────────
-
-type EventEffectType =
-  | 'heal'
-  | 'addRareCard'
-  | 'addUncommonCard'
-  | 'addRelic'
-  | 'addExhaustCard'
-  | 'damageAndAddRare'
-  | 'skip';
-
-interface EventChoice {
-  key: 'A' | 'B' | 'C';
-  label: string;
-  sub: string;
-  effect: EventEffectType;
-  value?: number;
-}
-
-interface GameEvent {
-  id: string;
-  prompt: string;
-  title: string;
-  body: string;
-  choices: EventChoice[];
-}
-
-const GAME_EVENTS: GameEvent[] = [
-  {
-    id: 'fsck',
-    prompt: '★ FILESYSTEM ANOMALY ★',
-    title: '$ fsck /dev/segment_0x00',
-    body: 'Your memory sectors are fragmented. A repair utility offers to patch your allocation table. Decide how to proceed before the next sector scan.',
-    choices: [
-      { key: 'A', label: 'fsck -y — Heal scan buffer', sub: 'Restore 25 HP from freed buffer space.', effect: 'heal', value: 25 },
-      { key: 'B', label: 'mkfs — Reformat and inject', sub: 'Add a random RARE opcode to your deck.', effect: 'addRareCard' },
-      { key: 'C', label: 'fsck -n — Ignore warning', sub: 'Nothing happens. Risk remains.', effect: 'skip' },
-    ],
-  },
-  {
-    id: 'core_dump',
-    prompt: '★ CORE DUMP DETECTED ★',
-    title: '/var/crash/segment_0x7A3F.core',
-    body: 'A previous crash left a core dump in volatile memory. Analysing it could yield valuable opcodes — or expose more corruption. The dump is decaying. Decide quickly.',
-    choices: [
-      { key: 'A', label: 'gdb core — Safe analysis', sub: 'Restore 20 HP from stable memory regions.', effect: 'heal', value: 20 },
-      { key: 'B', label: 'strings core — Extract opcodes', sub: 'Take 8 damage from unstable parsing. Add a random RARE card.', effect: 'damageAndAddRare', value: 8 },
-      { key: 'C', label: 'rm core — Discard safely', sub: 'Nothing. The dump is overwritten.', effect: 'skip' },
-    ],
-  },
-  {
-    id: 'strace',
-    prompt: '★ UNKNOWN PROCESS TRACED ★',
-    title: '$ strace -p 0x???? -e trace=all',
-    body: 'You have intercepted a system call trace from an unidentified process. It contains fragments of an unknown module\'s hardware interface. Time-sensitive: the process is about to self-terminate.',
-    choices: [
-      { key: 'A', label: 'Harvest rare opcode', sub: 'Add a random RARE card to your deck.', effect: 'addRareCard' },
-      { key: 'B', label: 'Install hardware relic', sub: 'Install a random hardware RELIC from the trace.', effect: 'addRelic' },
-      { key: 'C', label: 'SIGKILL process', sub: 'Safe termination. Restore 15 HP.', effect: 'heal', value: 15 },
-    ],
-  },
-  {
-    id: 'chmod',
-    prompt: '★ UNAUTHORIZED EXECUTABLE ★',
-    title: '-rwsr-xr-x 1 root root exploit.bin',
-    body: 'A SUID exploit binary has been found with root-level permissions. Executing it is dangerous but may grant extraordinary power. The binary is self-deleting in 3 cycles.',
-    choices: [
-      { key: 'A', label: './exploit.bin — Execute', sub: 'Add a once-per-run EXHAUST opcode to your deck.', effect: 'addExhaustCard' },
-      { key: 'B', label: 'chmod 000 — Quarantine', sub: 'Restore 22 HP. The binary is locked.', effect: 'heal', value: 22 },
-      { key: 'C', label: 'shred — Destroy permanently', sub: 'Nothing. The binary is wiped.', effect: 'skip' },
-    ],
-  },
-  {
-    id: 'modprobe',
-    prompt: '★ UNVERIFIED MODULE ★',
-    title: '$ modprobe 0xBAD_C0DE --force',
-    body: 'An unsigned kernel module is requesting load access. Its signature is invalid but its capabilities are tantalising. Loading it bypasses the module verifier — one-way operation.',
-    choices: [
-      { key: 'A', label: 'insmod — Force load', sub: 'Add a random UNCOMMON opcode to your deck.', effect: 'addUncommonCard' },
-      { key: 'B', label: 'insmod + hardware lock', sub: 'Install a random hardware RELIC.', effect: 'addRelic' },
-      { key: 'C', label: 'modprobe --dry-run', sub: 'Safe pass. Restore 12 HP.', effect: 'heal', value: 12 },
-    ],
-  },
-];
 
 const MAP_NODE_META: Record<NodeType, { icon: string; title: string; sub: string; reward: string }> = {
   fight: { icon: '⚔️', title: 'FIGHT', sub: 'Standard encounter.', reward: 'Reward: cycles + card draft' },
@@ -100,7 +16,7 @@ const MAP_NODE_META: Record<NodeType, { icon: string; title: string; sub: string
 
 // ── App State ──────────────────────────────────────────────────────────────────
 
-type AppState = 'module-select' | 'combat' | 'map' | 'event' | 'shop' | 'draft' | 'gameover' | 'victory' | 'deckviewer';
+type AppState = 'module-select' | 'combat' | 'map' | 'event' | 'shop' | 'rest' | 'draft' | 'gameover' | 'victory' | 'deckviewer';
 
 // ── NullPointerApp ─────────────────────────────────────────────────────────────
 
@@ -141,6 +57,9 @@ export class NullPointerApp {
 
   /** Index of the shop's card-removal service while the player is picking a card to purge. */
   private shopRemoveIndex: number | null = null;
+
+  /** True while the rest screen shows the list of cards to upgrade. */
+  private restPickingUpgrade = false;
 
   constructor(private readonly root: HTMLElement) {
     this.boardHost.className = 'board-shell panel';
@@ -201,6 +120,20 @@ export class NullPointerApp {
       if (this.appState === 'map') {
         const idx = ['a', 'b', 'c'].indexOf(e.key.toLowerCase());
         if (idx >= 0) { e.preventDefault(); this.handleMapChoice(idx); }
+        return;
+      }
+
+      // Rest: [A] heal, [B] upgrade a card
+      if (this.appState === 'rest') {
+        if (e.key === 'Escape' && this.restPickingUpgrade) {
+          e.preventDefault();
+          this.restPickingUpgrade = false;
+          this.renderOutcomeOverlay(this.combat.snapshot());
+          return;
+        }
+        const k = e.key.toLowerCase();
+        if (!this.restPickingUpgrade && k === 'a') { e.preventDefault(); this.restHeal(); }
+        else if (!this.restPickingUpgrade && k === 'b') { e.preventDefault(); this.restBeginUpgrade(); }
         return;
       }
 
@@ -412,11 +345,9 @@ export class NullPointerApp {
       return;
     }
     if (node.type === 'rest') {
-      const amount = this.combat.restHealAmount();
-      this.combat.healPlayer(amount);
-      soundSystem.playRelicPick();
-      this.flashNotice('DEFRAG COMPLETE', `+${amount} HP restored`);
-      this.afterNode();
+      this.restPickingUpgrade = false;
+      this.appState = 'rest';
+      this.render();
     } else if (node.type === 'event') {
       this.currentEventIdx = this.combat.rollInt(GAME_EVENTS.length);
       this.appState = 'event';
@@ -427,6 +358,94 @@ export class NullPointerApp {
       this.appState = 'shop';
       this.render();
     }
+  }
+
+  private restHeal(): void {
+    const amount = this.combat.restHealAmount();
+    this.combat.healPlayer(amount);
+    soundSystem.playRelicPick();
+    this.flashNotice('DEFRAG COMPLETE', `+${amount} HP restored`);
+    this.afterNode();
+  }
+
+  private restBeginUpgrade(): void {
+    if (this.combat.upgradeableCards().length === 0) { soundSystem.playError(); return; }
+    this.restPickingUpgrade = true;
+    this.renderOutcomeOverlay(this.combat.snapshot());
+  }
+
+  private restUpgrade(cardId: string): void {
+    const upgraded = this.combat.upgradeCardInDeck(cardId);
+    if (!upgraded) { soundSystem.playError(); return; }
+    soundSystem.playRelicPick();
+    this.flashNotice('COMPILED', `${upgraded.name} upgraded`);
+    this.restPickingUpgrade = false;
+    this.afterNode();
+  }
+
+  private buildRestScreen(snap: CombatSnapshot): HTMLElement {
+    const screen = document.createElement('div');
+    screen.className = 'outcome-screen event-screen';
+
+    const prompt = document.createElement('div');
+    prompt.className = 'event-prompt';
+    prompt.textContent = '★ DEFRAG STATION ★';
+    const title = document.createElement('div');
+    title.className = 'event-title';
+    title.textContent = '$ defrag --interactive';
+    screen.append(prompt, title);
+
+    if (this.restPickingUpgrade) {
+      const body = document.createElement('div');
+      body.className = 'event-body';
+      body.textContent = 'Pick a card to recompile. Numbers grow by about 25%; utility cards get cheaper. [Esc] back';
+      const list = document.createElement('div');
+      list.className = 'shop-remove-list';
+      for (const card of this.combat.upgradeableCards()) {
+        const b = document.createElement('button');
+        b.className = 'action-button shop-remove-card';
+        b.textContent = `${card.id} ${card.name}`;
+        b.title = card.description;
+        b.addEventListener('click', () => this.restUpgrade(card.id));
+        list.appendChild(b);
+      }
+      screen.append(body, list);
+      return screen;
+    }
+
+    const body = document.createElement('div');
+    body.className = 'event-body';
+    body.textContent = 'A quiet sector. Spend the pause on repairs or on sharpening one opcode.';
+    const choices = document.createElement('div');
+    choices.className = 'event-choices';
+    const options = [
+      { key: 'A', label: 'Defragment — Heal', sub: `Restore ${this.combat.restHealAmount()} HP.`, cb: () => this.restHeal(), enabled: true },
+      { key: 'B', label: 'Recompile — Upgrade a card', sub: 'Choose one card from your deck to upgrade (+).', cb: () => this.restBeginUpgrade(), enabled: this.combat.upgradeableCards().length > 0 },
+    ];
+    for (const o of options) {
+      const btn = document.createElement('button');
+      btn.className = `event-choice${o.enabled ? '' : ' unaffordable'}`;
+      btn.disabled = !o.enabled;
+      const key = document.createElement('div');
+      key.className = 'event-choice-key';
+      key.textContent = o.key;
+      const text = document.createElement('div');
+      const label = document.createElement('div');
+      label.className = 'event-choice-label';
+      label.textContent = o.label;
+      const sub = document.createElement('div');
+      sub.className = 'event-choice-sub';
+      sub.textContent = o.sub;
+      text.append(label, sub);
+      btn.append(key, text);
+      btn.addEventListener('click', o.cb);
+      choices.appendChild(btn);
+    }
+    const hint = document.createElement('p');
+    hint.className = 'outcome-subtitle';
+    hint.textContent = `HP ${snap.player.hp}/${snap.player.maxHp} · Press [A] or [B].`;
+    screen.append(body, choices, hint);
+    return screen;
   }
 
   /** Back to the route map after a non-combat node was resolved. */
@@ -625,41 +644,11 @@ export class NullPointerApp {
   }
 
   private resolveEventChoice(choice: EventChoice): void {
-    switch (choice.effect) {
-      case 'heal':
-        this.combat.healPlayer(choice.value ?? 20);
-        break;
-      case 'addRareCard': {
-        const card = this.combat.getRandomCardByRarity('rare');
-        if (card) this.combat.addCardToDeck(card);
-        break;
-      }
-      case 'addUncommonCard': {
-        const card = this.combat.getRandomCardByRarity('uncommon');
-        if (card) this.combat.addCardToDeck(card);
-        break;
-      }
-      case 'addRelic': {
-        const relic = this.combat.getRandomAvailableRelic();
-        if (relic) this.combat.addRelic(relic);
-        else this.combat.healPlayer(15); // fallback
-        break;
-      }
-      case 'addExhaustCard': {
-        const card = this.combat.getRandomExhaustCard();
-        if (card) this.combat.addCardToDeck(card);
-        break;
-      }
-      case 'damageAndAddRare': {
-        this.combat.applyEventDamage(choice.value ?? 8);
-        const card = this.combat.getRandomCardByRarity('rare');
-        if (card) this.combat.addCardToDeck(card);
-        break;
-      }
-      case 'skip':
-      default:
-        break;
+    if (choice.requiresCycles !== undefined && this.combat.snapshot().cycles < choice.requiresCycles) {
+      soundSystem.playError();
+      return;
     }
+    this.combat.applyEventEffects(choice.effects);
     this.afterNode();
   }
 
@@ -683,7 +672,9 @@ export class NullPointerApp {
 
     for (const [idx, c] of ev.choices.entries()) {
       const btn = document.createElement('button');
-      btn.className = 'event-choice';
+      const affordable = c.requiresCycles === undefined || this.combat.snapshot().cycles >= c.requiresCycles;
+      btn.className = `event-choice${affordable ? '' : ' unaffordable'}`;
+      btn.disabled = !affordable;
       btn.innerHTML = `
         <div class="event-choice-key">${c.key}</div>
         <div>
@@ -883,6 +874,11 @@ export class NullPointerApp {
     if (this.appState === 'shop') {
       ov.className = 'outcome-overlay';
       ov.replaceChildren(this.buildShopScreen(snap));
+      return;
+    }
+    if (this.appState === 'rest') {
+      ov.className = 'outcome-overlay';
+      ov.replaceChildren(this.buildRestScreen(snap));
       return;
     }
     if (this.appState === 'event') {

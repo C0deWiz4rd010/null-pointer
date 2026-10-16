@@ -3,6 +3,8 @@ import { HexGrid, sameHex, type HexPos } from '../grid/HexGrid';
 import { CARD_LIBRARY, startingDeck, startingDeckForModule } from '../cards/CardLibrary';
 import type { CardDefinition, CardEffect, FieldAddress, StatusInstance, StatusKind } from '../cards/types';
 import type { CardCondition } from '../cards/types';
+import { canUpgrade, upgradeCard, UPGRADE_SUFFIX } from '../cards/upgrades';
+import type { EventEffect } from '../data/events';
 import { PATTERN_ENEMIES, type EnemyAction, type EnemyTemplate, type EnemyTier } from './enemies';
 import {
   ACT_SCALE,
@@ -357,6 +359,7 @@ const DEFAULT_SEED = 'NULL_POINTER_VERTICAL_SLICE';
 /** Global enemy damage tuning (all enemies, before act/tier scaling). */
 const ENEMY_DAMAGE_BASE = 0.7;
 const POST_COMBAT_REPAIR = 0.1;
+const MIN_DECK_SIZE = 6;
 const ACT_TRANSITION_HEAL = 0.3;
 const REST_HEAL_FRACTION = 0.3;
 const SHOP_PRICE = { common: 35, uncommon: 60, rare: 100, relic: 140, removeBase: 50, removeStep: 25, healAmount: 25, healPrice: 30 };
@@ -390,6 +393,7 @@ export class CombatSystem {
   private currentNode: MapNode = { type: 'fight' };
   private cycles = 0;
   private removalsThisRun = 0;
+  private bonusMaxHp = 0;
   private shopStock: ShopItem[] = [];
   private victoryClaimed = false;
   private enemyHpMul = 1;
@@ -637,6 +641,7 @@ export class CombatSystem {
     this.floorIndex = 0;
     this.cycles = 0;
     this.removalsThisRun = 0;
+    this.bonusMaxHp = 0;
     this.shopStock = [];
     this.nullDerefArmed = true;
     this.carryOverHp = null;
@@ -718,6 +723,72 @@ export class CombatSystem {
     this.cycles -= item.price;
     this.shopStock.splice(index, 1);
     return { ok: true };
+  }
+
+  /** Card ids in the deck that can still be upgraded (unique, in deck order). */
+  upgradeableCards(): CardDefinition[] {
+    const seen = new Set<string>();
+    return this.baseDeck.filter((c) => canUpgrade(c) && !seen.has(c.id) && seen.add(c.id));
+  }
+
+  /** Replaces one copy of `cardId` in the deck with its upgraded version. */
+  upgradeCardInDeck(cardId: string): CardDefinition | null {
+    const at = this.baseDeck.findIndex((c) => c.id === cardId);
+    if (at === -1 || !canUpgrade(this.baseDeck[at])) return null;
+    const upgraded = upgradeCard(this.baseDeck[at]);
+    this.baseDeck[at] = upgraded;
+    this.pushLog(`UPGRADED :: ${upgraded.name} compiled with -O3.`);
+    return upgraded;
+  }
+
+  /** Applies the effects of a chosen event option (rules live here, the UI only lists them). */
+  applyEventEffects(effects: EventEffect[]): void {
+    for (const effect of effects) this.applyEventEffect(effect);
+  }
+
+  private applyEventEffect(effect: EventEffect): void {
+    switch (effect.type) {
+      case 'heal':
+        this.healPlayer(effect.value);
+        break;
+      case 'damage':
+        this.applyEventDamage(effect.value);
+        break;
+      case 'cycles':
+        this.addCycles(effect.value);
+        this.pushLog(`Event :: ${effect.value >= 0 ? '+' : ''}${effect.value} cycles.`);
+        break;
+      case 'maxHp':
+        this.bonusMaxHp += effect.value;
+        this.player.maxHp += effect.value;
+        this.player.hp += effect.value;
+        this.carryOverHp = this.player.hp;
+        this.pushLog(`Event :: max HP +${effect.value}.`);
+        break;
+      case 'addCard': {
+        const card = effect.rarity === 'exhaust' ? this.getRandomExhaustCard() : this.getRandomCardByRarity(effect.rarity);
+        if (card) this.addCardToDeck(card);
+        break;
+      }
+      case 'addRelic': {
+        const relic = this.getRandomAvailableRelic();
+        if (relic) this.addRelic(relic);
+        else this.healPlayer(15);
+        break;
+      }
+      case 'removeRandomCard': {
+        if (this.baseDeck.length <= MIN_DECK_SIZE) break;
+        const at = this.metaRng.int(0, this.baseDeck.length - 1);
+        const [removed] = this.baseDeck.splice(at, 1);
+        this.pushLog(`Event :: ${removed.name} purged from the deck.`);
+        break;
+      }
+      case 'upgradeRandomCard': {
+        const options = this.upgradeableCards();
+        if (options.length > 0) this.upgradeCardInDeck(this.metaRng.pick(options).id);
+        break;
+      }
+    }
   }
 
   addCycles(amount: number): void {
@@ -1833,7 +1904,7 @@ export class CombatSystem {
   private createPlayer(): FighterState {
     const mod = MODULES.find((m) => m.id === this.selectedModuleId) ?? MODULES[0];
     const cpuBonus = this.hasRelic('overclock_chip') ? 2 : 0;
-    const modHp = mod.hp;
+    const modHp = mod.hp + this.bonusMaxHp;
     const hp = this.carryOverHp !== null ? Math.min(this.carryOverHp, modHp) : modHp;
     this.carryOverHp = null;
     const cpu = mod.cpu + cpuBonus;
@@ -1957,6 +2028,7 @@ function formatStatusLabel(kind: StatusKind): string {
 export { formatStatusLabel };
 
 export function cardById(cardId: string): CardDefinition {
+  if (cardId.endsWith(UPGRADE_SUFFIX)) return upgradeCard(cardById(cardId.slice(0, -UPGRADE_SUFFIX.length)));
   const card = CARD_LIBRARY.find((c) => c.id === cardId);
   if (!card) throw new Error(`Unknown card: ${cardId}`);
   return card;
