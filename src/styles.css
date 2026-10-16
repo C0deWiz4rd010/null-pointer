@@ -1115,7 +1115,7 @@ button { font: inherit; }
 
 .module-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(220px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
   gap: 18px;
   width: 100%;
 }
@@ -1685,3 +1685,22 @@ button { font: inherit; }
 .ascension-title { font-family: 'VT323', monospace; font-size: 24px; letter-spacing: 2px; color: var(--warn); }
 .ascension-list { list-style: none; margin: 4px 0 0; padding: 0; font-size: 12px; color: var(--muted); display: grid; gap: 2px; }
 .ascension-step:disabled { opacity: 0.3; cursor: not-allowed; }
+
+/* ── Meta progression UI ─────────────────────────────────────────────────── */
+.module-select-screen { max-height: 94vh; overflow-y: auto; max-width: 1180px; }
+.bounty-line { margin-top: 6px; font-family: 'VT323', monospace; font-size: 20px; letter-spacing: 1px; color: var(--warn); }
+.continue-run { width: 100%; padding: 12px; }
+.module-card.locked { opacity: 0.55; border-top-color: rgba(255, 255, 255, 0.2); }
+.module-card.locked:hover { opacity: 0.85; }
+.module-lock { margin-top: auto; padding-top: 6px; font-size: 12px; letter-spacing: 1px; color: var(--warn); }
+.seed-row { display: flex; gap: 10px; width: 100%; max-width: 640px; }
+.seed-input { flex: 1; padding: 8px 10px; background: rgba(4, 10, 22, 0.96); border: 1px solid rgba(0, 229, 255, 0.3); color: var(--text); font-family: 'Fira Code', monospace; font-size: 13px; }
+.seed-input:focus { outline: 2px solid var(--info); outline-offset: 1px; }
+.records { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; width: 100%; font-size: 12px; color: var(--muted); }
+.records-col h4 { margin: 0 0 6px; font-family: 'VT323', monospace; font-size: 20px; letter-spacing: 2px; color: var(--info); }
+.record-row { padding: 2px 0; line-height: 1.35; }
+.record-row.done { color: var(--player); }
+.run-rewards { display: grid; gap: 6px; width: 100%; max-width: 640px; font-size: 13px; }
+.run-reward-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 10px; border: 1px solid rgba(0, 229, 255, 0.18); background: rgba(4, 10, 22, 0.8); word-break: break-all; }
+.run-reward-row.achievement { color: var(--warn); border-color: rgba(255, 220, 0, 0.4); }
+@media (max-width: 720px) { .records { grid-template-columns: 1fr; } }

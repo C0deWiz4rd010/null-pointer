@@ -16,6 +16,8 @@ class SoundSystem {
 
   toggleMute(): void { this.muted = !this.muted; }
 
+  setMuted(muted: boolean): void { this.muted = muted; }
+
   private beep(freq: number, type: OscillatorType, duration: number, vol = 0.12): void {
     if (!this.ctx || this.muted) return;
     try {

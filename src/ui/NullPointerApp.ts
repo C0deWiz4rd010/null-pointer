@@ -1,6 +1,19 @@
 import { CombatSystem, MODULES, getEnemyInfo } from '../game/combat/CombatSystem';
-import { ACTS, ASCENSION_DESCRIPTIONS, MAX_ASCENSION, type NodeType } from '../game/run/RunPlan';
+import { ACTS, ASCENSION_DESCRIPTIONS, type NodeType } from '../game/run/RunPlan';
 import { GAME_EVENTS, type EventChoice } from '../game/data/events';
+import {
+  ACHIEVEMENTS,
+  applyRunResult,
+  dailyDateOfSeed,
+  dailySeed,
+  isModuleUnlocked,
+  todayKey,
+  unlockModule,
+  type MetaState,
+  type RunOutcome,
+  type RunRecord,
+} from '../game/meta/Meta';
+import { SaveService, browserStorage } from '../game/meta/SaveService';
 import type { DraftItem, RunStats, CombatSnapshot, ModuleDefinition } from '../game/combat/CombatSystem';
 import { PixiRenderer } from '../renderer/PixiRenderer';
 import { soundSystem } from '../audio/SoundSystem';
@@ -60,6 +73,22 @@ export class NullPointerApp {
 
   private ascensionLevel = 0;
 
+  private readonly save = new SaveService(browserStorage());
+
+  private meta: MetaState = this.save.loadMeta();
+
+  /** Text typed into the seed field on the module-select screen (empty = random). */
+  private seedText = '';
+
+  /** Date string when the current run uses the daily seed. */
+  private runDaily: string | undefined;
+
+  private runRecorded = false;
+
+  private lastOutcome: RunOutcome | null = null;
+
+  private newAscensionUnlocked: number | null = null;
+
   /** True while the rest screen shows the list of cards to upgrade. */
   private restPickingUpgrade = false;
 
@@ -74,6 +103,7 @@ export class NullPointerApp {
 
   async mount(): Promise<void> {
     soundSystem.init();
+    soundSystem.setMuted(this.meta.settings.muted);
     this.root.replaceChildren(this.shell);
     this.shell.appendChild(this.buildLayout());
     this.shell.appendChild(this.outcomeOverlay);
@@ -99,6 +129,9 @@ export class NullPointerApp {
 
     // ── Keyboard shortcuts ────────────────────────────────────────────────────
     document.addEventListener('keydown', (e) => {
+      // Never hijack typing in the seed field.
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+
       // Help overlay toggle (always available)
       if (e.key === '?' || (e.key === '/' && e.shiftKey)) {
         e.preventDefault();
@@ -118,6 +151,7 @@ export class NullPointerApp {
           this.changeAscension(e.key === 'ArrowRight' ? 1 : -1);
           return;
         }
+        if ((e.key === 'c' || e.key === 'C') && this.save.loadRun()) { e.preventDefault(); this.continueRun(); return; }
         const n = parseInt(e.key, 10);
         if (n >= 1 && n <= MODULES.length) { e.preventDefault(); this.pickModule(MODULES[n - 1]); }
         return;
@@ -269,8 +303,33 @@ export class NullPointerApp {
 
   // ── Module selection ───────────────────────────────────────────────────────
 
+  private resolveSeed(): string {
+    const typed = this.seedText.trim();
+    if (typed) return typed;
+    return `NP-${Date.now().toString(36)}-${Math.floor(Math.random() * 36 ** 3).toString(36)}`;
+  }
+
+  private tryUnlockModule(mod: ModuleDefinition): void {
+    const next = unlockModule(this.meta, mod.id, mod.unlockCost ?? 0);
+    if (!next) { soundSystem.playError(); return; }
+    this.meta = next;
+    this.save.saveMeta(this.meta);
+    soundSystem.playRelicPick();
+    this.renderModuleSelect();
+  }
+
   private pickModule(mod: ModuleDefinition): void {
-    this.combat.setAscension(this.ascensionLevel);
+    if (!isModuleUnlocked(this.meta, mod.id)) {
+      this.tryUnlockModule(mod);
+      return;
+    }
+    const seed = this.resolveSeed();
+    this.runDaily = dailyDateOfSeed(seed);
+    this.runRecorded = false;
+    this.lastOutcome = null;
+    this.save.clearRun();
+    this.combat.setSeed(seed);
+    this.combat.setAscension(this.runDaily ? 0 : this.ascensionLevel);
     this.combat.selectModule(mod.id);
     this.appState = 'combat';
     this.prevRound = 1;
@@ -284,7 +343,7 @@ export class NullPointerApp {
   }
 
   private changeAscension(delta: number): void {
-    this.ascensionLevel = Math.max(0, Math.min(MAX_ASCENSION, this.ascensionLevel + delta));
+    this.ascensionLevel = Math.max(0, Math.min(this.meta.maxAscension, this.ascensionLevel + delta));
     const el = this.moduleSelectOverlay.querySelector<HTMLElement>('[data-role="ascension"]');
     if (el) this.fillAscensionPicker(el);
   }
@@ -298,7 +357,7 @@ export class NullPointerApp {
     const inc = document.createElement('button');
     inc.className = 'action-button ascension-step';
     inc.textContent = '▶';
-    inc.disabled = this.ascensionLevel === MAX_ASCENSION;
+    inc.disabled = this.ascensionLevel >= this.meta.maxAscension;
     inc.addEventListener('click', () => this.changeAscension(1));
 
     const label = document.createElement('div');
@@ -343,13 +402,29 @@ export class NullPointerApp {
       <h2 class="module-select-title">SELECT KERNEL MODULE</h2>
       <p class="module-select-subtitle">Choose your starting configuration for this run.</p>
     `;
+    const bounty = document.createElement('div');
+    bounty.className = 'bounty-line';
+    bounty.textContent = `BUG BOUNTY: ${this.meta.bounty} · RUNS ${this.meta.totals.runs} · WINS ${this.meta.totals.wins}`;
+    header.appendChild(bounty);
+    screen.appendChild(header);
+
+    const saved = this.save.loadRun();
+    if (saved) {
+      const mod = MODULES.find((m) => m.id === saved.moduleId);
+      const cont = document.createElement('button');
+      cont.className = 'action-button primary continue-run';
+      cont.textContent = `CONTINUE RUN :: ${mod?.name ?? saved.moduleId} · floor ${saved.floorIndex + 1} · ascension ${saved.ascension} [C]`;
+      cont.addEventListener('click', () => this.continueRun());
+      screen.appendChild(cont);
+    }
 
     const grid = document.createElement('div');
     grid.className = 'module-grid';
 
     MODULES.forEach((mod, idx) => {
+      const unlocked = isModuleUnlocked(this.meta, mod.id);
       const card = document.createElement('button');
-      card.className = 'module-card';
+      card.className = `module-card${unlocked ? '' : ' locked'}`;
       card.dataset.module = mod.id;
       card.innerHTML = `
         <div class="module-shortcut-hint">[${idx + 1}]</div>
@@ -369,22 +444,180 @@ export class NullPointerApp {
         </div>
         <div class="module-complexity">${mod.complexity}</div>
         <div class="module-passive">${mod.passive}</div>
+        ${unlocked ? '' : `<div class="module-lock">🔒 UNLOCK · ${mod.unlockCost ?? 0} BOUNTY${this.meta.bounty >= (mod.unlockCost ?? 0) ? ' — click to buy' : ''}</div>`}
       `;
       card.addEventListener('click', () => this.pickModule(mod));
       grid.appendChild(card);
     });
-
-    const hint = document.createElement('p');
-    hint.className = 'module-select-hint';
-    hint.textContent = 'Press [1] [2] [3] to select · [←] [→] ascension · Click to choose · [?] for help';
+    screen.appendChild(grid);
 
     const asc = document.createElement('div');
     asc.className = 'ascension-picker';
     asc.dataset.role = 'ascension';
     this.fillAscensionPicker(asc);
+    screen.appendChild(asc);
 
-    screen.append(header, grid, asc, hint);
+    screen.appendChild(this.buildSeedRow());
+
+    const hint = document.createElement('p');
+    hint.className = 'module-select-hint';
+    hint.textContent = `Press [1]–[${MODULES.length}] to select · [←] [→] ascension (max ${this.meta.maxAscension}) · [?] for help`;
+    screen.appendChild(hint);
+
+    screen.appendChild(this.buildRecords());
     return screen;
+  }
+
+  private buildSeedRow(): HTMLElement {
+    const row = document.createElement('div');
+    row.className = 'seed-row';
+    const today = todayKey();
+    const best = this.meta.daily[today];
+
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.className = 'seed-input';
+    input.placeholder = 'seed (leave empty for a random run)';
+    input.maxLength = 40;
+    input.value = this.seedText;
+    input.setAttribute('aria-label', 'Run seed');
+    input.addEventListener('input', () => { this.seedText = input.value; });
+
+    const daily = document.createElement('button');
+    daily.className = 'action-button';
+    daily.textContent = `DAILY ${today}${best ? (best.won ? ' ✔' : ` · best floor ${best.floors}`) : ''}`;
+    daily.title = 'Everyone gets the same seed today. Ascension is fixed to 0.';
+    daily.addEventListener('click', () => { this.seedText = dailySeed(today); input.value = this.seedText; });
+
+    row.append(input, daily);
+    return row;
+  }
+
+  private buildRecords(): HTMLElement {
+    const wrap = document.createElement('div');
+    wrap.className = 'records';
+
+    const ach = document.createElement('div');
+    ach.className = 'records-col';
+    const achTitle = document.createElement('h4');
+    achTitle.textContent = `ACHIEVEMENTS ${this.meta.achievements.length}/${ACHIEVEMENTS.length}`;
+    ach.appendChild(achTitle);
+    for (const a of ACHIEVEMENTS) {
+      const done = this.meta.achievements.includes(a.id);
+      const row = document.createElement('div');
+      row.className = `record-row${done ? ' done' : ''}`;
+      row.textContent = `${done ? '✔' : '○'} ${a.name} — ${a.description}`;
+      ach.appendChild(row);
+    }
+
+    const hist = document.createElement('div');
+    hist.className = 'records-col';
+    const histTitle = document.createElement('h4');
+    histTitle.textContent = 'RECENT RUNS';
+    hist.appendChild(histTitle);
+    if (this.meta.history.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'record-row';
+      empty.textContent = 'No runs yet.';
+      hist.appendChild(empty);
+    }
+    for (const r of this.meta.history.slice(0, 6)) {
+      const row = document.createElement('div');
+      row.className = `record-row${r.won ? ' done' : ''}`;
+      row.textContent = `${r.won ? 'WIN ' : 'LOSS'} · ${r.moduleId} · A${r.ascension} · floor ${r.floors}/12 · ${r.seed}`;
+      hist.appendChild(row);
+    }
+
+    wrap.append(ach, hist);
+    return wrap;
+  }
+
+  private continueRun(): void {
+    const run = this.save.loadRun();
+    if (!run || !this.combat.restoreRun(run)) {
+      this.save.clearRun();
+      soundSystem.playError();
+      this.renderModuleSelect();
+      return;
+    }
+    this.runDaily = dailyDateOfSeed(run.seed);
+    this.runRecorded = false;
+    this.lastOutcome = null;
+    this.draftCallbacks = [];
+    this.prevOutcome = 'ongoing';
+    this.prevRound = 1;
+    this.prevEnemyHps.clear();
+    this.prevEnemyPhaseTwo.clear();
+    this.ascensionLevel = Math.min(run.ascension, this.meta.maxAscension);
+    this.appState = 'map';
+    this.renderModuleSelect();
+    this.prevPlayerHp = this.combat.snapshot().player.hp;
+    this.render();
+  }
+
+  /** Folds the finished run into the persistent meta state (once per run). */
+  private finishRun(snap: CombatSnapshot, won: boolean): void {
+    if (this.runRecorded) return;
+    this.runRecorded = true;
+    const record: RunRecord = {
+      at: Date.now(),
+      moduleId: snap.selectedModuleId,
+      ascension: snap.ascension,
+      seed: this.combat.getSeed(),
+      won,
+      floors: won ? snap.maxEncounters : Math.max(0, snap.encounterNumber - 1),
+      cycles: snap.cycles,
+      daily: this.runDaily,
+    };
+    this.lastOutcome = applyRunResult(this.meta, {
+      record,
+      stats: snap.runStats,
+      deckSize: snap.deckSize,
+      relicCount: snap.relics.length,
+    });
+    this.newAscensionUnlocked = this.lastOutcome.meta.maxAscension > this.meta.maxAscension ? this.lastOutcome.meta.maxAscension : null;
+    this.meta = this.lastOutcome.meta;
+    this.save.saveMeta(this.meta);
+    this.save.clearRun();
+  }
+
+  /** Seed, bounty and achievement summary shown on the game-over and victory screens. */
+  private buildRunRewards(): HTMLElement {
+    const box = document.createElement('div');
+    box.className = 'run-rewards';
+    const seedRow = document.createElement('div');
+    seedRow.className = 'run-reward-row';
+    const seed = this.combat.getSeed();
+    const seedText = document.createElement('span');
+    seedText.textContent = `SEED ${seed}`;
+    const copy = document.createElement('button');
+    copy.className = 'action-button';
+    copy.textContent = 'COPY';
+    copy.addEventListener('click', () => {
+      void navigator.clipboard?.writeText(seed).then(() => { copy.textContent = 'COPIED'; }, () => { copy.textContent = 'COPY FAILED'; });
+    });
+    seedRow.append(seedText, copy);
+    box.appendChild(seedRow);
+
+    if (this.lastOutcome) {
+      const bounty = document.createElement('div');
+      bounty.className = 'run-reward-row';
+      bounty.textContent = `BUG BOUNTY +${this.lastOutcome.bountyGained} (total ${this.meta.bounty})`;
+      box.appendChild(bounty);
+      for (const a of this.lastOutcome.newAchievements) {
+        const row = document.createElement('div');
+        row.className = 'run-reward-row achievement';
+        row.textContent = `★ ACHIEVEMENT: ${a.name} — ${a.description}`;
+        box.appendChild(row);
+      }
+      if (this.newAscensionUnlocked !== null) {
+        const row = document.createElement('div');
+        row.className = 'run-reward-row achievement';
+        row.textContent = `★ ASCENSION ${this.newAscensionUnlocked} UNLOCKED`;
+        box.appendChild(row);
+      }
+    }
+    return box;
   }
 
   // ── Run Map ────────────────────────────────────────────────────────────────
@@ -503,6 +736,7 @@ export class NullPointerApp {
   /** Back to the route map after a non-combat node was resolved. */
   private afterNode(): void {
     this.appState = 'map';
+    this.save.saveRun(this.combat.serializeRun());
     this.render();
   }
 
@@ -875,6 +1109,7 @@ export class NullPointerApp {
         soundSystem.playVictory();
         if (snap.encounterNumber >= snap.maxEncounters) {
           this.appState = 'victory';
+          this.finishRun(snap, true);
         } else {
           this.draftItems = this.combat.getDraftItems();
           this.appState = 'draft';
@@ -882,6 +1117,7 @@ export class NullPointerApp {
       } else if (snap.combatOutcome === 'defeat' && this.prevOutcome !== 'defeat') {
         soundSystem.playDefeat();
         this.appState = 'gameover';
+        this.finishRun(snap, false);
       }
     }
     this.prevOutcome = snap.combatOutcome;
@@ -945,7 +1181,7 @@ export class NullPointerApp {
     }
     if (this.appState === 'victory') {
       ov.className = 'outcome-overlay';
-      ov.replaceChildren(this.buildVictoryScreen(snap.runStats, snap.selectedModuleId));
+      ov.replaceChildren(this.buildVictoryScreen(snap.runStats, snap.selectedModuleId, snap.maxEncounters));
       return;
     }
     ov.className = 'outcome-overlay hidden';
@@ -1082,6 +1318,7 @@ export class NullPointerApp {
         <div class="run-stat"><span class="label">BEST HIT</span><span class="stat-value">${stats.highestSingleHit} dmg</span></div>
       </div>
     `;
+    screen.appendChild(this.buildRunRewards());
     const reboot = document.createElement('button');
     reboot.className = 'action-button primary outcome-reboot';
     reboot.textContent = 'REBOOT :: select new module';
@@ -1098,7 +1335,7 @@ export class NullPointerApp {
     return screen;
   }
 
-  private buildVictoryScreen(stats: RunStats, moduleId: string): HTMLElement {
+  private buildVictoryScreen(stats: RunStats, moduleId: string, maxEnc: number): HTMLElement {
     const screen = document.createElement('div');
     screen.className = 'outcome-screen victory-screen';
     const mod = MODULES.find((m) => m.id === moduleId);
@@ -1111,7 +1348,7 @@ export class NullPointerApp {
   Garbage collector :: OFFLINE
   All daemons :: KILLED</pre>
       <div class="run-stats">
-        <div class="run-stat"><span class="label">ENCOUNTERS</span><span class="stat-value">4/4</span></div>
+        <div class="run-stat"><span class="label">ENCOUNTERS</span><span class="stat-value">${maxEnc}/${maxEnc}</span></div>
         <div class="run-stat"><span class="label">DAMAGE DEALT</span><span class="stat-value">${stats.totalDamageDealt}</span></div>
         <div class="run-stat"><span class="label">DAMAGE TAKEN</span><span class="stat-value">${stats.totalDamageTaken}</span></div>
         <div class="run-stat"><span class="label">CARDS PLAYED</span><span class="stat-value">${stats.totalCardsPlayed}</span></div>
@@ -1119,6 +1356,7 @@ export class NullPointerApp {
         <div class="run-stat"><span class="label">BEST HIT</span><span class="stat-value">${stats.highestSingleHit} dmg</span></div>
       </div>
     `;
+    screen.appendChild(this.buildRunRewards());
     const newRun = document.createElement('button');
     newRun.className = 'action-button primary outcome-reboot victory-btn';
     newRun.textContent = 'NEW RUN :: select module';
@@ -1396,7 +1634,7 @@ export class NullPointerApp {
     const muteBtn = document.createElement('button');
     muteBtn.className = 'action-button';
     muteBtn.textContent = soundSystem.isMuted ? '🔇 Unmute' : '🔊 Mute';
-    muteBtn.addEventListener('click', () => { soundSystem.toggleMute(); muteBtn.textContent = soundSystem.isMuted ? '🔇 Unmute' : '🔊 Mute'; });
+    muteBtn.addEventListener('click', () => { soundSystem.toggleMute(); this.meta = { ...this.meta, settings: { ...this.meta.settings, muted: soundSystem.isMuted } }; this.save.saveMeta(this.meta); muteBtn.textContent = soundSystem.isMuted ? '🔇 Unmute' : '🔊 Mute'; });
 
     const deckBtn = document.createElement('button');
     deckBtn.className = 'action-button';
