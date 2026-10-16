@@ -8,4 +8,7 @@ if (!root) {
 }
 
 const app = new NullPointerApp(root);
-app.mount();
+Promise.resolve(app.mount()).catch((err: unknown) => {
+  console.error('NULL_POINTER failed to start', err);
+  root.textContent = 'FATAL: failed to start NULL_POINTER. See console.';
+});
