@@ -79,4 +79,6 @@ export interface CardDefinition {
   target: CardTarget;
   range?: CardRange;
   effects: CardEffect[];
+  /** If true, removed permanently from the deck after being played (once-per-run). */
+  exhaust?: boolean;
 }

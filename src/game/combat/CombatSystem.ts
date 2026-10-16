@@ -1,8 +1,58 @@
 import { RNG } from '../../core/RNG';
 import { HexGrid, sameHex, type HexPos } from '../grid/HexGrid';
-import { CARD_LIBRARY, startingDeck } from '../cards/CardLibrary';
+import { CARD_LIBRARY, startingDeck, startingDeckForModule } from '../cards/CardLibrary';
 import type { CardDefinition, CardEffect, FieldAddress, StatusInstance, StatusKind } from '../cards/types';
 import type { CardCondition } from '../cards/types';
+
+// ── Module Definitions ────────────────────────────────────────────────────────
+
+export interface ModuleDefinition {
+  id: string;
+  name: string;
+  archetype: string;
+  emoji: string;
+  flavor: string;
+  passive: string;
+  hp: number;
+  cpu: number;
+  complexity: string;
+}
+
+export const MODULES: ModuleDefinition[] = [
+  {
+    id: 'netfilter',
+    name: 'netfilter.ko',
+    archetype: 'packet filter daemon',
+    emoji: '🔥',
+    flavor: '"DROP everything. ACCEPT nothing."',
+    passive: 'All enemies lose 1 armor at the start of each round.',
+    hp: 80,
+    cpu: 8,
+    complexity: '★★☆☆☆',
+  },
+  {
+    id: 'ext4',
+    name: 'ext4.ko',
+    archetype: 'journaling filesystem',
+    emoji: '💾',
+    flavor: '"Your data is safe. Probably."',
+    passive: 'Start each combat with 4 armor.',
+    hp: 120,
+    cpu: 6,
+    complexity: '★★★☆☆',
+  },
+  {
+    id: 'nvidia',
+    name: 'nvidia.ko',
+    archetype: 'GPU compute daemon',
+    emoji: '🎮',
+    flavor: '"One core is never enough."',
+    passive: 'Draw 1 extra card per round (hand size: 6).',
+    hp: 90,
+    cpu: 10,
+    complexity: '★★★★☆',
+  },
+];
 
 // ── Relics ───────────────────────────────────────────────────────────────────
 
@@ -14,7 +64,8 @@ export type RelicId =
   | 'stack_frame'
   | 'interrupt_mask'
   | 'memory_leak'
-  | 'branch_predictor';
+  | 'branch_predictor'
+  | 'null_dereference';
 
 export interface Relic {
   id: RelicId;
@@ -71,6 +122,12 @@ export const RELIC_LIBRARY: Relic[] = [
     name: 'BRANCH_PREDICTOR',
     ascii: 'SPECULATIVE_EX',
     description: 'The first card played each round costs 1 less CPU.',
+  },
+  {
+    id: 'null_dereference',
+    name: 'NULL_DEREFERENCE',
+    ascii: '*(0x00) → 1HP',
+    description: 'Once per run: survive a lethal hit with exactly 1 HP.',
   },
 ];
 
@@ -167,6 +224,9 @@ export interface CombatSnapshot {
   maxEncounters: number;
   runStats: RunStats;
   deckContents: CardDefinition[];
+  enemyIntroText: string;
+  cardsPlayedThisTurn: number;
+  selectedModuleId: string;
 }
 
 // ── Internal interfaces ────────────────────────────────────────────────────────
@@ -321,12 +381,23 @@ export class CombatSystem {
 
   private runStats: RunStats = this.createBlankStats();
 
+  // Module selection (persists across encounters, reset on fullReset)
+  private selectedModuleId = 'netfilter';
+
   // Per-combat state
   private phase2Triggered = new Set<string>();
 
   private watchdogArmed = true;
 
   private firstCardThisRound = true;
+
+  private cardsPlayedThisTurn = 0;
+
+  // Per-run state
+  private nullDerefArmed = true;
+
+  /** HP to carry into the next combat (set by inter-combat events / rest nodes). */
+  private carryOverHp: number | null = null;
 
   // Damage events for floating numbers
   private pendingDamageEvents: DamageEvent[] = [];
@@ -379,6 +450,9 @@ export class CombatSystem {
       maxEncounters: MAX_ENCOUNTERS,
       runStats: { ...this.runStats },
       deckContents: [...this.baseDeck],
+      enemyIntroText: this.currentEnemyTemplate.intro,
+      cardsPlayedThisTurn: this.cardsPlayedThisTurn,
+      selectedModuleId: this.selectedModuleId,
     };
   }
 
@@ -415,7 +489,7 @@ export class CombatSystem {
     const cardPool = CARD_LIBRARY.filter((c) => (deckCounts[c.id] ?? 0) < 2);
     const shuffled = this.rng.shuffle([...cardPool]);
 
-    const includeRelic = this.runEncounterNumber === 2;
+    const includeRelic = this.runEncounterNumber === 2 || this.runEncounterNumber === 3;
     const cardCount = includeRelic ? 2 : 3;
     const cards: DraftItem[] = shuffled.slice(0, cardCount).map((card) => ({ kind: 'card', card }));
 
@@ -491,9 +565,18 @@ export class CombatSystem {
 
     this.player.cpu -= cpuCost;
     this.hand.splice(handIndex, 1);
-    this.discardPile.push(card);
+
+    // Exhaust: remove from baseDeck instead of discarding
+    if (card.exhaust) {
+      const idx = this.baseDeck.findIndex((c) => c.id === card.id);
+      if (idx !== -1) this.baseDeck.splice(idx, 1);
+    } else {
+      this.discardPile.push(card);
+    }
+
     this.selectedCardId = null;
     this.runStats.totalCardsPlayed += 1;
+    this.cardsPlayedThisTurn += 1;
     this.pushLog(`PLAY ${card.name} :: ${card.ascii}`);
 
     // NULL PTR field: 25% card fail chance
@@ -522,8 +605,13 @@ export class CombatSystem {
       if (this.enemies.every((e) => e.hp <= 0)) break;
     }
 
-    // DEL field: permanently delete the last played card
-    if (this.isPlayerOnField('0x7F')) {
+    // Exhaust announcement (after effects so log order reads naturally)
+    if (card.exhaust) {
+      this.pushLog(`EXHAUSTED :: ${card.name} permanently purged from kernel memory.`);
+    }
+
+    // DEL field: permanently delete the last played card (skip if already exhausted)
+    if (this.isPlayerOnField('0x7F') && !card.exhaust) {
       this.baseDeck = this.baseDeck.filter((c, i) => {
         if (c.id === card.id && i === this.baseDeck.lastIndexOf(c)) return false;
         return true;
@@ -559,6 +647,14 @@ export class CombatSystem {
       this.player.cpu = this.player.cpuMax;
       for (const e of this.enemies) { e.armor = 0; e.cpu = e.cpuMax; }
 
+      // netfilter passive: strip 1 armor from all enemies each round
+      if (this.selectedModuleId === 'netfilter') {
+        for (const e of this.enemies.filter((en) => en.hp > 0 && en.armor > 0)) {
+          e.armor = Math.max(0, e.armor - 1);
+        }
+        this.pushLog('netfilter.ko :: DROP_TABLE — enemies lose 1 armor.');
+      }
+
       // MEMORY_LEAK relic: +1 bonus CPU per round
       if (this.hasRelic('memory_leak')) {
         this.player.cpu = Math.min(this.player.cpuMax, this.player.cpu + 1);
@@ -566,12 +662,15 @@ export class CombatSystem {
       }
 
       this.firstCardThisRound = true;
+      this.cardsPlayedThisTurn = 0;
       this.pushLog(`ROUND ${this.round} :: CPU restored, armor purged.`);
       this.applyStartOfTurnStatuses(this.player, 'player');
       if (this.player.hp > 0) {
         this.applyFieldEffectsForPlayer();
-        const extra = this.hasRelic('cache_line') ? 1 : 0;
-        this.drawCards(Math.max(0, 5 + extra - this.hand.length));
+        const extraRelic = this.hasRelic('cache_line') ? 1 : 0;
+        const extraNvidia = this.selectedModuleId === 'nvidia' ? 1 : 0;
+        const handSize = 5 + extraRelic + extraNvidia;
+        this.drawCards(Math.max(0, handSize - this.hand.length));
       }
     }
   }
@@ -595,19 +694,87 @@ export class CombatSystem {
     this.firstCardThisRound = true;
     this.log.length = 0;
     this.pendingDamageEvents = [];
-    this.drawCards(5);
+    this.cardsPlayedThisTurn = 0;
+
+    // ext4 passive: start each combat with 4 armor
+    if (this.selectedModuleId === 'ext4') {
+      this.player.armor = 4;
+    }
+
+    // nvidia: draw 6 cards (one extra)
+    const startHandSize = this.selectedModuleId === 'nvidia' ? 6 : 5;
+    this.drawCards(startHandSize);
     this.pushLog('BOOT OK :: Combat initialized.');
     this.pushLog(this.currentEnemyTemplate.intro);
   }
 
-  /** Full run reset (new game). */
+  /** Select a kernel module and perform a full run reset with that module's deck/stats. */
+  selectModule(id: string): void {
+    const mod = MODULES.find((m) => m.id === id);
+    if (!mod) return;
+    this.selectedModuleId = id;
+    this.relics = [];
+    this.runEncounterNumber = 1;
+    this.runStats = this.createBlankStats();
+    this.baseDeck = startingDeckForModule(id);
+    this.enemyIndex = 0;
+    this.nullDerefArmed = true;
+    this.carryOverHp = null;
+    this.reset(ENEMIES[0].id);
+    this.pushLog(`MODULE LOADED :: ${mod.name} — ${mod.passive}`);
+  }
+
+  /** Full run reset (new game) keeping the current module. */
   fullReset(): void {
     this.relics = [];
     this.runEncounterNumber = 1;
     this.runStats = this.createBlankStats();
     this.baseDeck = startingDeck();
     this.enemyIndex = 0;
+    this.nullDerefArmed = true;
+    this.carryOverHp = null;
+    this.selectedModuleId = 'netfilter';
     this.reset(ENEMIES[0].id);
+  }
+
+  // ── Inter-combat event helpers ─────────────────────────────────────────────
+
+  /** Heal the player between combats (carries over into next combat's starting HP). */
+  healPlayer(amount: number): void {
+    const modHp = MODULES.find((m) => m.id === this.selectedModuleId)?.hp ?? BASE_PLAYER.hp;
+    const base = this.carryOverHp ?? this.player.hp;
+    this.carryOverHp = Math.min(modHp, base + amount);
+    this.pushLog(`Event :: +${amount} HP recovered (${this.carryOverHp}/${modHp}).`);
+  }
+
+  /** Deal event damage between combats (carries over, never kills). */
+  applyEventDamage(amount: number): void {
+    const base = this.carryOverHp ?? this.player.hp;
+    this.carryOverHp = Math.max(1, base - amount);
+    this.runStats.totalDamageTaken += amount;
+    this.pushLog(`Event hazard :: −${amount} HP (carry-over: ${this.carryOverHp}).`);
+  }
+
+  /** Return a random card of the given rarity (non-exhaust) using the seeded RNG. */
+  getRandomCardByRarity(rarity: string): CardDefinition | null {
+    const pool = CARD_LIBRARY.filter((c) => c.rarity === rarity && !c.exhaust);
+    if (pool.length === 0) return null;
+    return this.rng.shuffle([...pool])[0] ?? null;
+  }
+
+  /** Return a random relic the player does not yet own. */
+  getRandomAvailableRelic(): Relic | null {
+    const owned = new Set(this.relics.map((r) => r.id));
+    const pool = RELIC_LIBRARY.filter((r) => !owned.has(r.id));
+    if (pool.length === 0) return null;
+    return this.rng.shuffle([...pool])[0] ?? null;
+  }
+
+  /** Return a random exhaust card (once-per-run). */
+  getRandomExhaustCard(): CardDefinition | null {
+    const pool = CARD_LIBRARY.filter((c) => c.exhaust === true);
+    if (pool.length === 0) return null;
+    return this.rng.shuffle([...pool])[0] ?? null;
   }
 
   // ── Effect resolution ──────────────────────────────────────────────────────
@@ -963,6 +1130,12 @@ export class CombatSystem {
 
     if (kind === 'player') {
       this.runStats.totalDamageTaken += net;
+      // NULL_DEREFERENCE relic: survive first lethal hit with 1 HP
+      if (this.nullDerefArmed && this.hasRelic('null_dereference') && target.hp === 0) {
+        this.nullDerefArmed = false;
+        target.hp = 1;
+        this.pushLog('NULL_DEREFERENCE :: segfault intercepted — segment lives at 0x01!');
+      }
       // WATCHDOG_TIMER relic
       if (this.watchdogArmed && this.hasRelic('watchdog_timer') && target.hp < 25 && target.hp > 0) {
         this.watchdogArmed = false;
@@ -1310,11 +1483,21 @@ export class CombatSystem {
   // ── Creation helpers ───────────────────────────────────────────────────────
 
   private createPlayer(): FighterState {
+    const mod = MODULES.find((m) => m.id === this.selectedModuleId) ?? MODULES[0];
     const cpuBonus = this.hasRelic('overclock_chip') ? 2 : 0;
+    const modHp = mod.hp;
+    const hp = this.carryOverHp !== null ? Math.min(this.carryOverHp, modHp) : modHp;
+    this.carryOverHp = null;
+    const cpu = mod.cpu + cpuBonus;
     return {
-      ...BASE_PLAYER,
-      cpuMax: BASE_PLAYER.cpuMax + cpuBonus,
-      cpu: BASE_PLAYER.cpu + cpuBonus,
+      id: BASE_PLAYER.id,
+      name: BASE_PLAYER.name,
+      archetype: mod.archetype,
+      hp,
+      maxHp: modHp,
+      armor: 0,
+      cpu,
+      cpuMax: cpu,
       position: { ...this.playerStart },
       statuses: [],
       stackCount: 0,

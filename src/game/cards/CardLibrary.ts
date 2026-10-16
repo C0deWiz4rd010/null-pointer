@@ -772,7 +772,175 @@ export const CARD_LIBRARY: CardDefinition[] = [
       { type: 'damage', value: 5, condition: { kind: 'enemyHasStatus' } },
     ],
   },
+
+  // ── NEW RARE / UNCOMMON CARDS ────────────────────────────────────────────────
+
+  {
+    id: 'EX-027',
+    name: 'HEARTBLEED',
+    ascii: 'read(buf+n)',
+    cost: 1,
+    rarity: 'rare',
+    description: 'Memory over-read: take 5 self-damage, then deal 14 damage and push enemy 2 hexes.',
+    tags: ['exploit', 'damage', 'push', 'risky', 'ranged'],
+    target: 'enemy',
+    range: { min: 1, max: 4 },
+    effects: [
+      { type: 'selfDamage', value: 5 },
+      { type: 'damage', value: 14 },
+      { type: 'push', value: 2 },
+    ],
+  },
+
+  {
+    id: 'EX-028',
+    name: 'ROWHAMMER',
+    ascii: 'DRAM[row]++',
+    cost: 3,
+    rarity: 'rare',
+    description: 'Hammer DRAM rows: select a hex and blast all enemies in range for 5 damage + Burn 3 for 3 turns.',
+    tags: ['exploit', 'aoe', 'damage', 'burn', 'hardware'],
+    target: 'aoe',
+    range: { min: 0, max: 3 },
+    effects: [
+      { type: 'damage', value: 5 },
+      { type: 'applyStatus', value: 3, duration: 3, status: 'burn', target: 'enemy' },
+    ],
+  },
+
+  {
+    id: 'DP-016',
+    name: '0xCAFE',
+    ascii: '0xCAFE BYTE',
+    cost: 2,
+    rarity: 'uncommon',
+    description: 'Coffee break: restore 9 HP and gain 2 CPU cycles.',
+    tags: ['packet', 'heal', 'cpu', 'sustain'],
+    target: 'none',
+    range: { min: 0, max: 0 },
+    effects: [
+      { type: 'heal', value: 9 },
+      { type: 'gainCpu', value: 2 },
+    ],
+  },
+
+  {
+    id: 'EX-029',
+    name: 'STACK_SMASH',
+    ascii: 'buf[512]=0x41',
+    cost: 2,
+    rarity: 'uncommon',
+    description: 'Smash the stack: deal 5 damage and push 4 entries onto the stack for later burst.',
+    tags: ['exploit', 'damage', 'stack', 'adjacent'],
+    target: 'enemy',
+    range: { min: 1, max: 2 },
+    effects: [
+      { type: 'damage', value: 5 },
+      { type: 'stackPush', value: 4 },
+    ],
+  },
 ];
+
+// ── EXHAUST CARDS ────────────────────────────────────────────────────────────
+
+// These are appended to the pool but NOT in any starting deck — only available
+// as draft rewards. They are very powerful because they vanish after use.
+
+export const EXHAUST_CARDS: CardDefinition[] = [
+  {
+    id: 'SC-030',
+    name: 'reboot()',
+    ascii: 'shutdown -r now',
+    cost: 4,
+    rarity: 'rare',
+    exhaust: true,
+    description: 'EXHAUST · Full system reboot: restore 45 HP and draw 4 cards. Permanently consumed.',
+    tags: ['syscall', 'heal', 'draw', 'exhaust', 'emergency'],
+    target: 'none',
+    range: { min: 0, max: 0 },
+    effects: [
+      { type: 'heal', value: 45 },
+      { type: 'draw', value: 4 },
+    ],
+  },
+  {
+    id: 'EX-030',
+    name: 'MELTDOWN',
+    ascii: 'CPU_TEMP=∞',
+    cost: 5,
+    rarity: 'rare',
+    exhaust: true,
+    description: 'EXHAUST · Nuclear meltdown: deal 18 damage + Burn 4 (3 turns) to ALL enemies in range. Permanently consumed.',
+    tags: ['exploit', 'aoe', 'damage', 'burn', 'exhaust', 'nuclear'],
+    target: 'aoe',
+    range: { min: 0, max: 4 },
+    effects: [
+      { type: 'damage', value: 18 },
+      { type: 'applyStatus', value: 4, duration: 3, status: 'burn', target: 'enemy' },
+    ],
+  },
+  {
+    id: 'SC-031',
+    name: 'PANIC_MODE',
+    ascii: 'signal(SIGPANIC)',
+    cost: 2,
+    rarity: 'rare',
+    exhaust: true,
+    description: 'EXHAUST · Emergency panic: gain 12 armor and skip the enemy\'s next turn. Permanently consumed.',
+    tags: ['syscall', 'armor', 'control', 'exhaust', 'defensive'],
+    target: 'none',
+    range: { min: 0, max: 0 },
+    effects: [
+      { type: 'armor', value: 12 },
+      { type: 'skipEnemyTurn', value: 1 },
+    ],
+  },
+];
+
+// Merge exhaust cards into the main library so they appear in drafts
+for (const ec of EXHAUST_CARDS) {
+  if (!CARD_LIBRARY.some((c) => c.id === ec.id)) CARD_LIBRARY.push(ec);
+}
+
+// ── Module starting decks ─────────────────────────────────────────────────────
+
+const MODULE_DECKS: Record<string, string[]> = {
+  netfilter: [
+    'OP-001', 'OP-001', // MOV ×2
+    'OP-005', 'OP-005', // DEC ×2 (shield break)
+    'OP-037', 'OP-037', // AND ×2 (cpu drain)
+    'EX-026', 'EX-026', // BIT_FLIP ×2 (burn)
+    'OP-015',           // JMP
+    'OP-018',           // NOP
+  ],
+  ext4: [
+    'OP-001', 'OP-001', // MOV ×2
+    'OP-033', 'OP-033', // CLC ×2 (armor)
+    'DP-023', 'DP-023', // 0xD15C ×2 (regen+armor)
+    'OP-034',           // STC (cleanse)
+    'OP-016',           // CALL (ranged+draw)
+    'OP-044',           // RET (draw 2)
+    'DP-004',           // 0x0D (push+heal)
+  ],
+  nvidia: [
+    'OP-012', 'OP-012', // SHL ×2 (arm next ×2 + draw)
+    'OP-006', 'OP-006', // PUSH ×2 (stack builder)
+    'OP-045', 'OP-045', // LOOP ×2 (dmg per stack)
+    'OP-018', 'OP-018', // NOP ×2
+    'OP-038',           // OR (cpu+armor)
+    'OP-016',           // CALL
+  ],
+};
+
+export function startingDeckForModule(moduleId: string): CardDefinition[] {
+  const byId = (id: string) => {
+    const card = CARD_LIBRARY.find((c) => c.id === id);
+    if (!card) throw new Error(`Card not found: ${id}`);
+    return card;
+  };
+  const ids = MODULE_DECKS[moduleId] ?? MODULE_DECKS['netfilter'];
+  return ids.map(byId);
+}
 
 export function startingDeck(): CardDefinition[] {
   const byId = (id: string) => {

@@ -72,6 +72,63 @@ export class PixiRenderer {
     this.hexClickCallback = callback;
   }
 
+  /** Expanding ring / flash effect when an enemy dies. */
+  triggerDeathFlash(pos: HexPos): void {
+    if (this.hexRadius === 0) return;
+    const point = axialToPixel(pos, this.centerX, this.centerY, this.hexRadius);
+    const ring = new Graphics()
+      .lineStyle(3, 0xff2244, 1)
+      .drawCircle(0, 0, this.hexRadius * 0.5);
+    ring.position.set(point.x, point.y);
+    this.entities.addChild(ring);
+
+    const fill = new Graphics()
+      .beginFill(0xff2244, 0.45)
+      .drawCircle(0, 0, this.hexRadius * 0.5)
+      .endFill();
+    fill.position.set(point.x, point.y);
+    this.entities.addChild(fill);
+
+    let t = 0;
+    const FRAMES = 18;
+    const tick = () => {
+      t += 1;
+      const progress = t / FRAMES;
+      const s = 1 + progress * 1.4;
+      ring.scale.set(s);
+      fill.scale.set(s);
+      ring.alpha = 1 - progress;
+      fill.alpha = (1 - progress) * 0.5;
+      if (t >= FRAMES) {
+        this.entities.removeChild(ring);
+        this.entities.removeChild(fill);
+        this.app.ticker.remove(tick);
+      }
+    };
+    this.app.ticker.add(tick);
+  }
+
+  /** Brief screen-shake effect on the Pixi stage. */
+  screenShake(intensity = 5): void {
+    const { stage } = this.app;
+    const origX = stage.x;
+    const origY = stage.y;
+    let frame = 0;
+    const FRAMES = 10;
+    const tick = () => {
+      frame += 1;
+      const mag = intensity * (1 - frame / FRAMES);
+      stage.x = origX + (Math.random() - 0.5) * mag * 2;
+      stage.y = origY + (Math.random() - 0.5) * mag * 2;
+      if (frame >= FRAMES) {
+        stage.x = origX;
+        stage.y = origY;
+        this.app.ticker.remove(tick);
+      }
+    };
+    this.app.ticker.add(tick);
+  }
+
   /** Add a floating damage/heal number anchored to a hex position. */
   addFloatingText(pos: HexPos, amount: number, kind: DamageEvent['kind']): void {
     if (this.hexRadius === 0) return;
@@ -187,6 +244,7 @@ export class PixiRenderer {
         maxHp: snapshot.player.maxHp,
         armor: snapshot.player.armor,
         isPlayer: true,
+        statuses: snapshot.player.statuses,
       }),
     );
 
@@ -202,6 +260,7 @@ export class PixiRenderer {
           armor: en.armor,
           isPlayer: false,
           phaseTwo: en.phaseTwo,
+          statuses: en.statuses,
         }),
       );
     }
@@ -244,6 +303,7 @@ interface EntityOptions {
   armor: number;
   isPlayer: boolean;
   phaseTwo?: boolean;
+  statuses?: Array<{ kind: string; value: number; duration: number }>;
 }
 
 function makeEntity(
@@ -288,6 +348,34 @@ function makeEntity(
     .beginFill(hpColor, 0.9)
     .drawRect(-barWidth / 2, barY, barWidth * hpFraction, barHeight)
     .endFill();
+
+  // Status effect rings (drawn before body so they appear behind)
+  const hasBurn     = opts.statuses?.some((s) => s.kind === 'burn'        && s.value > 0) ?? false;
+  const hasRoot     = opts.statuses?.some((s) => s.kind === 'root'        && s.value > 0) ?? false;
+  const hasVuln     = opts.statuses?.some((s) => s.kind === 'vulnerable'  && s.value > 0) ?? false;
+  const hasRegen    = opts.statuses?.some((s) => s.kind === 'regen'       && s.value > 0) ?? false;
+  const hasShBreak  = opts.statuses?.some((s) => s.kind === 'shieldBreak' && s.value > 0) ?? false;
+
+  if (hasBurn) {
+    const ring = new Graphics().lineStyle(2.5, 0xff4422, 0.88).drawCircle(0, 0, radius * 0.44);
+    container.addChild(ring);
+  }
+  if (hasVuln) {
+    const ring = new Graphics().lineStyle(2.5, 0xffdd00, 0.80).drawCircle(0, 0, radius * 0.47);
+    container.addChild(ring);
+  }
+  if (hasRoot) {
+    const ring = new Graphics().lineStyle(2, 0x9999bb, 0.75).drawCircle(0, 0, radius * 0.50);
+    container.addChild(ring);
+  }
+  if (hasRegen) {
+    const ring = new Graphics().lineStyle(2, 0x00ff88, 0.55).drawCircle(0, 0, radius * 0.53);
+    container.addChild(ring);
+  }
+  if (hasShBreak) {
+    const ring = new Graphics().lineStyle(2, 0xff8800, 0.70).drawCircle(0, 0, radius * 0.42);
+    container.addChild(ring);
+  }
 
   container.addChild(glow, barBg, barFill, body, icon);
 
