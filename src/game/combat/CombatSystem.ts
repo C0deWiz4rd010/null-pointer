@@ -77,7 +77,17 @@ export type RelicId =
   | 'interrupt_mask'
   | 'memory_leak'
   | 'branch_predictor'
-  | 'null_dereference';
+  | 'null_dereference'
+  | 'heat_sink'
+  | 'data_miner'
+  | 'redundant_array'
+  | 'hot_swap'
+  | 'jit_compiler'
+  | 'core_dump'
+  | 'swap_partition'
+  | 'kernel_patch'
+  | 'root_kit'
+  | 'fuzzer';
 
 export interface Relic {
   id: RelicId;
@@ -140,6 +150,66 @@ export const RELIC_LIBRARY: Relic[] = [
     name: 'NULL_DEREFERENCE',
     ascii: '*(0x00) → 1HP',
     description: 'Once per run: survive a lethal hit with exactly 1 HP.',
+  },
+  {
+    id: 'heat_sink',
+    name: 'HEAT_SINK',
+    ascii: 'THERMAL_PAD',
+    description: 'After each combat, repair 6 extra HP.',
+  },
+  {
+    id: 'data_miner',
+    name: 'DATA_MINER',
+    ascii: 'HASH_RATE ×1.25',
+    description: 'Gain 25% more cycles from combat rewards.',
+  },
+  {
+    id: 'redundant_array',
+    name: 'REDUNDANT_ARRAY',
+    ascii: 'RAID_1',
+    description: '+12 max HP for the rest of the run.',
+  },
+  {
+    id: 'hot_swap',
+    name: 'HOT_SWAP',
+    ascii: 'PCIe_HOTPLUG',
+    description: 'Draw 2 extra cards at the start of each combat.',
+  },
+  {
+    id: 'jit_compiler',
+    name: 'JIT_COMPILER',
+    ascii: 'TRACE_COMPILE',
+    description: 'Your first damage effect each combat deals +4 damage.',
+  },
+  {
+    id: 'core_dump',
+    name: 'CORE_DUMP',
+    ascii: 'SALVAGE_PAGES',
+    description: 'Gain 4 cycles for every enemy you defeat.',
+  },
+  {
+    id: 'swap_partition',
+    name: 'SWAP_PARTITION',
+    ascii: 'PAGE_OUT',
+    description: 'Once per combat, when HP falls below 30%, restore 15 HP.',
+  },
+  {
+    id: 'kernel_patch',
+    name: 'KERNEL_PATCH',
+    ascii: 'LIVEPATCH',
+    description: 'Gain 2 armor at the start of every round.',
+  },
+  {
+    id: 'root_kit',
+    name: 'ROOT_KIT',
+    ascii: 'HOOK_SYSCALL',
+    description: 'Enemies start each combat vulnerable for 2 rounds.',
+  },
+  {
+    id: 'fuzzer',
+    name: 'FUZZER',
+    ascii: 'AFL++ --crash',
+    description: 'Burn ticks on enemies deal +2 damage.',
   },
 ];
 
@@ -360,6 +430,7 @@ const DEFAULT_SEED = 'NULL_POINTER_VERTICAL_SLICE';
 const ENEMY_DAMAGE_BASE = 0.7;
 const POST_COMBAT_REPAIR = 0.1;
 const MIN_DECK_SIZE = 6;
+const KERNEL_PATCH_ARMOR = 2;
 const ACT_TRANSITION_HEAL = 0.3;
 const REST_HEAL_FRACTION = 0.3;
 const SHOP_PRICE = { common: 35, uncommon: 60, rare: 100, relic: 140, removeBase: 50, removeStep: 25, healAmount: 25, healPrice: 30 };
@@ -439,6 +510,10 @@ export class CombatSystem {
   private phase2Triggered = new Set<string>();
 
   private watchdogArmed = true;
+
+  private swapArmed = true;
+
+  private jitArmed = true;
 
   private firstCardThisRound = true;
 
@@ -536,6 +611,12 @@ export class CombatSystem {
   addRelic(relic: Relic): void {
     if (this.relics.some((r) => r.id === relic.id)) return;
     this.relics.push(relic);
+    if (relic.id === 'redundant_array') {
+      this.bonusMaxHp += 12;
+      this.player.maxHp += 12;
+      this.player.hp += 12;
+      this.carryOverHp = this.player.hp;
+    }
     this.pushLog(`RELIC EQUIPPED :: ${relic.name} — ${relic.description}`);
   }
 
@@ -661,10 +742,12 @@ export class CombatSystem {
   private claimVictory(): void {
     if (this.victoryClaimed || this.player.hp <= 0 || !this.enemies.every((e) => e.hp <= 0)) return;
     this.victoryClaimed = true;
-    const gain = cycleReward(this.currentEnemyTemplate.tier, this.metaRng);
+    const base = cycleReward(this.currentEnemyTemplate.tier, this.metaRng);
+    const gain = this.hasRelic('data_miner') ? Math.round(base * 1.25) : base;
     this.cycles += gain;
     this.pushLog(`REWARD :: +${gain} cycles (${this.cycles} total).`);
-    const repair = Math.min(this.player.maxHp - this.player.hp, Math.round(this.player.maxHp * POST_COMBAT_REPAIR));
+    const repairBase = Math.round(this.player.maxHp * POST_COMBAT_REPAIR) + (this.hasRelic('heat_sink') ? 6 : 0);
+    const repair = Math.min(this.player.maxHp - this.player.hp, repairBase);
     if (repair > 0) {
       this.player.hp += repair;
       this.pushLog(`REPAIR :: +${repair} HP restored by kernel housekeeping.`);
@@ -947,6 +1030,8 @@ export class CombatSystem {
         this.pushLog('MEMORY_LEAK :: +1 unclaimed CPU cycle.');
       }
 
+      if (this.hasRelic('kernel_patch')) this.player.armor += KERNEL_PATCH_ARMOR;
+
       this.firstCardThisRound = true;
       this.cardsPlayedThisTurn = 0;
       this.pushLog(`ROUND ${this.round} :: CPU restored, armor purged.`);
@@ -980,6 +1065,8 @@ export class CombatSystem {
     this.pendingTriggers = [];
     this.phase2Triggered.clear();
     this.watchdogArmed = true;
+    this.swapArmed = true;
+    this.jitArmed = true;
     this.firstCardThisRound = true;
     this.log.length = 0;
     this.pendingDamageEvents = [];
@@ -990,8 +1077,21 @@ export class CombatSystem {
       this.player.armor = 4;
     }
 
-    // nvidia: draw 6 cards (one extra)
-    const startHandSize = this.selectedModuleId === 'nvidia' ? 6 : 5;
+    // FIREWALL relic: start each combat with 6 armor
+    if (this.hasRelic('firewall')) {
+      this.player.armor += 6;
+    }
+    // KERNEL_PATCH relic: armor also applies in round one
+    if (this.hasRelic('kernel_patch')) {
+      this.player.armor += KERNEL_PATCH_ARMOR;
+    }
+    // ROOT_KIT relic: enemies start vulnerable
+    if (this.hasRelic('root_kit')) {
+      for (const e of this.enemies) this.applyStatus(e, 'vulnerable', 1, 2, 'enemy');
+    }
+
+    // nvidia: draw 6 cards (one extra); HOT_SWAP adds two more
+    const startHandSize = (this.selectedModuleId === 'nvidia' ? 6 : 5) + (this.hasRelic('hot_swap') ? 2 : 0);
     this.drawCards(startHandSize);
     this.pushLog('BOOT OK :: Combat initialized.');
     this.pushLog(this.currentEnemyTemplate.intro);
@@ -1070,11 +1170,17 @@ export class CombatSystem {
 
     switch (effect.type) {
       case 'damage': {
+        let jitBonus = 0;
+        if (this.jitArmed && this.hasRelic('jit_compiler')) {
+          this.jitArmed = false;
+          jitBonus = 4;
+          this.pushLog('JIT_COMPILER :: hot path compiled — +4 damage.');
+        }
         if (context.aoeEnemies) {
-          for (const t of context.aoeEnemies) this.applyDamage(t, Math.round(effect.value * dmgMul), 'enemy');
+          for (const t of context.aoeEnemies) this.applyDamage(t, Math.round(effect.value * dmgMul) + jitBonus, 'enemy');
           if (context.aoeEnemies.length === 0) this.pushLog('AoE :: no targets in range.');
         } else {
-          this.applyDamage(context.primaryTarget ?? this.enemy, Math.round(effect.value * dmgMul), 'enemy');
+          this.applyDamage(context.primaryTarget ?? this.enemy, Math.round(effect.value * dmgMul) + jitBonus, 'enemy');
         }
         break;
       }
@@ -1526,6 +1632,10 @@ export class CombatSystem {
       } else {
         this.pushLog(`PROCESS KILLED :: ${target.name} removed.`);
         this.runStats.enemiesDefeated += 1;
+        if (this.hasRelic('core_dump')) {
+          this.cycles += 4;
+          this.pushLog('CORE_DUMP :: +4 cycles salvaged.');
+        }
       }
       // Check phase 2 transition after damage
       if (kind === 'enemy') this.checkPhase2Transition(target, this.templateFor(target));
@@ -1541,6 +1651,12 @@ export class CombatSystem {
       this.nullDerefArmed = false;
       target.hp = 1;
       this.pushLog('NULL_DEREFERENCE :: segfault intercepted — segment lives at 0x01!');
+    }
+    // SWAP_PARTITION relic
+    if (this.swapArmed && this.hasRelic('swap_partition') && target.hp > 0 && target.hp < target.maxHp * 0.3) {
+      this.swapArmed = false;
+      target.hp = Math.min(target.maxHp, target.hp + 15);
+      this.pushLog('SWAP_PARTITION :: pages restored — +15 HP!');
     }
     // WATCHDOG_TIMER relic
     if (this.watchdogArmed && this.hasRelic('watchdog_timer') && target.hp < 25 && target.hp > 0) {
@@ -1588,8 +1704,9 @@ export class CombatSystem {
   private applyStartOfTurnStatuses(target: FighterState, owner: 'player' | 'enemy'): void {
     const burn = target.statuses.find((s) => s.kind === 'burn');
     if (burn && burn.duration > 0 && burn.value > 0) {
-      this.applyDamage(target, burn.value, owner);
-      this.pushLog(`${owner === 'player' ? 'Player' : target.name} burn tick :: ${burn.value}.`);
+      const tick = burn.value + (owner === 'enemy' && this.hasRelic('fuzzer') ? 2 : 0);
+      this.applyDamage(target, tick, owner);
+      this.pushLog(`${owner === 'player' ? 'Player' : target.name} burn tick :: ${tick}.`);
     }
     const regen = target.statuses.find((s) => s.kind === 'regen');
     if (regen && regen.duration > 0 && regen.value > 0) {
