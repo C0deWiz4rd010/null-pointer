@@ -30,6 +30,8 @@ export interface ModuleDefinition {
   hp: number;
   cpu: number;
   complexity: string;
+  /** Bug Bounty price to unlock; undefined means available from the start. */
+  unlockCost?: number;
 }
 
 export const MODULES: ModuleDefinition[] = [
@@ -65,6 +67,30 @@ export const MODULES: ModuleDefinition[] = [
     hp: 70,
     cpu: 9,
     complexity: '★★★★☆',
+  },
+  {
+    id: 'wireguard',
+    name: 'wireguard.ko',
+    archetype: 'encrypted tunnel',
+    emoji: '🔐',
+    flavor: '"Every packet is a handshake."',
+    passive: 'Gain 1 armor each time you apply a status effect to an enemy.',
+    hp: 85,
+    cpu: 8,
+    complexity: '★★★☆☆',
+    unlockCost: 60,
+  },
+  {
+    id: 'bpf',
+    name: 'bpf.o',
+    archetype: 'verifier-bypassing probe',
+    emoji: '🧬',
+    flavor: '"It passed the verifier. Mostly."',
+    passive: 'The first card each round deals ×1.5 damage.',
+    hp: 90,
+    cpu: 10,
+    complexity: '★★★★★',
+    unlockCost: 100,
   },
 ];
 
@@ -448,7 +474,7 @@ export type ShopItem =
 // ── Combat System ─────────────────────────────────────────────────────────────
 
 export class CombatSystem {
-  private readonly rng: RNG;
+  private rng: RNG;
 
   readonly grid = new HexGrid(2);
 
@@ -461,8 +487,10 @@ export class CombatSystem {
   private enemyIndex = 0;
 
   // Run structure
-  private readonly seed: string;
-  private readonly metaRng: RNG;
+  private seed: string;
+  private metaRng: RNG;
+  /** Increments on every save/restore so a resumed run draws a fresh, deterministic RNG stream. */
+  private resumeCount = 0;
   private plan: FloorPlan[] = [];
   private floorIndex = 0;
   private currentNode: MapNode = { type: 'fight' };
@@ -657,6 +685,91 @@ export class CombatSystem {
     }
 
     return cards;
+  }
+
+  private armBpfTrigger(): void {
+    if (this.selectedModuleId !== 'bpf') return;
+    if (this.pendingTriggers.some((t) => t.kind === 'damageMultiplier')) return;
+    this.pendingTriggers.push({ kind: 'damageMultiplier', value: 1.5 });
+  }
+
+  /** Snapshot of the run for autosave. Only valid between combats (map, rest, shop, event screens). */
+  serializeRun(): RunSave {
+    return {
+      v: 1,
+      seed: this.seed,
+      resumeCount: this.resumeCount,
+      moduleId: this.selectedModuleId,
+      ascension: this.ascension,
+      floorIndex: this.floorIndex,
+      currentNode: { ...this.currentNode },
+      deck: this.baseDeck.map((c) => c.id),
+      relics: this.relics.map((r) => r.id),
+      cycles: this.cycles,
+      hp: this.player.hp,
+      bonusMaxHp: this.bonusMaxHp,
+      removalsThisRun: this.removalsThisRun,
+      nullDerefArmed: this.nullDerefArmed,
+      runStats: { ...this.runStats },
+      savedAt: Date.now(),
+    };
+  }
+
+  /**
+   * Restores a saved run in the "just cleared this floor" state, ready to show the route map.
+   * Returns false (leaving the current state untouched) if the save is invalid.
+   */
+  restoreRun(save: RunSave): boolean {
+    if (save.v !== 1) return false;
+    const mod = MODULES.find((m) => m.id === save.moduleId);
+    if (!mod) return false;
+    let deck: CardDefinition[];
+    let relics: Relic[];
+    try {
+      deck = save.deck.map((id) => cardById(id));
+    } catch {
+      return false;
+    }
+    if (deck.length === 0) return false;
+    relics = [];
+    for (const id of save.relics) {
+      const relic = RELIC_LIBRARY.find((r) => r.id === id);
+      if (!relic) return false;
+      relics.push(relic);
+    }
+
+    const previousSeed = this.seed;
+    this.setSeed(save.seed);
+    const plan = this.buildPlan();
+    if (!Number.isInteger(save.floorIndex) || save.floorIndex < 0 || save.floorIndex >= plan.length) {
+      this.setSeed(previousSeed);
+      return false;
+    }
+
+    this.ascension = Math.max(0, Math.min(MAX_ASCENSION, Math.floor(save.ascension)));
+    this.selectedModuleId = mod.id;
+    this.plan = plan;
+    this.baseDeck = deck;
+    this.relics = relics;
+    this.floorIndex = save.floorIndex;
+    this.currentNode = save.currentNode;
+    this.cycles = Math.max(0, save.cycles);
+    this.bonusMaxHp = save.bonusMaxHp;
+    this.removalsThisRun = save.removalsThisRun;
+    this.nullDerefArmed = save.nullDerefArmed;
+    this.runStats = { ...save.runStats };
+    this.shopStock = [];
+    this.carryOverHp = Math.max(1, Math.min(save.hp, mod.hp + save.bonusMaxHp));
+
+    // Rebuild the floor's combat, then mark it as already won so the snapshot is coherent.
+    const act = plan[save.floorIndex].act;
+    this.startCombatNode({ type: 'fight', enemyId: save.currentNode.enemyId ?? ENEMIES[0].id }, act);
+    for (const e of this.enemies) e.hp = 0;
+    this.victoryClaimed = true;
+    this.resumeCount = save.resumeCount + 1;
+    this.rng = new RNG(`${save.seed}:resume${this.resumeCount}`);
+    this.metaRng = new RNG(`${save.seed}:meta:resume${this.resumeCount}`);
+    return true;
   }
 
   /** Weighted sampling without replacement using the run RNG (rarity weights from DRAFT_RARITY_WEIGHT). */
@@ -1040,6 +1153,7 @@ export class CombatSystem {
       }
 
       if (this.hasRelic('kernel_patch')) this.player.armor += KERNEL_PATCH_ARMOR;
+      this.armBpfTrigger();
 
       this.firstCardThisRound = true;
       this.cardsPlayedThisTurn = 0;
@@ -1086,6 +1200,9 @@ export class CombatSystem {
       this.player.armor = 4;
     }
 
+    // bpf.o passive: the first card each round hits harder
+    this.armBpfTrigger();
+
     // FIREWALL relic: start each combat with 6 armor
     if (this.hasRelic('firewall')) {
       this.player.armor += 6;
@@ -1104,6 +1221,18 @@ export class CombatSystem {
     this.drawCards(startHandSize);
     this.pushLog('BOOT OK :: Combat initialized.');
     this.pushLog(this.currentEnemyTemplate.intro);
+  }
+
+  getSeed(): string {
+    return this.seed;
+  }
+
+  /** Re-seeds all RNG streams. Call before `selectModule` to start a run from a chosen seed. */
+  setSeed(seed: string): void {
+    this.seed = seed;
+    this.rng = new RNG(seed);
+    this.metaRng = new RNG(`${seed}:meta`);
+    this.resumeCount = 0;
   }
 
   /** Sets the difficulty for the next run (takes effect on `selectModule` / `fullReset`). */
@@ -1711,6 +1840,7 @@ export class CombatSystem {
       target.statuses.push({ kind, value: Math.min(cap, value), duration });
     }
     if (kind === 'shieldBreak') target.armor = 0;
+    if (owner === 'enemy' && this.selectedModuleId === 'wireguard') this.player.armor += 1;
     const label = owner === 'player' ? 'Player' : target.name;
     this.pushLog(`${label} :: ${formatStatus(kind, value, duration)}.`);
   }
@@ -2130,6 +2260,27 @@ export class CombatSystem {
   private formatPos(pos: HexPos): string {
     return `${pos.q},${pos.r}`;
   }
+}
+
+// ── Run save format ───────────────────────────────────────────────────────────
+
+export interface RunSave {
+  v: 1;
+  seed: string;
+  resumeCount: number;
+  moduleId: string;
+  ascension: number;
+  floorIndex: number;
+  currentNode: MapNode;
+  deck: string[];
+  relics: string[];
+  cycles: number;
+  hp: number;
+  bonusMaxHp: number;
+  removalsThisRun: number;
+  nullDerefArmed: boolean;
+  runStats: RunStats;
+  savedAt: number;
 }
 
 // ── Exported helpers ──────────────────────────────────────────────────────────

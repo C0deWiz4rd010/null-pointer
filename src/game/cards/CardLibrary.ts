@@ -926,6 +926,25 @@ const MODULE_DECKS: Record<string, string[]> = {
     'OP-044',           // RET (draw 2)
     'OP-041',           // INC (damage + draw + armor)
   ],
+  wireguard: [
+    'EX-032', 'EX-032', // THERMAL_THROTTLE ×2 (burn + drain)
+    'EX-034', 'EX-034', // KINDLING ×2 (cheap burn)
+    'OP-052',           // LOCK (root)
+    'OP-001',           // MOV
+    'OP-016',           // CALL
+    'DP-024', 'DP-024', // CANARY ×2 (armor + regen)
+    'OP-015',           // JMP
+  ],
+  bpf: [
+    'OP-001', 'OP-001', // MOV ×2
+    'EX-038', 'EX-038', // RACE_CONDITION ×2 (multi-hit)
+    'OP-021',           // MUL (heavy two-hit)
+    'EX-039',           // LAST_STAND
+    'OP-015',           // JMP
+    'OP-053',           // XADD (damage + cpu)
+    'OP-039',           // XOR (heavy two-hit)
+    'DP-025',           // ASLR (armor + draw)
+  ],
   nvidia: [
     'OP-012', 'OP-012', // SHL ×2 (arm next ×2 + draw)
     'OP-006', 'OP-006', // PUSH ×2 (stack builder)
