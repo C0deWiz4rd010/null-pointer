@@ -25,7 +25,7 @@ export const MODULES: ModuleDefinition[] = [
     archetype: 'packet filter daemon',
     emoji: '🔥',
     flavor: '"DROP everything. ACCEPT nothing."',
-    passive: 'All enemies lose 1 armor at the start of each round.',
+    passive: 'All enemies take 2 damage at the start of each round.',
     hp: 80,
     cpu: 8,
     complexity: '★★☆☆☆',
@@ -334,6 +334,7 @@ const BASE_PLAYER = {
   cpuMax: 8,
 };
 
+const NETFILTER_DROP_DAMAGE = 2;
 const DEFAULT_SEED = 'NULL_POINTER_VERTICAL_SLICE';
 const MAX_ENCOUNTERS = 4;
 
@@ -512,6 +513,8 @@ export class CombatSystem {
   advanceEncounter(): void {
     this.runEncounterNumber += 1;
     if (this.runEncounterNumber <= MAX_ENCOUNTERS) {
+      // HP persists between fights unless an event/rest already set a carry-over value.
+      if (this.carryOverHp === null) this.carryOverHp = this.player.hp;
       const next = ENEMIES[(this.enemyIndex + 1) % ENEMIES.length];
       this.reset(next.id);
     }
@@ -602,7 +605,7 @@ export class CombatSystem {
 
     for (const effect of card.effects) {
       this.resolveEffect(effect, { effectMul, totalDmgMul: finalDmgMul, targetHex, primaryTarget, aoeEnemies });
-      if (this.enemies.every((e) => e.hp <= 0)) break;
+      if (this.enemies.every((e) => e.hp <= 0) || this.player.hp <= 0) break;
     }
 
     // Exhaust announcement (after effects so log order reads naturally)
@@ -647,12 +650,13 @@ export class CombatSystem {
       this.player.cpu = this.player.cpuMax;
       for (const e of this.enemies) { e.armor = 0; e.cpu = e.cpuMax; }
 
-      // netfilter passive: strip 1 armor from all enemies each round
+      // netfilter passive: dropped packets damage every enemy at the start of each round
       if (this.selectedModuleId === 'netfilter') {
-        for (const e of this.enemies.filter((en) => en.hp > 0 && en.armor > 0)) {
-          e.armor = Math.max(0, e.armor - 1);
+        this.pushLog('netfilter.ko :: DROP_TABLE — dropped packets hit all enemies.');
+        for (const e of this.enemies.filter((en) => en.hp > 0)) {
+          this.applyDamage(e, NETFILTER_DROP_DAMAGE, 'enemy');
         }
-        this.pushLog('netfilter.ko :: DROP_TABLE — enemies lose 1 armor.');
+        if (this.enemies.every((e) => e.hp <= 0)) return;
       }
 
       // MEMORY_LEAK relic: +1 bonus CPU per round
@@ -729,11 +733,10 @@ export class CombatSystem {
     this.relics = [];
     this.runEncounterNumber = 1;
     this.runStats = this.createBlankStats();
-    this.baseDeck = startingDeck();
+    this.baseDeck = startingDeckForModule(this.selectedModuleId);
     this.enemyIndex = 0;
     this.nullDerefArmed = true;
     this.carryOverHp = null;
-    this.selectedModuleId = 'netfilter';
     this.reset(ENEMIES[0].id);
   }
 
@@ -783,7 +786,7 @@ export class CombatSystem {
     const mul = context.effectMul ?? 1;
     const dmgMul = context.totalDmgMul ?? 1;
 
-    if (effect.condition && !this.evaluateCondition(effect.condition)) {
+    if (effect.condition && !this.evaluateCondition(effect.condition, context.primaryTarget ?? this.enemy)) {
       this.pushLog(`Condition [${effect.condition.kind}] :: not met, effect skipped.`);
       return;
     }
@@ -811,6 +814,7 @@ export class CombatSystem {
         this.runStats.totalDamageTaken += amount;
         this.pendingDamageEvents.push({ pos: { ...this.player.position }, amount, kind: 'self' });
         this.pushLog(`Self-inflicted :: -${amount} HP (dangerous operation).`);
+        this.runPlayerDamageGuards(this.player);
         if (this.player.hp === 0) this.pushLog('KERNEL PANIC :: Segment_0x00 terminated.');
         break;
       }
@@ -870,7 +874,7 @@ export class CombatSystem {
         break;
       case 'push': {
         const tgt = context.primaryTarget ?? this.enemy;
-        const pushed = this.grid.pushFrom(this.player.position, tgt.position, effect.value, [this.player.position]);
+        const pushed = this.grid.pushFrom(this.player.position, tgt.position, effect.value, this.occupiedHexes(tgt));
         tgt.position = pushed;
         this.pushLog(`Push :: ${tgt.name} displaced to ${this.formatPos(tgt.position)}.`);
         this.applyEnemyFieldEntryEffects(tgt);
@@ -880,7 +884,7 @@ export class CombatSystem {
         const tgt = context.primaryTarget ?? this.enemy;
         let pullPos = { ...tgt.position };
         for (let i = 0; i < effect.value; i += 1) {
-          const next = this.grid.stepToward(pullPos, this.player.position, [this.player.position]);
+          const next = this.grid.stepToward(pullPos, this.player.position, this.occupiedHexes(tgt));
           if (sameHex(next, pullPos)) break;
           pullPos = next;
         }
@@ -959,6 +963,10 @@ export class CombatSystem {
 
   private isPhaseTwo(enemy: FighterState): boolean {
     return enemy.hp <= enemy.maxHp * 0.5;
+  }
+
+  private templateFor(enemy: FighterState): EnemyTemplate {
+    return enemy === this.enemies[0] ? this.currentEnemyTemplate : PROC_LEAK;
   }
 
   private checkPhase2Transition(enemy: FighterState, template: EnemyTemplate): void {
@@ -1130,18 +1138,7 @@ export class CombatSystem {
 
     if (kind === 'player') {
       this.runStats.totalDamageTaken += net;
-      // NULL_DEREFERENCE relic: survive first lethal hit with 1 HP
-      if (this.nullDerefArmed && this.hasRelic('null_dereference') && target.hp === 0) {
-        this.nullDerefArmed = false;
-        target.hp = 1;
-        this.pushLog('NULL_DEREFERENCE :: segfault intercepted — segment lives at 0x01!');
-      }
-      // WATCHDOG_TIMER relic
-      if (this.watchdogArmed && this.hasRelic('watchdog_timer') && target.hp < 25 && target.hp > 0) {
-        this.watchdogArmed = false;
-        target.armor += 8;
-        this.pushLog('WATCHDOG_TIMER :: hardware interrupt — auto-gained 8 armor!');
-      }
+      this.runPlayerDamageGuards(target);
     } else {
       if (net > this.runStats.highestSingleHit) this.runStats.highestSingleHit = net;
       this.runStats.totalDamageDealt += net;
@@ -1158,9 +1155,25 @@ export class CombatSystem {
         this.runStats.enemiesDefeated += 1;
       }
       // Check phase 2 transition after damage
-      if (kind === 'enemy') this.checkPhase2Transition(target, this.currentEnemyTemplate);
+      if (kind === 'enemy') this.checkPhase2Transition(target, this.templateFor(target));
     } else if (kind === 'enemy') {
-      this.checkPhase2Transition(target, this.currentEnemyTemplate);
+      this.checkPhase2Transition(target, this.templateFor(target));
+    }
+  }
+
+  /** Relic hooks that fire whenever the player's HP drops (enemy hits and self damage alike). */
+  private runPlayerDamageGuards(target: FighterState): void {
+    // NULL_DEREFERENCE relic: survive first lethal hit with 1 HP
+    if (this.nullDerefArmed && this.hasRelic('null_dereference') && target.hp === 0) {
+      this.nullDerefArmed = false;
+      target.hp = 1;
+      this.pushLog('NULL_DEREFERENCE :: segfault intercepted — segment lives at 0x01!');
+    }
+    // WATCHDOG_TIMER relic
+    if (this.watchdogArmed && this.hasRelic('watchdog_timer') && target.hp < 25 && target.hp > 0) {
+      this.watchdogArmed = false;
+      target.armor += 8;
+      this.pushLog('WATCHDOG_TIMER :: hardware interrupt — auto-gained 8 armor!');
     }
   }
 
@@ -1318,14 +1331,14 @@ export class CombatSystem {
     if (card.target === 'self') {
       const moveEffect = card.effects.find((e) => e.type === 'moveSelf');
       if (moveEffect && !this.hasStatus(this.player, 'root')) {
-        return this.grid.reachable(this.player.position, moveEffect.value, [this.enemy.position]);
+        return this.grid.reachable(this.player.position, moveEffect.value, this.livingEnemyHexes());
       }
     }
     if (card.target === 'aoe') {
       const range = card.range ?? { min: 0, max: 2 };
       return this.grid.cells.filter((cell) => {
         const dist = this.grid.distance(this.player.position, cell);
-        return dist >= range.min && dist <= range.max && !sameHex(cell, this.player.position);
+        return dist >= range.min && dist <= range.max;
       });
     }
     return [];
@@ -1344,6 +1357,20 @@ export class CombatSystem {
 
   private cardNeedsBoardTarget(card: CardDefinition): boolean {
     return card.target === 'enemy' || card.target === 'aoe' || card.effects.some((e) => e.type === 'moveSelf');
+  }
+
+  /** Hexes blocked for `mover` (player always, plus every other living enemy). */
+  private occupiedHexes(mover: FighterState): HexPos[] {
+    return [this.player.position, ...this.enemies.filter((e) => e !== mover && e.hp > 0).map((e) => e.position)];
+  }
+
+  private livingEnemyHexes(): HexPos[] {
+    return this.enemies.filter((e) => e.hp > 0).map((e) => ({ ...e.position }));
+  }
+
+  /** Seeded integer in [0, maxExclusive) for UI-side random choices (events). */
+  rollInt(maxExclusive: number): number {
+    return this.rng.int(0, Math.max(0, maxExclusive - 1));
   }
 
   private resolvePrimaryTarget(card: CardDefinition, targetHex?: HexPos): FighterState | undefined {
@@ -1395,15 +1422,15 @@ export class CombatSystem {
 
   // ── Conditions ─────────────────────────────────────────────────────────────
 
-  private evaluateCondition(cond: CardCondition): boolean {
+  private evaluateCondition(cond: CardCondition, foe: FighterState): boolean {
     switch (cond.kind) {
-      case 'enemyCpuZero':           return this.enemy.cpu === 0;
-      case 'enemyCpuAboveZero':      return this.enemy.cpu > 0;
-      case 'playerHpLessThanEnemy':  return this.player.hp < this.enemy.hp;
-      case 'playerHpMoreThanEnemy':  return this.player.hp > this.enemy.hp;
+      case 'enemyCpuZero':           return foe.cpu === 0;
+      case 'enemyCpuAboveZero':      return foe.cpu > 0;
+      case 'playerHpLessThanEnemy':  return this.player.hp < foe.hp;
+      case 'playerHpMoreThanEnemy':  return this.player.hp > foe.hp;
       case 'playerHpBelow':          return this.player.hp < (cond.value ?? 10);
       case 'stackAtLeast':           return this.player.stackCount >= (cond.value ?? 4);
-      case 'enemyHasStatus':         return this.enemy.statuses.length > 0;
+      case 'enemyHasStatus':         return foe.statuses.length > 0;
       default:                       return false;
     }
   }

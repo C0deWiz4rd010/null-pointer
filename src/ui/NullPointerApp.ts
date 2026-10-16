@@ -95,7 +95,7 @@ type AppState = 'module-select' | 'combat' | 'map' | 'event' | 'draft' | 'gameov
 // ── NullPointerApp ─────────────────────────────────────────────────────────────
 
 export class NullPointerApp {
-  private readonly combat = new CombatSystem();
+  private readonly combat = new CombatSystem({ seed: `NP-${Date.now().toString(36)}` });
 
   private readonly renderer = new PixiRenderer();
 
@@ -384,7 +384,7 @@ export class NullPointerApp {
       this.combat.healPlayer(25);
       this.goToNextCombat();
     } else if (path === 'event') {
-      this.currentEventIdx = Math.floor(Math.random() * GAME_EVENTS.length);
+      this.currentEventIdx = this.combat.rollInt(GAME_EVENTS.length);
       this.appState = 'event';
       this.renderOutcomeOverlay(this.combat.snapshot());
     } else {
