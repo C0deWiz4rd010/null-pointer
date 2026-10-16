@@ -1,4 +1,5 @@
 import { META_VERSION, defaultMeta, type MetaState } from './Meta';
+import { sanitizeAudio } from '../../audio/audioSettings';
 import { isFxLevel } from '../../core/fx';
 import type { RunSave } from '../combat/CombatSystem';
 
@@ -60,7 +61,15 @@ export function migrateMeta(raw: unknown): MetaState {
       enemiesDefeated: Math.floor(num(totals.enemiesDefeated, 0)),
     },
     daily,
-    settings: { muted: settings.muted === true, ...(isFxLevel(settings.fx) ? { fx: settings.fx } : {}) },
+    settings: {
+      muted: settings.muted === true,
+      ...(isFxLevel(settings.fx) ? { fx: settings.fx } : {}),
+      ...(isObject(settings.audio) ? { audio: sanitizeAudio(settings.audio) } : {}),
+      ...(typeof settings.textScale === 'number' && Number.isFinite(settings.textScale)
+        ? { textScale: Math.min(1.5, Math.max(0.85, settings.textScale)) }
+        : {}),
+      ...(settings.tutorialDone === true ? { tutorialDone: true } : {}),
+    },
   };
 }
 

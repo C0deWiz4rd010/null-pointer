@@ -1,3 +1,4 @@
+import type { AudioSettings } from '../../audio/audioSettings';
 import type { FxLevel } from '../../core/fx';
 import type { RunStats } from '../combat/CombatSystem';
 import { MAX_ASCENSION } from '../run/RunPlan';
@@ -26,6 +27,12 @@ export interface MetaSettings {
   muted: boolean;
   /** Visual effects level; undefined means "decide from prefers-reduced-motion". */
   fx?: FxLevel;
+  /** Volume sliders; undefined means defaults. */
+  audio?: AudioSettings;
+  /** UI text scale (1 = default). */
+  textScale?: number;
+  /** True once the guided tutorial was completed or skipped. */
+  tutorialDone?: boolean;
 }
 
 export interface MetaState {
