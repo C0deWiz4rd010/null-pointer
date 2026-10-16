@@ -1,6 +1,7 @@
 import type { CardDefinition } from './types';
+import { EXPANSION_CARDS } from './CardLibraryExpansion';
 
-export const CARD_LIBRARY: CardDefinition[] = [
+const BASE_CARDS: CardDefinition[] = [
   // ── OPCODES ─────────────────────────────────────────────────────────────────
 
   {
@@ -840,6 +841,9 @@ export const CARD_LIBRARY: CardDefinition[] = [
     ],
   },
 ];
+
+/** The full draftable pool: base set plus the expansion (exhaust cards are appended below). */
+export const CARD_LIBRARY: CardDefinition[] = [...BASE_CARDS, ...EXPANSION_CARDS];
 
 // ── EXHAUST CARDS ────────────────────────────────────────────────────────────
 

@@ -37,7 +37,7 @@ export const MODULES: ModuleDefinition[] = [
     archetype: 'packet filter daemon',
     emoji: '🔥',
     flavor: '"DROP everything. ACCEPT nothing."',
-    passive: 'All enemies take 5 damage at the start of each round.',
+    passive: 'All enemies take 6 damage at the start of each round.',
     hp: 90,
     cpu: 8,
     complexity: '★★☆☆☆',
@@ -50,7 +50,7 @@ export const MODULES: ModuleDefinition[] = [
     flavor: '"Your data is safe. Probably."',
     passive: 'Start each combat with 4 armor.',
     hp: 120,
-    cpu: 7,
+    cpu: 8,
     complexity: '★★★☆☆',
   },
   {
@@ -60,7 +60,7 @@ export const MODULES: ModuleDefinition[] = [
     emoji: '🎮',
     flavor: '"One core is never enough."',
     passive: 'Draw 1 extra card per round (hand size: 6).',
-    hp: 75,
+    hp: 70,
     cpu: 9,
     complexity: '★★★★☆',
   },
@@ -417,7 +417,7 @@ const BASE_PLAYER = {
   cpuMax: 8,
 };
 
-const NETFILTER_DROP_DAMAGE = 5;
+const NETFILTER_DROP_DAMAGE = 6;
 const MAX_VULNERABLE_STACKS = 2;
 const DRAFT_RARITY_WEIGHT: Record<'common' | 'uncommon' | 'rare', number> = { common: 60, uncommon: 30, rare: 10 };
 const DRAFT_RARE_MIN_ENCOUNTER = 2;
