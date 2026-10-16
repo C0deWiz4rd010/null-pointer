@@ -1,5 +1,5 @@
 import { CombatSystem, MODULES, getEnemyInfo } from '../game/combat/CombatSystem';
-import { ACTS, type NodeType } from '../game/run/RunPlan';
+import { ACTS, ASCENSION_DESCRIPTIONS, MAX_ASCENSION, type NodeType } from '../game/run/RunPlan';
 import { GAME_EVENTS, type EventChoice } from '../game/data/events';
 import type { DraftItem, RunStats, CombatSnapshot, ModuleDefinition } from '../game/combat/CombatSystem';
 import { PixiRenderer } from '../renderer/PixiRenderer';
@@ -58,6 +58,8 @@ export class NullPointerApp {
   /** Index of the shop's card-removal service while the player is picking a card to purge. */
   private shopRemoveIndex: number | null = null;
 
+  private ascensionLevel = 0;
+
   /** True while the rest screen shows the list of cards to upgrade. */
   private restPickingUpgrade = false;
 
@@ -111,6 +113,11 @@ export class NullPointerApp {
 
       // Module select: [1/2/3]
       if (this.appState === 'module-select') {
+        if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+          e.preventDefault();
+          this.changeAscension(e.key === 'ArrowRight' ? 1 : -1);
+          return;
+        }
         const n = parseInt(e.key, 10);
         if (n >= 1 && n <= MODULES.length) { e.preventDefault(); this.pickModule(MODULES[n - 1]); }
         return;
@@ -263,6 +270,7 @@ export class NullPointerApp {
   // ── Module selection ───────────────────────────────────────────────────────
 
   private pickModule(mod: ModuleDefinition): void {
+    this.combat.setAscension(this.ascensionLevel);
     this.combat.selectModule(mod.id);
     this.appState = 'combat';
     this.prevRound = 1;
@@ -273,6 +281,45 @@ export class NullPointerApp {
     this.prevPlayerHp = snap.player.hp;
     this.render();
     this.showCombatIntro(snap);
+  }
+
+  private changeAscension(delta: number): void {
+    this.ascensionLevel = Math.max(0, Math.min(MAX_ASCENSION, this.ascensionLevel + delta));
+    const el = this.moduleSelectOverlay.querySelector<HTMLElement>('[data-role="ascension"]');
+    if (el) this.fillAscensionPicker(el);
+  }
+
+  private fillAscensionPicker(el: HTMLElement): void {
+    const dec = document.createElement('button');
+    dec.className = 'action-button ascension-step';
+    dec.textContent = '◀';
+    dec.disabled = this.ascensionLevel === 0;
+    dec.addEventListener('click', () => this.changeAscension(-1));
+    const inc = document.createElement('button');
+    inc.className = 'action-button ascension-step';
+    inc.textContent = '▶';
+    inc.disabled = this.ascensionLevel === MAX_ASCENSION;
+    inc.addEventListener('click', () => this.changeAscension(1));
+
+    const label = document.createElement('div');
+    label.className = 'ascension-label';
+    const title = document.createElement('div');
+    title.className = 'ascension-title';
+    title.textContent = `ASCENSION ${this.ascensionLevel}`;
+    const lines = document.createElement('ul');
+    lines.className = 'ascension-list';
+    for (let i = 1; i <= this.ascensionLevel; i += 1) {
+      const li = document.createElement('li');
+      li.textContent = ASCENSION_DESCRIPTIONS[i];
+      lines.appendChild(li);
+    }
+    if (this.ascensionLevel === 0) {
+      const li = document.createElement('li');
+      li.textContent = ASCENSION_DESCRIPTIONS[0];
+      lines.appendChild(li);
+    }
+    label.append(title, lines);
+    el.replaceChildren(dec, label, inc);
   }
 
   private renderModuleSelect(): void {
@@ -329,9 +376,14 @@ export class NullPointerApp {
 
     const hint = document.createElement('p');
     hint.className = 'module-select-hint';
-    hint.textContent = 'Press [1] [2] [3] to select · Click to choose · [?] for help';
+    hint.textContent = 'Press [1] [2] [3] to select · [←] [→] ascension · Click to choose · [?] for help';
 
-    screen.append(header, grid, hint);
+    const asc = document.createElement('div');
+    asc.className = 'ascension-picker';
+    asc.dataset.role = 'ascension';
+    this.fillAscensionPicker(asc);
+
+    screen.append(header, grid, asc, hint);
     return screen;
   }
 

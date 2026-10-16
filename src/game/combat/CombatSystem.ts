@@ -8,7 +8,9 @@ import type { EventEffect } from '../data/events';
 import { PATTERN_ENEMIES, type EnemyAction, type EnemyTemplate, type EnemyTier } from './enemies';
 import {
   ACT_SCALE,
+  MAX_ASCENSION,
   TIER_SCALE,
+  ascensionModifiers,
   cycleReward,
   generateRunPlan,
   type FloorPlan,
@@ -315,6 +317,7 @@ export interface CombatSnapshot {
   enemyTier: EnemyTier;
   nextChoices: MapNode[];
   shopStock: ShopItem[];
+  ascension: number;
 }
 
 // ── Internal interfaces ────────────────────────────────────────────────────────
@@ -329,6 +332,7 @@ interface EffectContext {
 
 
 interface CombatSystemOptions {
+  ascension?: number;
   deck?: CardDefinition[];
   encounterId?: string;
   seed?: string;
@@ -465,6 +469,7 @@ export class CombatSystem {
   private cycles = 0;
   private removalsThisRun = 0;
   private bonusMaxHp = 0;
+  private ascension = 0;
   private shopStock: ShopItem[] = [];
   private victoryClaimed = false;
   private enemyHpMul = 1;
@@ -530,6 +535,7 @@ export class CombatSystem {
 
   constructor(options: CombatSystemOptions = {}) {
     this.seed = options.seed ?? DEFAULT_SEED;
+    this.ascension = Math.max(0, Math.min(MAX_ASCENSION, options.ascension ?? 0));
     this.rng = new RNG(this.seed);
     this.metaRng = new RNG(`${this.seed}:meta`);
     this.plan = this.buildPlan();
@@ -588,6 +594,7 @@ export class CombatSystem {
       enemyTier: this.currentEnemyTemplate.tier,
       nextChoices: [...(this.plan[this.floorIndex + 1]?.nodes ?? [])],
       shopStock: [...this.shopStock],
+      ascension: this.ascension,
     };
   }
 
@@ -703,9 +710,10 @@ export class CombatSystem {
     const template = ENEMIES.find((e) => e.id === node.enemyId) ?? ENEMIES[0];
     const actScale = ACT_SCALE[Math.min(act, ACT_SCALE.length - 1)];
     const tierScale = TIER_SCALE[template.tier];
-    this.enemyHpMul = actScale.hp * tierScale.hp;
-    this.enemyDmgMul = actScale.dmg * tierScale.dmg;
-    this.minionHpMul = actScale.hp;
+    const asc = ascensionModifiers(this.ascension);
+    this.enemyHpMul = actScale.hp * tierScale.hp * asc.enemyHpMul * (template.tier === 'normal' ? 1 : asc.eliteHpMul);
+    this.enemyDmgMul = actScale.dmg * tierScale.dmg * asc.enemyDmgMul;
+    this.minionHpMul = actScale.hp * asc.enemyHpMul;
     this.reset(template.id);
   }
 
@@ -722,7 +730,8 @@ export class CombatSystem {
     this.floorIndex = 0;
     this.cycles = 0;
     this.removalsThisRun = 0;
-    this.bonusMaxHp = 0;
+    const mod = MODULES.find((m) => m.id === this.selectedModuleId) ?? MODULES[0];
+    this.bonusMaxHp = Math.round(mod.hp * ascensionModifiers(this.ascension).maxHpMul) - mod.hp;
     this.shopStock = [];
     this.nullDerefArmed = true;
     this.carryOverHp = null;
@@ -742,11 +751,11 @@ export class CombatSystem {
   private claimVictory(): void {
     if (this.victoryClaimed || this.player.hp <= 0 || !this.enemies.every((e) => e.hp <= 0)) return;
     this.victoryClaimed = true;
-    const base = cycleReward(this.currentEnemyTemplate.tier, this.metaRng);
+    const base = cycleReward(this.currentEnemyTemplate.tier, this.metaRng, ascensionModifiers(this.ascension).cycleMul);
     const gain = this.hasRelic('data_miner') ? Math.round(base * 1.25) : base;
     this.cycles += gain;
     this.pushLog(`REWARD :: +${gain} cycles (${this.cycles} total).`);
-    const repairBase = Math.round(this.player.maxHp * POST_COMBAT_REPAIR) + (this.hasRelic('heat_sink') ? 6 : 0);
+    const repairBase = Math.round(this.player.maxHp * POST_COMBAT_REPAIR * ascensionModifiers(this.ascension).repairMul) + (this.hasRelic('heat_sink') ? 6 : 0);
     const repair = Math.min(this.player.maxHp - this.player.hp, repairBase);
     if (repair > 0) {
       this.player.hp += repair;
@@ -1095,6 +1104,11 @@ export class CombatSystem {
     this.drawCards(startHandSize);
     this.pushLog('BOOT OK :: Combat initialized.');
     this.pushLog(this.currentEnemyTemplate.intro);
+  }
+
+  /** Sets the difficulty for the next run (takes effect on `selectModule` / `fullReset`). */
+  setAscension(level: number): void {
+    this.ascension = Math.max(0, Math.min(MAX_ASCENSION, Math.floor(level)));
   }
 
   /** Select a kernel module and perform a full run reset with that module's deck/stats. */

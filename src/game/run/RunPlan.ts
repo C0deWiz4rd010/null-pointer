@@ -120,8 +120,41 @@ export function generateRunPlan(rng: RNG, enemies: readonly EnemyRef[]): FloorPl
   return plan;
 }
 
+export const MAX_ASCENSION = 5;
+
+/** Human-readable modifiers per ascension level (cumulative). */
+export const ASCENSION_DESCRIPTIONS: readonly string[] = [
+  'Standard difficulty.',
+  'Enemies have +10% HP.',
+  'Combat rewards pay 20% fewer cycles.',
+  'Enemies deal +10% damage.',
+  'You start with 10% less max HP.',
+  'Elites and bosses have +15% HP; post-combat repair is halved.',
+];
+
+export interface AscensionModifiers {
+  enemyHpMul: number;
+  eliteHpMul: number;
+  enemyDmgMul: number;
+  cycleMul: number;
+  maxHpMul: number;
+  repairMul: number;
+}
+
+export function ascensionModifiers(level: number): AscensionModifiers {
+  const l = Math.max(0, Math.min(MAX_ASCENSION, Math.floor(level)));
+  return {
+    enemyHpMul: l >= 1 ? 1.1 : 1,
+    eliteHpMul: l >= 5 ? 1.15 : 1,
+    enemyDmgMul: l >= 3 ? 1.1 : 1,
+    cycleMul: l >= 2 ? 0.8 : 1,
+    maxHpMul: l >= 4 ? 0.9 : 1,
+    repairMul: l >= 5 ? 0.5 : 1,
+  };
+}
+
 /** Cycles (currency) awarded for winning a combat of the given tier. */
-export function cycleReward(tier: EnemyTier, rng: RNG): number {
+export function cycleReward(tier: EnemyTier, rng: RNG, multiplier = 1): number {
   const base = { normal: 14, elite: 30, boss: 60 }[tier];
-  return base + rng.int(0, 6);
+  return Math.round((base + rng.int(0, 6)) * multiplier);
 }
