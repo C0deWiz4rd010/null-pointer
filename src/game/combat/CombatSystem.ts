@@ -335,6 +335,13 @@ const BASE_PLAYER = {
 };
 
 const NETFILTER_DROP_DAMAGE = 5;
+const MAX_VULNERABLE_STACKS = 2;
+const DRAFT_RARITY_WEIGHT: Record<'common' | 'uncommon' | 'rare', number> = { common: 60, uncommon: 30, rare: 10 };
+const DRAFT_RARE_MIN_ENCOUNTER = 2;
+const DRAFT_EXHAUST_MIN_ENCOUNTER = 3;
+/** CPU a boss must spend for its signature attack; drained bosses fall back to a weaker action. */
+const COLLECTOR_SWEEP_CPU = 5;
+const PANICKER_ATTACK_CPU = 6;
 const DEFAULT_SEED = 'NULL_POINTER_VERTICAL_SLICE';
 const MAX_ENCOUNTERS = 4;
 
@@ -373,6 +380,8 @@ export class CombatSystem {
   private selectedCardId: string | null = null;
 
   private enemySkipTurns = 0;
+  /** True right after a skipped enemy turn: the next skip attempt fizzles (no permanent lock-out). */
+  private enemySkipCooldown = false;
 
   private pendingTriggers: Array<{ kind: 'damageMultiplier'; value: number }> = [];
 
@@ -487,8 +496,11 @@ export class CombatSystem {
       acc[c.id] = (acc[c.id] ?? 0) + 1;
       return acc;
     }, {});
-    const cardPool = CARD_LIBRARY.filter((c) => (deckCounts[c.id] ?? 0) < 2);
-    const shuffled = this.rng.shuffle([...cardPool]);
+    const encounter = this.runEncounterNumber;
+    const cardPool = CARD_LIBRARY.filter((c) => (deckCounts[c.id] ?? 0) < 2)
+      .filter((c) => !c.exhaust || encounter >= DRAFT_EXHAUST_MIN_ENCOUNTER)
+      .filter((c) => c.rarity !== 'rare' || encounter >= DRAFT_RARE_MIN_ENCOUNTER);
+    const shuffled = this.pickWeightedCards(cardPool, 3);
 
     const includeRelic = this.runEncounterNumber === 2 || this.runEncounterNumber === 3;
     const cardCount = includeRelic ? 2 : 3;
@@ -507,6 +519,23 @@ export class CombatSystem {
     }
 
     return cards;
+  }
+
+  /** Weighted sampling without replacement using the run RNG (rarity weights from DRAFT_RARITY_WEIGHT). */
+  private pickWeightedCards(pool: CardDefinition[], count: number): CardDefinition[] {
+    const remaining = [...pool];
+    const result: CardDefinition[] = [];
+    while (result.length < count && remaining.length > 0) {
+      const weights = remaining.map((c) => DRAFT_RARITY_WEIGHT[c.rarity ?? 'common']);
+      let roll = this.rng.float() * weights.reduce((a, b) => a + b, 0);
+      let idx = 0;
+      for (; idx < remaining.length - 1; idx += 1) {
+        roll -= weights[idx];
+        if (roll < 0) break;
+      }
+      result.push(remaining.splice(idx, 1)[0]);
+    }
+    return result;
   }
 
   /** Advance to the next encounter. Increments run counter and resets combat. */
@@ -630,9 +659,11 @@ export class CombatSystem {
     if (this.enemies.every((e) => e.hp <= 0)) return;
 
     if (this.enemySkipTurns > 0) {
-      this.enemySkipTurns -= 1;
+      this.enemySkipTurns = 0;
+      this.enemySkipCooldown = true;
       this.pushLog('All enemies halted :: skip this cycle.');
     } else {
+      this.enemySkipCooldown = false;
       this.runEnemyTurn();
     }
 
@@ -687,6 +718,7 @@ export class CombatSystem {
     this.hand = [];
     this.selectedCardId = null;
     this.enemySkipTurns = 0;
+    this.enemySkipCooldown = false;
     this.pendingTriggers = [];
     this.phase2Triggered.clear();
     this.watchdogArmed = true;
@@ -853,8 +885,7 @@ export class CombatSystem {
         break;
       }
       case 'skipEnemyTurn':
-        this.enemySkipTurns += effect.value;
-        this.pushLog('Interrupt registered :: enemy turn queued to skip.');
+        this.queueEnemySkip();
         break;
       case 'applyStatus':
         if (context.aoeEnemies && effect.target !== 'self') {
@@ -1055,7 +1086,8 @@ export class CombatSystem {
     const p2 = this.isPhaseTwo(this.enemy);
     this.checkPhase2Transition(this.enemy, this.currentEnemyTemplate);
 
-    if (this.player.stackCount > 0 && distance <= 2) {
+    if (this.player.stackCount > 0 && distance <= 2 && this.enemy.cpu >= COLLECTOR_SWEEP_CPU) {
+      this.enemy.cpu -= COLLECTOR_SWEEP_CPU;
       const swept = this.player.stackCount;
       const dmg = 5 + swept;
       this.player.stackCount = 0;
@@ -1088,11 +1120,12 @@ export class CombatSystem {
       this.pushLog(`kernel.panic cascades :: ${this.formatPos(this.enemy.position)}.`);
       return;
     }
-    const mul = p2 ? 3 : 2;
-    const dmg = Math.min(this.round * mul, p2 ? 30 : 20);
+    const starved = this.enemy.cpu < PANICKER_ATTACK_CPU;
+    const dmg = this.panickerDamage(p2, starved);
+    if (!starved) this.enemy.cpu -= PANICKER_ATTACK_CPU;
     this.applyDamage(this.player, dmg, 'player');
-    if (p2) this.applyStatus(this.player, 'burn', 2, 2, 'player');
-    this.pushLog(`kernel.panic executes :: ${dmg} damage (round ${this.round}${p2 ? ', BERSERK' : ''}).`);
+    if (p2 && !starved) this.applyStatus(this.player, 'burn', 2, 2, 'player');
+    this.pushLog(`kernel.panic executes :: ${dmg} damage (round ${this.round}${p2 ? ', BERSERK' : ''}${starved ? ', STARVED' : ''}).`);
   }
 
   // ── Draw / Damage helpers ──────────────────────────────────────────────────
@@ -1181,13 +1214,26 @@ export class CombatSystem {
     this.pushLog(`${kind === 'player' ? 'Player' : target.name} hardens :: +${amount} armor.`);
   }
 
+  /** Skips the next enemy phase. Capped at one pending skip, and the turn after a skip is immune. */
+  private queueEnemySkip(): void {
+    if (this.enemySkipTurns > 0) {
+      this.pushLog('Interrupt redundant :: enemy turn already queued to skip.');
+    } else if (this.enemySkipCooldown) {
+      this.pushLog('Interrupt resisted :: enemies just recovered from a halt.');
+    } else {
+      this.enemySkipTurns = 1;
+      this.pushLog('Interrupt registered :: enemy turn queued to skip.');
+    }
+  }
+
   private applyStatus(target: FighterState, kind: StatusKind, value: number, duration: number, owner: 'player' | 'enemy'): void {
     const current = target.statuses.find((s) => s.kind === kind);
+    const cap = kind === 'vulnerable' ? MAX_VULNERABLE_STACKS : Infinity;
     if (current) {
-      current.value += value;
+      current.value = Math.min(cap, current.value + value);
       current.duration = Math.max(current.duration, duration);
     } else {
-      target.statuses.push({ kind, value, duration });
+      target.statuses.push({ kind, value: Math.min(cap, value), duration });
     }
     if (kind === 'shieldBreak') target.armor = 0;
     const label = owner === 'player' ? 'Player' : target.name;
@@ -1303,8 +1349,8 @@ export class CombatSystem {
         break;
       case '0x00':
         if (this.rng.float() < 0.25) {
-          this.enemySkipTurns += 1;
-          this.pushLog(`Field 0x00 NULL PTR :: ${enemy.name} dereferenced — skips next turn.`);
+          this.pushLog(`Field 0x00 NULL PTR :: ${enemy.name} dereferenced.`);
+          this.queueEnemySkip();
         }
         break;
     }
@@ -1464,15 +1510,20 @@ export class CombatSystem {
 
   private computeCollectorIntent(p2: boolean): string {
     const distance = this.grid.distance(this.enemy.position, this.player.position);
-    if (this.player.stackCount > 0 && distance <= 2) return `GC_SWEEP :: ${5 + this.player.stackCount} dmg + clear stack${p2 ? ' + discard' : ''}`;
+    if (this.player.stackCount > 0 && distance <= 2 && this.enemy.cpu >= COLLECTOR_SWEEP_CPU) return `GC_SWEEP :: ${5 + this.player.stackCount} dmg + clear stack${p2 ? ' + discard' : ''}`;
     if (distance > 2) return 'SCAN :: moving closer';
     return `CORRUPT :: burn ${p2 ? 3 : 2}`;
   }
 
+  private panickerDamage(p2: boolean, starved: boolean): number {
+    const full = Math.min(this.round * (p2 ? 3 : 2), p2 ? 30 : 20);
+    return starved ? Math.ceil(full / 2) : full;
+  }
+
   private computePanickerIntent(p2: boolean): string {
-    const mul = p2 ? 3 : 2;
-    const dmg = Math.min(this.round * mul, p2 ? 30 : 20);
-    return `ESCALATE :: ${dmg} damage${p2 ? ' + burn 2 [BERSERK]' : ''}`;
+    const starved = this.enemy.cpu < PANICKER_ATTACK_CPU;
+    const dmg = this.panickerDamage(p2, starved);
+    return `ESCALATE :: ${dmg} damage${p2 && !starved ? ' + burn 2 [BERSERK]' : ''}${starved ? ' [STARVED]' : ''}`;
   }
 
   private computeEnemyIntents(): string[] {
