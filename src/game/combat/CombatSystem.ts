@@ -3,6 +3,16 @@ import { HexGrid, sameHex, type HexPos } from '../grid/HexGrid';
 import { CARD_LIBRARY, startingDeck, startingDeckForModule } from '../cards/CardLibrary';
 import type { CardDefinition, CardEffect, FieldAddress, StatusInstance, StatusKind } from '../cards/types';
 import type { CardCondition } from '../cards/types';
+import { PATTERN_ENEMIES, type EnemyAction, type EnemyTemplate, type EnemyTier } from './enemies';
+import {
+  ACT_SCALE,
+  TIER_SCALE,
+  cycleReward,
+  generateRunPlan,
+  type FloorPlan,
+  type MapNode,
+  type NodeType,
+} from '../run/RunPlan';
 
 // ── Module Definitions ────────────────────────────────────────────────────────
 
@@ -227,6 +237,12 @@ export interface CombatSnapshot {
   enemyIntroText: string;
   cardsPlayedThisTurn: number;
   selectedModuleId: string;
+  cycles: number;
+  act: number;
+  nodeType: NodeType;
+  enemyTier: EnemyTier;
+  nextChoices: MapNode[];
+  shopStock: ShopItem[];
 }
 
 // ── Internal interfaces ────────────────────────────────────────────────────────
@@ -239,18 +255,6 @@ interface EffectContext {
   aoeEnemies?: FighterState[];
 }
 
-interface EnemyTemplate {
-  id: string;
-  name: string;
-  archetype: string;
-  hp: number;
-  cpu: number;
-  position: HexPos;
-  behavior: 'scheduler' | 'sentinel' | 'collector' | 'panicker' | 'minion';
-  act?: number;
-  intro: string;
-  phase2Intro: string;
-}
 
 interface CombatSystemOptions {
   deck?: CardDefinition[];
@@ -262,7 +266,7 @@ interface CombatSystemOptions {
 
 // ── Enemy Templates ───────────────────────────────────────────────────────────
 
-const ENEMIES: EnemyTemplate[] = [
+const LEGACY_ENEMIES: EnemyTemplate[] = [
   {
     id: 'cron-d',
     name: 'cron.d',
@@ -271,6 +275,7 @@ const ENEMIES: EnemyTemplate[] = [
     cpu: 6,
     position: { q: 0, r: -2 },
     behavior: 'scheduler',
+    tier: 'normal',
     intro: 'cron.d detected :: schedules pain on a fixed interval.',
     phase2Intro: 'PHASE 2 :: cron.d accelerates — interval reduced to 3 rounds!',
   },
@@ -282,6 +287,7 @@ const ENEMIES: EnemyTemplate[] = [
     cpu: 7,
     position: { q: 1, r: -2 },
     behavior: 'sentinel',
+    tier: 'normal',
     intro: 'heap.warden engaged :: quarantines unstable pointers.',
     phase2Intro: 'PHASE 2 :: heap.warden hardens — fortress mode active!',
   },
@@ -293,6 +299,7 @@ const ENEMIES: EnemyTemplate[] = [
     cpu: 8,
     position: { q: 0, r: -2 },
     behavior: 'collector',
+    tier: 'boss',
     act: 2,
     intro: 'gc.daemon online :: sweeping all allocated stack memory.',
     phase2Intro: 'PHASE 2 :: gc.daemon frenzied — corrupting your hand!',
@@ -305,11 +312,14 @@ const ENEMIES: EnemyTemplate[] = [
     cpu: 9,
     position: { q: 1, r: -2 },
     behavior: 'panicker',
+    tier: 'boss',
     act: 2,
     intro: 'kernel.panic triggered :: BSOD sequence initiated. FINAL BOSS.',
     phase2Intro: 'PHASE 2 :: kernel.panic BERSERK — damage escalation doubled!',
   },
 ];
+
+const ENEMIES: EnemyTemplate[] = [...LEGACY_ENEMIES, ...PATTERN_ENEMIES];
 
 const PROC_LEAK: EnemyTemplate = {
   id: 'proc-leak',
@@ -319,6 +329,7 @@ const PROC_LEAK: EnemyTemplate = {
   cpu: 4,
   position: { q: -1, r: -1 },
   behavior: 'minion',
+  tier: 'normal',
   intro: '',
   phase2Intro: '',
 };
@@ -343,7 +354,18 @@ const DRAFT_EXHAUST_MIN_ENCOUNTER = 3;
 const COLLECTOR_SWEEP_CPU = 5;
 const PANICKER_ATTACK_CPU = 6;
 const DEFAULT_SEED = 'NULL_POINTER_VERTICAL_SLICE';
-const MAX_ENCOUNTERS = 4;
+/** Global enemy damage tuning (all enemies, before act/tier scaling). */
+const ENEMY_DAMAGE_BASE = 0.7;
+const POST_COMBAT_REPAIR = 0.1;
+const ACT_TRANSITION_HEAL = 0.3;
+const REST_HEAL_FRACTION = 0.3;
+const SHOP_PRICE = { common: 35, uncommon: 60, rare: 100, relic: 140, removeBase: 50, removeStep: 25, healAmount: 25, healPrice: 30 };
+
+export type ShopItem =
+  | { kind: 'card'; card: CardDefinition; price: number }
+  | { kind: 'relic'; relic: Relic; price: number }
+  | { kind: 'remove'; price: number }
+  | { kind: 'heal'; amount: number; price: number };
 
 // ── Combat System ─────────────────────────────────────────────────────────────
 
@@ -359,6 +381,21 @@ export class CombatSystem {
   private readonly enemyStartOverride?: HexPos;
 
   private enemyIndex = 0;
+
+  // Run structure
+  private readonly seed: string;
+  private readonly metaRng: RNG;
+  private plan: FloorPlan[] = [];
+  private floorIndex = 0;
+  private currentNode: MapNode = { type: 'fight' };
+  private cycles = 0;
+  private removalsThisRun = 0;
+  private shopStock: ShopItem[] = [];
+  private victoryClaimed = false;
+  private enemyHpMul = 1;
+  private minionHpMul = 1;
+  private enemyDmgMul = 1;
+  private patternStep = 0;
 
   // Run-level state — must be declared before player so hasRelic() works during field init
   private relics: Relic[] = [];
@@ -387,7 +424,7 @@ export class CombatSystem {
 
   private readonly log: string[] = [];
 
-  private runEncounterNumber = 1;
+  private get runEncounterNumber(): number { return this.floorIndex + 1; }
 
   private runStats: RunStats = this.createBlankStats();
 
@@ -413,7 +450,10 @@ export class CombatSystem {
   private pendingDamageEvents: DamageEvent[] = [];
 
   constructor(options: CombatSystemOptions = {}) {
-    this.rng = new RNG(options.seed ?? DEFAULT_SEED);
+    this.seed = options.seed ?? DEFAULT_SEED;
+    this.rng = new RNG(this.seed);
+    this.metaRng = new RNG(`${this.seed}:meta`);
+    this.plan = this.buildPlan();
     this.baseDeck = options.deck ?? startingDeck();
     this.playerStart = options.playerStart ?? { q: 0, r: 2 };
     this.enemyStartOverride = options.enemyStart;
@@ -457,12 +497,18 @@ export class CombatSystem {
       playerStackCount: this.player.stackCount,
       relics: [...this.relics],
       encounterNumber: this.runEncounterNumber,
-      maxEncounters: MAX_ENCOUNTERS,
+      maxEncounters: this.plan.length,
       runStats: { ...this.runStats },
       deckContents: [...this.baseDeck],
       enemyIntroText: this.currentEnemyTemplate.intro,
       cardsPlayedThisTurn: this.cardsPlayedThisTurn,
       selectedModuleId: this.selectedModuleId,
+      cycles: this.cycles,
+      act: this.plan[Math.min(this.floorIndex, this.plan.length - 1)]?.act ?? 0,
+      nodeType: this.currentNode.type,
+      enemyTier: this.currentEnemyTemplate.tier,
+      nextChoices: [...(this.plan[this.floorIndex + 1]?.nodes ?? [])],
+      shopStock: [...this.shopStock],
     };
   }
 
@@ -502,7 +548,7 @@ export class CombatSystem {
       .filter((c) => c.rarity !== 'rare' || encounter >= DRAFT_RARE_MIN_ENCOUNTER);
     const shuffled = this.pickWeightedCards(cardPool, 3);
 
-    const includeRelic = this.runEncounterNumber === 2 || this.runEncounterNumber === 3;
+    const includeRelic = this.currentEnemyTemplate.tier !== 'normal';
     const cardCount = includeRelic ? 2 : 3;
     const cards: DraftItem[] = shuffled.slice(0, cardCount).map((card) => ({ kind: 'card', card }));
 
@@ -522,12 +568,12 @@ export class CombatSystem {
   }
 
   /** Weighted sampling without replacement using the run RNG (rarity weights from DRAFT_RARITY_WEIGHT). */
-  private pickWeightedCards(pool: CardDefinition[], count: number): CardDefinition[] {
+  private pickWeightedCards(pool: CardDefinition[], count: number, rng: RNG = this.rng): CardDefinition[] {
     const remaining = [...pool];
     const result: CardDefinition[] = [];
     while (result.length < count && remaining.length > 0) {
       const weights = remaining.map((c) => DRAFT_RARITY_WEIGHT[c.rarity ?? 'common']);
-      let roll = this.rng.float() * weights.reduce((a, b) => a + b, 0);
+      let roll = rng.float() * weights.reduce((a, b) => a + b, 0);
       let idx = 0;
       for (; idx < remaining.length - 1; idx += 1) {
         roll -= weights[idx];
@@ -540,16 +586,150 @@ export class CombatSystem {
 
   /** Advance to the next encounter. Increments run counter and resets combat. */
   advanceEncounter(): void {
-    this.runEncounterNumber += 1;
-    if (this.runEncounterNumber <= MAX_ENCOUNTERS) {
-      // HP persists between fights unless an event/rest already set a carry-over value.
-      if (this.carryOverHp === null) this.carryOverHp = this.player.hp;
-      const next = ENEMIES[(this.enemyIndex + 1) % ENEMIES.length];
-      this.reset(next.id);
+    const next = this.plan[this.floorIndex + 1];
+    if (!next) {
+      this.floorIndex += 1;
+      return;
+    }
+    const idx = next.nodes.findIndex((n) => n.enemyId !== undefined);
+    this.enterNode(idx >= 0 ? idx : 0);
+  }
+
+  /** Enter option `index` of the next floor. Combat nodes start a fight; others only advance the floor. */
+  enterNode(index: number): MapNode | null {
+    const nextFloor = this.floorIndex + 1;
+    const floor = this.plan[nextFloor];
+    const node = floor?.nodes[index];
+    if (!floor || !node) return null;
+
+    // HP persists between nodes unless an event/rest already set a carry-over value.
+    if (this.carryOverHp === null) this.carryOverHp = this.player.hp;
+    this.floorIndex = nextFloor;
+    this.currentNode = node;
+    this.shopStock = [];
+    if (floor.actFloor === 0 && floor.act > 0) {
+      this.healPlayer(Math.round(this.player.maxHp * ACT_TRANSITION_HEAL));
+    }
+    if (node.enemyId) this.startCombatNode(node, floor.act);
+    return node;
+  }
+
+  private startCombatNode(node: MapNode, act: number): void {
+    const template = ENEMIES.find((e) => e.id === node.enemyId) ?? ENEMIES[0];
+    const actScale = ACT_SCALE[Math.min(act, ACT_SCALE.length - 1)];
+    const tierScale = TIER_SCALE[template.tier];
+    this.enemyHpMul = actScale.hp * tierScale.hp;
+    this.enemyDmgMul = actScale.dmg * tierScale.dmg;
+    this.minionHpMul = actScale.hp;
+    this.reset(template.id);
+  }
+
+  private buildPlan(): FloorPlan[] {
+    return generateRunPlan(
+      new RNG(`${this.seed}:plan`),
+      ENEMIES.filter((e) => e.behavior !== 'minion').map((e) => ({ id: e.id, tier: e.tier })),
+    );
+  }
+
+  /** Begin a fresh run structure (floor 0 fight) for the currently selected module. */
+  private startRun(): void {
+    this.plan = this.buildPlan();
+    this.floorIndex = 0;
+    this.cycles = 0;
+    this.removalsThisRun = 0;
+    this.shopStock = [];
+    this.nullDerefArmed = true;
+    this.carryOverHp = null;
+    this.enemyIndex = 0;
+    const first = this.plan[0].nodes[0];
+    this.currentNode = first;
+    this.startCombatNode(first, 0);
+  }
+
+  // ── Rest, rewards and shop ─────────────────────────────────────────────────
+
+  restHealAmount(): number {
+    return Math.round(this.player.maxHp * REST_HEAL_FRACTION);
+  }
+
+  /** Awards cycles once per combat when the last enemy dies. */
+  private claimVictory(): void {
+    if (this.victoryClaimed || this.player.hp <= 0 || !this.enemies.every((e) => e.hp <= 0)) return;
+    this.victoryClaimed = true;
+    const gain = cycleReward(this.currentEnemyTemplate.tier, this.metaRng);
+    this.cycles += gain;
+    this.pushLog(`REWARD :: +${gain} cycles (${this.cycles} total).`);
+    const repair = Math.min(this.player.maxHp - this.player.hp, Math.round(this.player.maxHp * POST_COMBAT_REPAIR));
+    if (repair > 0) {
+      this.player.hp += repair;
+      this.pushLog(`REPAIR :: +${repair} HP restored by kernel housekeeping.`);
     }
   }
 
+  /** Generates the stock for the current shop visit. */
+  openShop(): ShopItem[] {
+    if (this.shopStock.length > 0) return [...this.shopStock];
+    const owned = this.baseDeck.reduce<Record<string, number>>((acc, c) => {
+      acc[c.id] = (acc[c.id] ?? 0) + 1;
+      return acc;
+    }, {});
+    const pool = CARD_LIBRARY.filter((c) => !c.exhaust && (owned[c.id] ?? 0) < 2);
+    const stock: ShopItem[] = this.pickWeightedCards(pool, 3, this.metaRng).map((card) => ({
+      kind: 'card',
+      card,
+      price: SHOP_PRICE[card.rarity ?? 'common'],
+    }));
+    const ownedRelics = new Set(this.relics.map((r) => r.id));
+    const relicPool = RELIC_LIBRARY.filter((r) => !ownedRelics.has(r.id));
+    if (relicPool.length > 0) {
+      stock.push({ kind: 'relic', relic: this.metaRng.pick(relicPool), price: SHOP_PRICE.relic });
+    }
+    stock.push({ kind: 'remove', price: SHOP_PRICE.removeBase + SHOP_PRICE.removeStep * this.removalsThisRun });
+    stock.push({ kind: 'heal', amount: SHOP_PRICE.healAmount, price: SHOP_PRICE.healPrice });
+    this.shopStock = stock;
+    return [...stock];
+  }
+
+  /** Buys stock item `index`. `cardId` is required for the card-removal service. */
+  buyShopItem(index: number, cardId?: string): { ok: boolean; reason?: string } {
+    const item = this.shopStock[index];
+    if (!item) return { ok: false, reason: 'unknown item' };
+    if (this.cycles < item.price) return { ok: false, reason: 'not enough cycles' };
+
+    switch (item.kind) {
+      case 'card':
+        this.addCardToDeck(item.card);
+        break;
+      case 'relic':
+        this.addRelic(item.relic);
+        break;
+      case 'remove': {
+        const at = cardId ? this.baseDeck.findIndex((c) => c.id === cardId) : -1;
+        if (at === -1) return { ok: false, reason: 'pick a card from your deck' };
+        this.baseDeck.splice(at, 1);
+        this.removalsThisRun += 1;
+        this.pushLog(`SHOP :: ${cardId} permanently purged from the deck.`);
+        break;
+      }
+      case 'heal':
+        this.healPlayer(item.amount);
+        break;
+    }
+    this.cycles -= item.price;
+    this.shopStock.splice(index, 1);
+    return { ok: true };
+  }
+
+  addCycles(amount: number): void {
+    this.cycles = Math.max(0, this.cycles + amount);
+  }
+
   playCard(cardId: string, targetHex?: HexPos): void {
+    this.playCardInner(cardId, targetHex);
+    this.claimVictory();
+  }
+
+  private playCardInner(cardId: string, targetHex?: HexPos): void {
     const handIndex = this.hand.findIndex((card) => card.id === cardId);
     if (handIndex === -1 || this.player.hp <= 0 || this.enemies.every((e) => e.hp <= 0)) return;
 
@@ -648,6 +828,11 @@ export class CombatSystem {
   }
 
   endTurn(): void {
+    this.endTurnInner();
+    this.claimVictory();
+  }
+
+  private endTurnInner(): void {
     if (this.player.hp <= 0 || this.enemies.every((e) => e.hp <= 0)) return;
 
     this.expireStatuses(this.player, 'player');
@@ -719,6 +904,8 @@ export class CombatSystem {
     this.selectedCardId = null;
     this.enemySkipTurns = 0;
     this.enemySkipCooldown = false;
+    this.patternStep = 0;
+    this.victoryClaimed = false;
     this.pendingTriggers = [];
     this.phase2Triggered.clear();
     this.watchdogArmed = true;
@@ -745,26 +932,18 @@ export class CombatSystem {
     if (!mod) return;
     this.selectedModuleId = id;
     this.relics = [];
-    this.runEncounterNumber = 1;
     this.runStats = this.createBlankStats();
     this.baseDeck = startingDeckForModule(id);
-    this.enemyIndex = 0;
-    this.nullDerefArmed = true;
-    this.carryOverHp = null;
-    this.reset(ENEMIES[0].id);
+    this.startRun();
     this.pushLog(`MODULE LOADED :: ${mod.name} — ${mod.passive}`);
   }
 
   /** Full run reset (new game) keeping the current module. */
   fullReset(): void {
     this.relics = [];
-    this.runEncounterNumber = 1;
     this.runStats = this.createBlankStats();
     this.baseDeck = startingDeckForModule(this.selectedModuleId);
-    this.enemyIndex = 0;
-    this.nullDerefArmed = true;
-    this.carryOverHp = null;
-    this.reset(ENEMIES[0].id);
+    this.startRun();
   }
 
   // ── Inter-combat event helpers ─────────────────────────────────────────────
@@ -979,6 +1158,7 @@ export class CombatSystem {
         case 'scheduler': this.runSchedulerTurn(); break;
         case 'sentinel':  this.runSentinelTurn();  break;
         case 'collector': this.runCollectorTurn(); break;
+        case 'pattern':   this.runPatternTurn();   break;
         default:          this.runPanickerTurn();  break;
       }
     }
@@ -1014,7 +1194,7 @@ export class CombatSystem {
       this.pushLog(`${minion.name} spreads :: advancing to ${this.formatPos(minion.position)}.`);
       return;
     }
-    const dmg = p2 ? 7 : 4;
+    const dmg = this.dm(p2 ? 7 : 4);
     if (minion.cpu >= 2) {
       minion.cpu -= 2;
       this.applyDamage(this.player, dmg, 'player');
@@ -1024,14 +1204,108 @@ export class CombatSystem {
     this.pushLog(`${minion.name} stalls :: insufficient CPU.`);
   }
 
+  /** Scales raw enemy damage by the global tuning factor and act/tier multipliers. */
+  private dm(base: number): number {
+    return Math.max(1, Math.round(base * ENEMY_DAMAGE_BASE * this.enemyDmgMul));
+  }
+
+  // ── Pattern enemies ────────────────────────────────────────────────────────
+
+  private currentPatternAction(): EnemyAction | null {
+    const template = this.currentEnemyTemplate;
+    const actions = this.isPhaseTwo(this.enemy) && template.pattern2 ? template.pattern2 : template.pattern ?? [];
+    return actions.length > 0 ? actions[this.patternStep % actions.length] : null;
+  }
+
+  private actionOutOfRange(action: EnemyAction): boolean {
+    if (action.kind !== 'attack' && action.kind !== 'status') return false;
+    const reach = action.range ?? this.currentEnemyTemplate.range ?? 1;
+    return this.grid.distance(this.enemy.position, this.player.position) > reach;
+  }
+
+  private actionStarved(action: EnemyAction): boolean {
+    return action.cpu !== undefined && this.enemy.cpu < action.cpu;
+  }
+
+  private actionHitDamage(action: EnemyAction, starved: boolean): number {
+    let dmg = this.dm(action.dmg ?? 0);
+    if (action.executeBelow !== undefined && this.player.hp < this.player.maxHp * action.executeBelow) dmg *= 2;
+    return starved ? Math.ceil(dmg / 2) : dmg;
+  }
+
+  private runPatternTurn(): void {
+    const template = this.currentEnemyTemplate;
+    this.checkPhase2Transition(this.enemy, template);
+    const action = this.currentPatternAction();
+    if (!action) return;
+
+    if (this.actionOutOfRange(action)) {
+      if (this.tryMoveTowardPlayer()) this.pushLog(`${template.name} advances :: ${this.formatPos(this.enemy.position)}.`);
+      return;
+    }
+
+    this.patternStep += 1;
+    const starved = this.actionStarved(action);
+    if (action.cpu !== undefined && !starved) this.enemy.cpu -= action.cpu;
+    const tag = starved ? ' [STARVED]' : '';
+
+    switch (action.kind) {
+      case 'armor':
+        this.applyArmor(this.enemy, action.armor ?? 0, 'enemy');
+        this.pushLog(`${template.name} ${action.label} :: +${action.armor ?? 0} armor.`);
+        break;
+      case 'heal': {
+        const amount = Math.min(action.heal ?? 0, this.enemy.maxHp - this.enemy.hp);
+        this.enemy.hp += amount;
+        if (amount > 0) this.pendingDamageEvents.push({ pos: { ...this.enemy.position }, amount, kind: 'heal' });
+        this.pushLog(`${template.name} ${action.label} :: restores ${amount} HP.`);
+        break;
+      }
+      case 'attack': {
+        const hits = action.hits ?? 1;
+        const perHit = this.actionHitDamage(action, starved);
+        for (let i = 0; i < hits && this.player.hp > 0; i += 1) this.applyDamage(this.player, perHit, 'player');
+        if (action.status && !starved) this.applyStatus(this.player, action.status.kind, action.status.value, action.status.duration, 'player');
+        this.pushLog(`${template.name} ${action.label} :: ${hits > 1 ? `${hits}x ` : ''}${perHit} damage${tag}.`);
+        break;
+      }
+      case 'status':
+        if (action.status && !starved) this.applyStatus(this.player, action.status.kind, action.status.value, action.status.duration, 'player');
+        this.pushLog(`${template.name} ${action.label} :: ${starved ? 'fizzles (drained)' : 'applied'}${tag}.`);
+        break;
+    }
+  }
+
+  private computePatternIntent(): string {
+    const action = this.currentPatternAction();
+    if (!action) return 'IDLE';
+    const p2tag = this.isPhaseTwo(this.enemy) ? ' [PHASE 2]' : '';
+    if (this.actionOutOfRange(action)) {
+      return this.hasStatus(this.enemy, 'root') ? 'ROOTED :: advance denied' : `ADVANCE :: close distance${p2tag}`;
+    }
+    const starved = this.actionStarved(action);
+    const tag = `${starved ? ' [STARVED]' : ''}${p2tag}`;
+    const statusText = action.status && !starved ? ` + ${action.status.kind} ${action.status.value}` : '';
+    switch (action.kind) {
+      case 'armor': return `${action.label} :: gain ${action.armor ?? 0} armor${tag}`;
+      case 'heal':  return `${action.label} :: restore ${action.heal ?? 0} HP${tag}`;
+      case 'status': return `${action.label} :: ${action.status?.kind ?? 'curse'} ${action.status?.value ?? 0}${starved ? ' (drained)' : ''}${p2tag}`;
+      default: {
+        const hits = action.hits ?? 1;
+        const perHit = this.actionHitDamage(action, starved);
+        return `${action.label} :: ${hits > 1 ? `${hits}x` : ''}${perHit} damage${statusText}${tag}`;
+      }
+    }
+  }
+
   private runSchedulerTurn(): void {
     const distance = this.grid.distance(this.enemy.position, this.player.position);
     const p2 = this.isPhaseTwo(this.enemy);
     this.checkPhase2Transition(this.enemy, this.currentEnemyTemplate);
 
     const interval = p2 ? 3 : 5;
-    const scheduledDmg = p2 ? 14 : 9;
-    const meleeDmg = p2 ? 9 : 6;
+    const scheduledDmg = this.dm(p2 ? 14 : 9);
+    const meleeDmg = this.dm(p2 ? 9 : 6);
 
     if (this.round % interval === 0 && this.enemy.cpu >= 3) {
       this.enemy.cpu -= 3;
@@ -1066,7 +1340,7 @@ export class CombatSystem {
     }
     if (distance <= 2 && this.enemy.cpu >= 3) {
       this.enemy.cpu -= 3;
-      const meleeDmg = p2 ? 7 : 4;
+      const meleeDmg = this.dm(p2 ? 7 : 4);
       this.applyDamage(this.player, meleeDmg, 'player');
       this.applyStatus(this.player, 'root', 1, 1, 'player');
       if (p2) this.applyStatus(this.player, 'shieldBreak', 1, 2, 'player');
@@ -1089,7 +1363,7 @@ export class CombatSystem {
     if (this.player.stackCount > 0 && distance <= 2 && this.enemy.cpu >= COLLECTOR_SWEEP_CPU) {
       this.enemy.cpu -= COLLECTOR_SWEEP_CPU;
       const swept = this.player.stackCount;
-      const dmg = 5 + swept;
+      const dmg = this.dm(5 + swept);
       this.player.stackCount = 0;
       this.applyDamage(this.player, dmg, 'player');
       if (p2 && this.hand.length > 0) {
@@ -1488,18 +1762,19 @@ export class CombatSystem {
     switch (this.currentEnemyTemplate.behavior) {
       case 'collector': return this.computeCollectorIntent(p2);
       case 'panicker':  return this.computePanickerIntent(p2);
+      case 'pattern':   return this.computePatternIntent();
       case 'scheduler': {
         const interval = p2 ? 3 : 5;
-        const dmg = p2 ? 14 : 9;
+        const dmg = this.dm(p2 ? 14 : 9);
         if (this.hasStatus(this.enemy, 'root') && distance > 1) return `ROOTED :: cannot reposition${p2tag}`;
         if (this.round % interval === 0 && this.enemy.cpu >= 3) return `SCHEDULED_TASK :: ${dmg} damage${p2tag}`;
         if (distance > 1) return 'REPOSITION :: move closer';
-        if (this.enemy.cpu >= 2) return `HOURLY :: ${p2 ? 9 : 6} damage${p2tag}`;
+        if (this.enemy.cpu >= 2) return `HOURLY :: ${this.dm(p2 ? 9 : 6)} damage${p2tag}`;
         return `BUFFER :: gain ${p2 ? 3 : 2} armor`;
       }
       case 'sentinel': {
         if (!this.hasStatus(this.player, 'vulnerable') && distance <= 3 && this.enemy.cpu >= 2) return `SCAN :: apply vulnerable${p2tag}`;
-        if (distance <= 2 && this.enemy.cpu >= 3) return `QUARANTINE :: ${p2 ? '7' : '4'} dmg + root${p2 ? ' + shieldBreak' : ''}`;
+        if (distance <= 2 && this.enemy.cpu >= 3) return `QUARANTINE :: ${this.dm(p2 ? 7 : 4)} dmg + root${p2 ? ' + shieldBreak' : ''}`;
         if (this.hasStatus(this.enemy, 'root') && distance > 2) return 'ROOTED :: advance denied';
         if (distance > 2) return 'ADVANCE :: close distance';
         return `BARRIER :: gain ${p2 ? 5 : 3} armor`;
@@ -1510,13 +1785,13 @@ export class CombatSystem {
 
   private computeCollectorIntent(p2: boolean): string {
     const distance = this.grid.distance(this.enemy.position, this.player.position);
-    if (this.player.stackCount > 0 && distance <= 2 && this.enemy.cpu >= COLLECTOR_SWEEP_CPU) return `GC_SWEEP :: ${5 + this.player.stackCount} dmg + clear stack${p2 ? ' + discard' : ''}`;
+    if (this.player.stackCount > 0 && distance <= 2 && this.enemy.cpu >= COLLECTOR_SWEEP_CPU) return `GC_SWEEP :: ${this.dm(5 + this.player.stackCount)} dmg + clear stack${p2 ? ' + discard' : ''}`;
     if (distance > 2) return 'SCAN :: moving closer';
     return `CORRUPT :: burn ${p2 ? 3 : 2}`;
   }
 
   private panickerDamage(p2: boolean, starved: boolean): number {
-    const full = Math.min(this.round * (p2 ? 3 : 2), p2 ? 30 : 20);
+    const full = this.dm(Math.min(this.round * (p2 ? 3 : 2), p2 ? 30 : 20));
     return starved ? Math.ceil(full / 2) : full;
   }
 
@@ -1534,7 +1809,7 @@ export class CombatSystem {
       const p2 = this.isPhaseTwo(minion);
       if (this.enemySkipTurns > 0) intents.push('HALTED :: skip cycle');
       else if (dist > 1) intents.push('SPREAD :: closing distance');
-      else if (minion.cpu >= 2) intents.push(`LEAK :: ${p2 ? 7 : 4} damage`);
+      else if (minion.cpu >= 2) intents.push(`LEAK :: ${this.dm(p2 ? 7 : 4)} damage`);
       else intents.push('STALL :: insufficient CPU');
     }
     return intents;
@@ -1582,8 +1857,8 @@ export class CombatSystem {
       id: template.id,
       name: template.name,
       archetype: template.archetype,
-      hp: template.hp,
-      maxHp: template.hp,
+      hp: Math.round(template.hp * this.enemyHpMul),
+      maxHp: Math.round(template.hp * this.enemyHpMul),
       armor: 0,
       cpu: template.cpu,
       cpuMax: template.cpu,
@@ -1598,8 +1873,8 @@ export class CombatSystem {
       id: template.id,
       name: template.name,
       archetype: template.archetype,
-      hp: template.hp,
-      maxHp: template.hp,
+      hp: Math.round(template.hp * this.minionHpMul),
+      maxHp: Math.round(template.hp * this.minionHpMul),
       armor: 0,
       cpu: template.cpu,
       cpuMax: template.cpu,

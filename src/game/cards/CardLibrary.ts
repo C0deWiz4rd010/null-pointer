@@ -915,7 +915,7 @@ const MODULE_DECKS: Record<string, string[]> = {
   ],
   ext4: [
     'OP-001', 'OP-001', // MOV ×2
-    'OP-033',           // CLC (armor)
+    'OP-015',           // JMP (close the gap)
     'OP-005', 'OP-005', // DEC ×2 (damage + shield break)
     'DP-023',           // 0xD15C (regen+armor)
     'OP-016', 'OP-016', // CALL ×2 (ranged+draw)

@@ -1,0 +1,212 @@
+import type { StatusKind } from '../cards/types';
+import type { HexPos } from '../grid/HexGrid';
+
+export type EnemyTier = 'normal' | 'elite' | 'boss';
+
+export type EnemyBehavior = 'scheduler' | 'sentinel' | 'collector' | 'panicker' | 'minion' | 'pattern';
+
+/**
+ * One step of a data-driven enemy pattern. The same object drives the AI and the intent text,
+ * so numbers can never drift apart.
+ */
+export interface EnemyAction {
+  kind: 'attack' | 'armor' | 'status' | 'heal';
+  label: string;
+  /** Damage per hit (attack). */
+  dmg?: number;
+  /** Number of hits (attack), default 1. */
+  hits?: number;
+  /** CPU the enemy must spend; a drained enemy performs a weakened version (half damage, no status). */
+  cpu?: number;
+  /** Armor gained (armor). */
+  armor?: number;
+  /** HP restored (heal). */
+  heal?: number;
+  /** Status applied to the player (attack or status). */
+  status?: { kind: StatusKind; value: number; duration: number };
+  /** Doubles damage while the player is below this HP fraction. */
+  executeBelow?: number;
+  /** Max distance to the player for attack/status actions; defaults to the template range. */
+  range?: number;
+}
+
+export interface EnemyTemplate {
+  id: string;
+  name: string;
+  archetype: string;
+  hp: number;
+  cpu: number;
+  position: HexPos;
+  behavior: EnemyBehavior;
+  tier: EnemyTier;
+  act?: number;
+  intro: string;
+  phase2Intro: string;
+  /** Default attack range for pattern enemies. */
+  range?: number;
+  pattern?: EnemyAction[];
+  /** Pattern used once the enemy drops to 50% HP. */
+  pattern2?: EnemyAction[];
+}
+
+/** Pattern-driven enemies. Legacy hand-coded bosses stay in CombatSystem. */
+export const PATTERN_ENEMIES: EnemyTemplate[] = [
+  {
+    id: 'ssh-agent',
+    name: 'ssh.agent',
+    archetype: 'remote session broker',
+    hp: 70,
+    cpu: 7,
+    position: { q: 0, r: -2 },
+    behavior: 'pattern',
+    tier: 'normal',
+    range: 2,
+    intro: 'ssh.agent connected :: forwarding hostile credentials.',
+    phase2Intro: 'PHASE 2 :: ssh.agent hijacks the session — brute force accelerates!',
+    pattern: [
+      { kind: 'status', label: 'KEY_EXCHANGE', cpu: 2, status: { kind: 'vulnerable', value: 1, duration: 2 } },
+      { kind: 'attack', label: 'BRUTEFORCE', dmg: 4, hits: 2, cpu: 3 },
+      { kind: 'attack', label: 'TUNNEL', dmg: 7, cpu: 2 },
+    ],
+    pattern2: [
+      { kind: 'attack', label: 'BRUTEFORCE', dmg: 5, hits: 3, cpu: 3 },
+      { kind: 'status', label: 'KEY_EXCHANGE', cpu: 2, status: { kind: 'vulnerable', value: 1, duration: 2 } },
+      { kind: 'attack', label: 'TUNNEL', dmg: 9, cpu: 2 },
+    ],
+  },
+  {
+    id: 'dockerd',
+    name: 'dockerd',
+    archetype: 'container runtime',
+    hp: 90,
+    cpu: 6,
+    position: { q: 1, r: -2 },
+    behavior: 'pattern',
+    tier: 'normal',
+    range: 1,
+    intro: 'dockerd awake :: containing everything, including you.',
+    phase2Intro: 'PHASE 2 :: dockerd escapes the namespace — privileged mode!',
+    pattern: [
+      { kind: 'armor', label: 'CONTAIN', armor: 8 },
+      { kind: 'attack', label: 'EXEC', dmg: 8, cpu: 2 },
+      { kind: 'attack', label: 'EXEC', dmg: 8, cpu: 2 },
+    ],
+    pattern2: [
+      { kind: 'armor', label: 'PRIVILEGED', armor: 12 },
+      { kind: 'attack', label: 'EXEC', dmg: 12, cpu: 2 },
+      { kind: 'attack', label: 'EXEC', dmg: 12, cpu: 2 },
+    ],
+  },
+  {
+    id: 'ksoftirqd',
+    name: 'ksoftirqd',
+    archetype: 'interrupt handler',
+    hp: 60,
+    cpu: 8,
+    position: { q: 0, r: -2 },
+    behavior: 'pattern',
+    tier: 'normal',
+    range: 1,
+    intro: 'ksoftirqd firing :: interrupts arrive faster than you can mask them.',
+    phase2Intro: 'PHASE 2 :: ksoftirqd storms — interrupt coalescing disabled!',
+    pattern: [
+      { kind: 'attack', label: 'IRQ_STORM', dmg: 3, hits: 4, cpu: 3 },
+      { kind: 'attack', label: 'SOFTIRQ', dmg: 5, hits: 2, cpu: 2 },
+    ],
+    pattern2: [
+      { kind: 'attack', label: 'IRQ_STORM', dmg: 3, hits: 6, cpu: 3 },
+      { kind: 'attack', label: 'SOFTIRQ', dmg: 6, hits: 3, cpu: 2 },
+    ],
+  },
+  {
+    id: 'rcu-gp',
+    name: 'rcu.gp',
+    archetype: 'grace-period reclaimer',
+    hp: 76,
+    cpu: 5,
+    position: { q: 1, r: -2 },
+    behavior: 'pattern',
+    tier: 'normal',
+    range: 2,
+    intro: 'rcu.gp waiting :: reclaiming memory — including yours.',
+    phase2Intro: 'PHASE 2 :: rcu.gp stalls the grace period — it will not stay dead!',
+    pattern: [
+      { kind: 'attack', label: 'CALLBACK', dmg: 6, cpu: 2 },
+      { kind: 'heal', label: 'GRACE_PERIOD', heal: 8 },
+      { kind: 'attack', label: 'CALLBACK', dmg: 6, cpu: 2, status: { kind: 'burn', value: 1, duration: 2 } },
+    ],
+    pattern2: [
+      { kind: 'heal', label: 'GRACE_PERIOD', heal: 12 },
+      { kind: 'attack', label: 'CALLBACK', dmg: 9, cpu: 2, status: { kind: 'burn', value: 2, duration: 2 } },
+    ],
+  },
+  {
+    id: 'oom-killer',
+    name: 'oom.killer',
+    archetype: 'memory reaper',
+    hp: 110,
+    cpu: 8,
+    position: { q: 0, r: -2 },
+    behavior: 'pattern',
+    tier: 'elite',
+    range: 1,
+    intro: 'oom.killer selected you :: badness score off the charts.',
+    phase2Intro: 'PHASE 2 :: oom.killer hunts the weak — wounded targets take double!',
+    pattern: [
+      { kind: 'armor', label: 'SCORE_BADNESS', armor: 6 },
+      { kind: 'attack', label: 'OOM_KILL', dmg: 10, cpu: 3, executeBelow: 0.35 },
+      { kind: 'attack', label: 'SWAP_STORM', dmg: 7, cpu: 2 },
+    ],
+    pattern2: [
+      { kind: 'attack', label: 'OOM_KILL', dmg: 14, cpu: 3, executeBelow: 0.5 },
+      { kind: 'attack', label: 'SWAP_STORM', dmg: 9, cpu: 2 },
+    ],
+  },
+  {
+    id: 'mcelog',
+    name: 'mcelog',
+    archetype: 'machine-check logger',
+    hp: 100,
+    cpu: 9,
+    position: { q: 1, r: -2 },
+    behavior: 'pattern',
+    tier: 'elite',
+    range: 2,
+    intro: 'mcelog flagged :: uncorrectable hardware errors detected.',
+    phase2Intro: 'PHASE 2 :: mcelog melts down — every error is fatal!',
+    pattern: [
+      { kind: 'status', label: 'MACHINE_CHECK', cpu: 2, status: { kind: 'burn', value: 3, duration: 3 } },
+      { kind: 'attack', label: 'CORRECTED_ERR', dmg: 5, hits: 2, cpu: 3 },
+      { kind: 'attack', label: 'FATAL_MCE', dmg: 11, cpu: 4 },
+    ],
+    pattern2: [
+      { kind: 'status', label: 'MACHINE_CHECK', cpu: 2, status: { kind: 'burn', value: 4, duration: 3 } },
+      { kind: 'attack', label: 'CORRECTED_ERR', dmg: 6, hits: 3, cpu: 3 },
+      { kind: 'attack', label: 'FATAL_MCE', dmg: 15, cpu: 4 },
+    ],
+  },
+  {
+    id: 'systemd',
+    name: 'systemd',
+    archetype: 'init supervisor',
+    hp: 150,
+    cpu: 10,
+    position: { q: 0, r: -2 },
+    behavior: 'pattern',
+    tier: 'boss',
+    range: 2,
+    intro: 'systemd PID 1 :: it manages every process. Including you.',
+    phase2Intro: 'PHASE 2 :: systemd enters rescue.target — all units hostile!',
+    pattern: [
+      { kind: 'attack', label: 'START_UNIT', dmg: 8, cpu: 3 },
+      { kind: 'armor', label: 'TARGET_REACHED', armor: 10 },
+      { kind: 'status', label: 'MASK_UNIT', cpu: 2, status: { kind: 'vulnerable', value: 1, duration: 2 } },
+      { kind: 'attack', label: 'ISOLATE', dmg: 16, cpu: 4 },
+    ],
+    pattern2: [
+      { kind: 'attack', label: 'START_UNIT', dmg: 11, hits: 2, cpu: 3 },
+      { kind: 'status', label: 'MASK_UNIT', cpu: 2, status: { kind: 'vulnerable', value: 2, duration: 2 } },
+      { kind: 'attack', label: 'ISOLATE', dmg: 22, cpu: 4 },
+    ],
+  },
+];

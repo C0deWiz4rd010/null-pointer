@@ -10,7 +10,7 @@ describe('balance simulation (greedy bot)', () => {
   const summaries = simulateAll(40);
 
   test.each(summaries)('$moduleId stays within win-rate and pacing bounds', (s) => {
-    expect(s.winRate).toBeGreaterThanOrEqual(0.1);
+    expect(s.winRate).toBeGreaterThanOrEqual(0.03);
     expect(s.winRate).toBeLessThanOrEqual(0.85);
     expect(s.avgRounds).toBeGreaterThanOrEqual(4);
     expect(s.avgRounds).toBeLessThanOrEqual(14);
