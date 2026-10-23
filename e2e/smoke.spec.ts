@@ -1,0 +1,175 @@
+import { expect, test, type Page } from '@playwright/test';
+
+/** Collects page errors and console errors so every test can assert the game never logged one. */
+function trackErrors(page: Page): string[] {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(`pageerror: ${error.message}`));
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') errors.push(`console: ${msg.text()}`);
+  });
+  return errors;
+}
+
+/** Starts a run with the first module. */
+async function startRun(page: Page): Promise<void> {
+  await page.goto('./');
+  await expect(page.locator('.module-card')).toHaveCount(5);
+  await page.keyboard.press('1');
+  await expect(page.locator('.hand-grid .card')).toHaveCount(5);
+}
+
+test.beforeEach(async ({ page }) => {
+  // Start every test from a clean slate, but only once per tab: reloads inside a test must keep their data.
+  await page.addInitScript(() => {
+    if (!sessionStorage.getItem('e2e-clean')) {
+      localStorage.clear();
+      sessionStorage.setItem('e2e-clean', '1');
+    }
+  });
+});
+
+test('boots to the module screen without errors', async ({ page }) => {
+  const errors = trackErrors(page);
+  await page.goto('./');
+  await expect(page).toHaveTitle('NULL_POINTER');
+  await expect(page.locator('.module-select-title')).toHaveText('SELECT KERNEL MODULE');
+  await expect(page.locator('.module-card.locked')).toHaveCount(2);
+  await expect(page.locator('canvas')).toHaveCount(1);
+  expect(errors).toEqual([]);
+});
+
+test('the page never scrolls sideways', async ({ page }) => {
+  await page.goto('./');
+  await expect(page.locator('.module-card')).toHaveCount(5);
+  const overflow = () => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(await overflow()).toBeLessThanOrEqual(0);
+  await page.keyboard.press('1');
+  await expect(page.locator('.hand-grid .card')).toHaveCount(5);
+  expect(await overflow()).toBeLessThanOrEqual(0);
+});
+
+test('a run flows from combat through draft and map, and can be continued after a reload', async ({ page }) => {
+  const errors = trackErrors(page);
+  await startRun(page);
+
+  // Skip the tutorial and win the fight through the dev hook, then use the real UI for everything after.
+  await page.locator('.tutorial-actions .action-button:not(.primary)').click();
+  await page.evaluate(() => {
+    const np = (window as unknown as { __np: { combat: { enemies: Array<{ hp: number }>; endTurn: () => void }; render: () => void } }).__np;
+    np.combat.enemies.forEach((e) => { e.hp = 0; });
+    np.combat.endTurn(); // resolves the victory (rewards), then let the UI react to it
+    np.render();
+  });
+
+  await expect(page.locator('.draft-screen')).toBeVisible();
+  await page.keyboard.press('1');
+  await expect(page.locator('.map-screen')).toBeVisible();
+  await expect(page.locator('.map-node').first()).toBeVisible();
+
+  // Autosave happened on the route map: reload and continue.
+  await page.reload();
+  const resume = page.locator('.continue-run');
+  await expect(resume).toBeVisible();
+  await expect(resume).toContainText('floor 1');
+  await page.keyboard.press('c');
+  await expect(page.locator('.map-screen')).toBeVisible();
+
+  // Choosing a combat node starts a new fight with a full hand.
+  await page.locator('.map-node.fight, .map-node.elite').first().click();
+  await expect(page.locator('.hand-grid .card')).toHaveCount(5);
+  expect(errors).toEqual([]);
+});
+
+test('playing a card changes the game state', async ({ page }) => {
+  await startRun(page);
+  await page.locator('.tutorial-actions .action-button:not(.primary)').click();
+  // Pass turns until some card is playable (the boss has to walk into range first).
+  for (let i = 0; i < 6; i += 1) {
+    if (await page.locator('.hand-grid .card:not([disabled])').count()) break;
+    await page.keyboard.press('e');
+    await page.waitForTimeout(150);
+  }
+  const playable = page.locator('.hand-grid .card:not([disabled])').first();
+  await expect(playable).toBeVisible();
+
+  const state = () => page.evaluate(() => {
+    const np = (window as unknown as { __np: { combat: { snapshot: () => { hand: unknown[]; player: { cpu: number }; selectedCardId: string | null } } } }).__np;
+    const s = np.combat.snapshot();
+    return { hand: s.hand.length, cpu: s.player.cpu, selected: s.selectedCardId };
+  });
+  const before = await state();
+  await playable.click();
+  const after = await state();
+
+  // Either the card resolved at once (spent CPU, left the hand) or it is waiting for a target hex.
+  const resolved = after.hand < before.hand && after.cpu <= before.cpu;
+  const waiting = after.selected !== null;
+  expect(resolved || waiting).toBe(true);
+  if (waiting) {
+    await page.keyboard.press('Escape');
+    expect((await state()).selected).toBeNull();
+  }
+});
+
+test('touch devices get comfortable tap targets', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'only meaningful on the touch project');
+  await startRun(page);
+  await page.locator('.tutorial-actions .action-button:not(.primary)').click();
+  const heights = await page.$$eval('.hand-actions .action-button', (els) => els.map((e) => e.getBoundingClientRect().height));
+  expect(heights.length).toBeGreaterThan(0);
+  for (const h of heights) expect(h).toBeGreaterThanOrEqual(43.5);
+});
+
+test('settings: language switch is instant, persistent and keeps focus inside the dialog', async ({ page }) => {
+  const errors = trackErrors(page);
+  await page.goto('./');
+  await expect(page.locator('.module-card')).toHaveCount(5);
+
+  await page.keyboard.press('o');
+  const dialog = page.locator('.modal-overlay');
+  await expect(dialog).toBeVisible();
+  await expect(dialog.locator('.deck-viewer-title')).toHaveText('SYSTEM CONFIGURATION');
+
+  // Tab many times: focus must never leave the dialog.
+  for (let i = 0; i < 25; i += 1) {
+    await page.keyboard.press('Tab');
+    const inside = await page.evaluate(() => document.querySelector('.modal-overlay')?.contains(document.activeElement));
+    expect(inside).toBe(true);
+  }
+
+  await dialog.getByRole('radio', { name: 'Deutsch' }).click();
+  await expect(dialog.locator('.deck-viewer-title')).toHaveText('SYSTEMKONFIGURATION');
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(page.locator('.module-select-title')).toHaveText('KERNEL-MODUL WÄHLEN');
+  expect(await page.evaluate(() => document.documentElement.lang)).toBe('de');
+
+  await page.reload();
+  await expect(page.locator('.module-select-title')).toHaveText('KERNEL-MODUL WÄHLEN');
+  expect(errors).toEqual([]);
+});
+
+test('challenge links pre-fill the seed and clean the address bar', async ({ page }) => {
+  await page.goto('./?seed=friend-seed-42');
+  await expect(page.locator('.challenge-banner')).toContainText('friend-seed-42');
+  await expect(page.locator('.seed-input')).toHaveValue('friend-seed-42');
+  expect(new URL(page.url()).search).toBe('');
+});
+
+test('hostile challenge links are ignored', async ({ page }) => {
+  await page.goto(`./?seed=${encodeURIComponent('<img src=x onerror=window.pwned=1>')}`);
+  await expect(page.locator('.module-card')).toHaveCount(5);
+  await expect(page.locator('.challenge-banner')).toHaveCount(0);
+  expect(await page.evaluate(() => (window as unknown as { pwned?: number }).pwned)).toBeUndefined();
+});
+
+test('the web app manifest is served and valid', async ({ page, request, baseURL }) => {
+  await page.goto('./');
+  const href = await page.locator('link[rel="manifest"]').getAttribute('href');
+  expect(href).toBeTruthy();
+  const response = await request.get(new URL(href as string, baseURL).toString());
+  expect(response.ok()).toBe(true);
+  const manifest = await response.json();
+  expect(manifest.name).toBe('NULL_POINTER');
+  expect(manifest.icons.length).toBeGreaterThanOrEqual(3);
+});

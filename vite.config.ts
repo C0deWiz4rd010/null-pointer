@@ -15,6 +15,8 @@ export default defineConfig(({ mode }) => ({
   },
   test: {
     environment: 'node',
+    // Playwright specs live in e2e/ and run with `npm run test:e2e`.
+    include: ['tests/**/*.test.ts'],
     coverage: {
       reporter: ['text', 'html'],
     },
