@@ -19,11 +19,13 @@ import {
 } from '../game/meta/Meta';
 import { SaveService, browserStorage } from '../game/meta/SaveService';
 import { sameHex, type HexPos } from '../game/grid/HexGrid';
+import { detectLang, getLang, setLang, t, type Lang } from '../i18n';
+import { fieldDescription } from '../i18n/content';
 import { PixiRenderer } from '../renderer/PixiRenderer';
 import { Announcer, captureFocusIndex, focusFirst, makeDialog, restoreFocusIndex, trapTab } from './a11y';
 import { canTransition, isInRun, type AppState } from './appState';
 import { buildHand } from './components/hand';
-import { buildBoardOverlay, buildBoot, buildLog, buildRelics, buildStats, buildTelemetry, describeBoard } from './components/hud';
+import { buildBoardOverlay, buildBoot, buildLog, buildRelics, buildStats, buildTelemetry, describeBoard, fighterArchetype } from './components/hud';
 import { flashNotice, showCombatIntro, showRoundBanner } from './components/toasts';
 import { h, setChildren } from './dom';
 import { resolveKey, type KeyContext, type ModalKind } from './keyboard';
@@ -36,6 +38,7 @@ import { buildModuleSelect } from './screens/moduleSelect';
 import { buildRestScreen } from './screens/rest';
 import { buildShopScreen } from './screens/shop';
 import type { KeyMap, Screen } from './screens/types';
+import { buildShareUrl, parseShareParams } from './share';
 import { TooltipManager } from './tooltip';
 import { Tutorial } from './tutorial';
 
@@ -72,6 +75,8 @@ export class NullPointerApp {
   private restPicking = false;
   private ascensionLevel = 0;
   private seedText = '';
+  /** Seed from a shared challenge link, shown as a banner on the module screen. */
+  private challengeSeed: string | undefined;
 
   // Run state
   private runDaily: string | undefined;
@@ -91,6 +96,9 @@ export class NullPointerApp {
   // ── Lifecycle ──────────────────────────────────────────────────────────────
 
   async mount(): Promise<void> {
+    setLang(detectLang(this.meta.settings.lang));
+    document.documentElement.lang = getLang();
+    this.readChallengeLink();
     soundSystem.init();
     soundSystem.configure(this.meta.settings.audio, this.meta.settings.muted);
     this.applyTextScale(this.meta.settings.textScale ?? 1);
@@ -128,6 +136,20 @@ export class NullPointerApp {
     document.addEventListener('keydown', (e) => this.onKeyDown(e));
 
     this.render();
+  }
+
+  /** `?seed=...&module=...&asc=...` pre-fills the module screen; the address bar is cleaned afterwards. */
+  private readChallengeLink(): void {
+    const challenge = parseShareParams(window.location.search);
+    if (!challenge) return;
+    this.seedText = challenge.seed;
+    this.challengeSeed = challenge.seed;
+    if (challenge.ascension !== undefined) this.ascensionLevel = Math.min(challenge.ascension, this.meta.maxAscension);
+    try {
+      window.history.replaceState(null, '', window.location.pathname);
+    } catch {
+      // Some embedded contexts forbid history changes; the banner still works.
+    }
   }
 
   /** Hover and click feedback for buttons. Cards and shop items have their own, more specific sounds. */
@@ -195,10 +217,10 @@ export class NullPointerApp {
 
   private tryUnlockModule(mod: ModuleDefinition): void {
     const next = unlockModule(this.meta, mod.id, mod.unlockCost ?? 0);
-    if (!next) { soundSystem.play('uiError'); this.announcer.say(`${mod.name} is locked. It costs ${mod.unlockCost ?? 0} bug bounty.`); return; }
+    if (!next) { soundSystem.play('uiError'); this.announcer.say(t('say.locked', { name: mod.name, cost: mod.unlockCost ?? 0 })); return; }
     this.updateMeta(() => next);
     soundSystem.play('unlock');
-    this.announcer.say(`${mod.name} unlocked.`);
+    this.announcer.say(t('say.unlocked', { name: mod.name }));
     this.renderModuleSelect();
   }
 
@@ -294,7 +316,7 @@ export class NullPointerApp {
     this.render();
     const snap = this.combat.snapshot();
     showCombatIntro(this.shell, snap);
-    this.announcer.say(`${snap.enemies[0]?.name ?? 'Enemy'} engaged. Floor ${snap.encounterNumber} of ${snap.maxEncounters}.`);
+    this.announcer.say(t('say.engaged', { enemy: snap.enemies[0]?.name ?? t('hud.enemy'), floor: snap.encounterNumber, total: snap.maxEncounters }));
     if (!this.meta.settings.tutorialDone && snap.encounterNumber === 1 && !this.tutorial.active) {
       setTimeout(() => { if (this.appState === 'combat') this.tutorial.start(); }, 900);
     }
@@ -312,7 +334,7 @@ export class NullPointerApp {
     const play = snap.playability[card.id];
     if (!play?.canPlay) {
       soundSystem.play('uiError');
-      this.announcer.say(`${card.name} cannot be played: ${play?.reason ?? 'unavailable'}.`);
+      this.announcer.say(t('say.cantPlay', { card: card.name, reason: play?.reason ?? '…' }));
       return;
     }
     if (!this.needsTarget(card)) {
@@ -332,7 +354,7 @@ export class NullPointerApp {
       this.afterPlay(card);
       return;
     }
-    this.announcer.say(`${card.name} selected. ${after.validTargetHexes.length} valid targets. Choose a highlighted hex.`);
+    this.announcer.say(t('say.selected', { card: card.name, n: after.validTargetHexes.length }));
     this.render();
   }
 
@@ -351,7 +373,7 @@ export class NullPointerApp {
     if (!card) return;
     if (!snap.validTargetHexes.some((h2) => sameHex(h2, hex))) {
       soundSystem.play('uiError');
-      this.announcer.say('Not a valid target.');
+      this.announcer.say(t('say.badTarget'));
       return;
     }
     this.combat.playCard(card.id, hex);
@@ -388,31 +410,31 @@ export class NullPointerApp {
         if (onPlayer) taken += ev.amount;
       }
     }
-    if (taken > 0) this.announcer.say(`You take ${taken} damage.`);
+    if (taken > 0) this.announcer.say(t('say.damage', { n: taken }));
   }
 
   private onHexHover(hex: HexPos | null, clientX: number, clientY: number): void {
     if (!hex || this.appState !== 'combat') { this.tooltip.hide(); return; }
     const snap = this.combat.snapshot();
     const lines: string[] = [];
-    let title = `Hex ${hex.q},${hex.r}`;
+    let title = t('tip.hex', { q: hex.q, r: hex.r });
     if (sameHex(hex, snap.player.position)) {
       title = snap.player.name;
-      lines.push(`HP ${snap.player.hp}/${snap.player.maxHp}, armor ${snap.player.armor}, CPU ${snap.player.cpu}/${snap.player.cpuMax}.`);
+      lines.push(t('tip.stats', { hp: snap.player.hp, max: snap.player.maxHp, armor: snap.player.armor, cpu: snap.player.cpu, cpuMax: snap.player.cpuMax }));
     }
     const living = snap.enemies.filter((e) => e.hp > 0);
     const enemyIdx = living.findIndex((e) => sameHex(e.position, hex));
     if (enemyIdx >= 0) {
       const e = living[enemyIdx];
       title = e.name;
-      lines.push(`${e.archetype}. HP ${e.hp}/${e.maxHp}, armor ${e.armor}, CPU ${e.cpu}/${e.cpuMax}.`);
-      lines.push(`Next: ${snap.enemyIntents[enemyIdx] ?? 'idle'}`);
-      for (const s of e.statuses) lines.push(`${s.kind} ${s.value} (${s.duration} turns)`);
+      lines.push(`${fighterArchetype(e)}. ${t('tip.stats', { hp: e.hp, max: e.maxHp, armor: e.armor, cpu: e.cpu, cpuMax: e.cpuMax })}`);
+      lines.push(t('tip.next', { intent: snap.enemyIntents[enemyIdx] ?? '…' }));
+      for (const s of e.statuses) lines.push(t('tip.status', { kind: s.kind, value: s.value, turns: s.duration }));
     }
     const field = snap.fieldCells.find((fc) => sameHex(fc.pos, hex));
     if (field) {
-      if (lines.length === 0) title = `Field ${field.address}`;
-      lines.push(`${field.address}: ${field.description}`);
+      if (lines.length === 0) title = t('tip.field', { address: field.address });
+      lines.push(`${field.address}: ${fieldDescription(field.address, field.description)}`);
     }
     if (lines.length === 0) { this.tooltip.hide(); return; }
     this.tooltip.showAtPoint(clientX, clientY + 6, title, lines.join('\n'));
@@ -438,7 +460,7 @@ export class NullPointerApp {
     const amount = this.combat.restHealAmount();
     this.combat.healPlayer(amount);
     soundSystem.play('rest');
-    flashNotice(this.shell, 'DEFRAG COMPLETE', `+${amount} HP restored`);
+    flashNotice(this.shell, t('toast.defrag'), t('toast.healed', { n: amount }));
     this.afterNode();
   }
 
@@ -453,7 +475,7 @@ export class NullPointerApp {
     const upgraded = this.combat.upgradeCardInDeck(cardId);
     if (!upgraded) { soundSystem.play('uiError'); return; }
     soundSystem.play('upgrade');
-    flashNotice(this.shell, 'COMPILED', `${upgraded.name} upgraded`);
+    flashNotice(this.shell, t('toast.compiled'), t('toast.upgraded', { name: upgraded.name }));
     this.restPicking = false;
     this.afterNode();
   }
@@ -462,7 +484,7 @@ export class NullPointerApp {
     const snap = this.combat.snapshot();
     const item = snap.shopStock[index];
     if (!item) return;
-    if (snap.cycles < item.price) { soundSystem.play('uiError'); this.announcer.say('Not enough cycles.'); return; }
+    if (snap.cycles < item.price) { soundSystem.play('uiError'); this.announcer.say(t('shop.notEnough')); return; }
     if (item.kind === 'remove') {
       this.shopRemoveIndex = index;
       soundSystem.play('uiClick');
@@ -519,7 +541,7 @@ export class NullPointerApp {
   private toggleMute(): void {
     const muted = soundSystem.toggleMute();
     this.updateMeta((m) => ({ ...m, settings: { ...m.settings, muted } }));
-    this.announcer.say(muted ? 'Sound muted.' : 'Sound on.');
+    this.announcer.say(muted ? t('say.muted') : t('say.soundOn'));
     if (this.modal === 'settings') this.openModal('settings');
     if (!muted) soundSystem.play('uiConfirm');
   }
@@ -528,6 +550,19 @@ export class NullPointerApp {
     this.updateMeta((m) => ({ ...m, settings: { ...m.settings, fx: level } }));
     this.renderer.setFxLevel(level);
     if (this.modal === 'settings') this.openModal('settings');
+  }
+
+  /** Switches the UI language and rebuilds everything that shows text. */
+  private setLanguage(lang: Lang): void {
+    if (lang === getLang()) return;
+    setLang(lang);
+    this.updateMeta((m) => ({ ...m, settings: { ...m.settings, lang } }));
+    this.tooltip.hide();
+    this.tutorial.relocalize();
+    this.screenId = '';
+    this.render();
+    if (this.modal) this.openModal(this.modal);
+    this.announcer.say(t('say.language', { lang: t(`lang.${lang}`) }));
   }
 
   private setTextScale(scale: number): void {
@@ -545,14 +580,14 @@ export class NullPointerApp {
     if (this.appState === 'combat') {
       this.tutorial.start();
     } else {
-      flashNotice(this.shell, 'TUTORIAL', 'It will play at the start of your next fight.');
+      flashNotice(this.shell, t('toast.tutorial'), t('toast.tutorialLater'));
       this.updateMeta((m) => ({ ...m, settings: { ...m.settings, tutorialDone: false } }));
     }
   }
 
   private onTutorialFinished(completed: boolean): void {
     this.updateMeta((m) => ({ ...m, settings: { ...m.settings, tutorialDone: true } }));
-    if (completed) this.announcer.say('Tutorial finished.');
+    if (completed) this.announcer.say(t('say.tutorialDone'));
   }
 
   // ── Modals ─────────────────────────────────────────────────────────────────
@@ -574,6 +609,7 @@ export class NullPointerApp {
         audio: this.currentAudio(),
         muted: soundSystem.isMuted,
         fx: this.currentFxLevel(),
+        lang: getLang(),
         textScale: this.meta.settings.textScale ?? 1,
         autoTarget: this.meta.settings.autoTarget !== false,
         inRun: isInRun(this.appState),
@@ -582,6 +618,7 @@ export class NullPointerApp {
         setVolume: (key, value) => this.setVolume(key, value),
         toggleMute: () => this.toggleMute(),
         setFx: (level) => this.setFx(level),
+        setLang: (lang) => this.setLanguage(lang),
         setTextScale: (scale) => this.setTextScale(scale),
         setAutoTarget: (on) => this.setAutoTarget(on),
         replayTutorial: () => this.replayTutorial(),
@@ -684,7 +721,7 @@ export class NullPointerApp {
     const maxHp = snap.player.maxHp;
     if (this.appState === 'combat' && snap.player.hp > 0 && snap.player.hp / maxHp < 0.25 && this.prevPlayerHp / maxHp >= 0.25) {
       soundSystem.play('lowHp');
-      this.announcer.say('Warning: integrity critical.');
+      this.announcer.say(t('say.critical'));
     }
     this.prevPlayerHp = snap.player.hp;
 
@@ -693,7 +730,7 @@ export class NullPointerApp {
       this.prevRound = snap.round;
       showRoundBanner(this.shell, snap.round);
       soundSystem.play('roundStart');
-      this.announcer.say(`Round ${snap.round}. ${snap.enemyIntents.join('. ')}`);
+      this.announcer.say(t('say.round', { n: snap.round, intents: snap.enemyIntents.join('. ') }));
     }
 
     // Deaths
@@ -702,7 +739,7 @@ export class NullPointerApp {
       if (prev > 0 && enemy.hp === 0) {
         this.renderer.triggerDeathFlash(enemy.position);
         soundSystem.play(enemy.id === snap.enemy.id && snap.enemyTier !== 'normal' ? 'bossDeath' : 'enemyDeath');
-        this.announcer.say(`${enemy.name} destroyed.`);
+        this.announcer.say(t('say.destroyed', { name: enemy.name }));
       }
       this.prevEnemyHps.set(enemy.id, enemy.hp);
     }
@@ -713,7 +750,7 @@ export class NullPointerApp {
         this.prevEnemyPhaseTwo.add(enemy.id);
         soundSystem.play('phaseTwo');
         this.renderer.phaseShift(enemy.position);
-        this.announcer.say(`${enemy.name} enters phase two.`);
+        this.announcer.say(t('say.phaseTwo', { name: enemy.name }));
       }
     }
 
@@ -864,6 +901,7 @@ export class NullPointerApp {
       ascension: Math.min(this.ascensionLevel, this.meta.maxAscension),
       seedText: this.seedText,
       today: todayKey(),
+      challengeSeed: this.challengeSeed,
     }, {
       pick: (mod) => this.startRun(mod),
       continueRun: () => this.continueRun(),
@@ -899,6 +937,7 @@ export class NullPointerApp {
       maxFloors: snap.maxEncounters,
       moduleId: snap.selectedModuleId,
       seed: this.combat.getSeed(),
+      shareUrl: buildShareUrl(`${window.location.origin}${window.location.pathname}`, { seed: this.combat.getSeed(), module: snap.selectedModuleId, ascension: snap.ascension }),
       bounty: this.meta.bounty,
       outcome: this.lastOutcome,
       newAscension: this.newAscensionUnlocked,

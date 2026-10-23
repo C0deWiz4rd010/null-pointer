@@ -33,6 +33,8 @@ export interface MetaSettings {
   textScale?: number;
   /** True once the guided tutorial was completed or skipped. */
   tutorialDone?: boolean;
+  /** UI language; undefined means detect from the browser. */
+  lang?: 'en' | 'de';
   /** Play a card immediately when exactly one target is valid. Defaults to on. */
   autoTarget?: boolean;
 }

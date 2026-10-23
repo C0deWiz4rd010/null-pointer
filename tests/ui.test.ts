@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, test, vi } from 'vitest';
+import { t as tr, type I18nKey } from '../src/i18n';
 import { Announcer, trapTab } from '../src/ui/a11y';
 import { APP_STATES, canTransition, isInRun, type AppState } from '../src/ui/appState';
 import { buildCard } from '../src/ui/components/cards';
 import { buildBoardOverlay, describeBoard } from '../src/ui/components/hud';
 import { h } from '../src/ui/dom';
-import { GLOSSARY, keywordize } from '../src/ui/glossary';
+import { GLOSSARY_KEYS, glossaryEntry, keywordize } from '../src/ui/glossary';
 import { resolveKey, type KeyContext } from '../src/ui/keyboard';
 import { buildDraftScreen } from '../src/ui/screens/draft';
 import { buildGameOver } from '../src/ui/screens/endScreens';
@@ -188,7 +189,8 @@ describe('keywordize', () => {
 
   test('every matched term has a glossary entry', () => {
     const sample = 'burn shield break vulnerable regen root armor stack exhaust drain CPU draw push pull';
-    for (const part of keywordize(sample)) if (part.term) expect(GLOSSARY[part.term], part.term).toBeDefined();
+    for (const part of keywordize(sample)) if (part.term) expect(glossaryEntry(part.term), part.term).toBeDefined();
+    for (const key of GLOSSARY_KEYS) expect(glossaryEntry(key)?.text.length, key).toBeGreaterThan(10);
   });
 });
 
@@ -372,7 +374,7 @@ describe('screens', () => {
     const c = run();
     const again = vi.fn();
     const screen = buildGameOver({
-      stats: c.snapshot().runStats, cleared: 3, maxFloors: 12, moduleId: 'netfilter', seed: 'my-seed', bounty: 12, outcome: null, newAscension: null,
+      stats: c.snapshot().runStats, cleared: 3, maxFloors: 12, moduleId: 'netfilter', seed: 'my-seed', shareUrl: 'http://x/?seed=my-seed', bounty: 12, outcome: null, newAscension: null,
     }, again);
     expect(screen.el.textContent).toContain('SEED my-seed');
     expect(screen.el.querySelector('[data-autofocus]')).not.toBeNull();
@@ -390,9 +392,9 @@ describe('screens', () => {
 });
 
 describe('settings dialog', () => {
-  const baseView = { audio: { ...DEFAULT_AUDIO }, muted: false, fx: 'full' as const, textScale: 1, autoTarget: true, inRun: true, moduleId: 'netfilter' };
+  const baseView = { audio: { ...DEFAULT_AUDIO }, muted: false, fx: 'full' as const, lang: 'en' as const, textScale: 1, autoTarget: true, inRun: true, moduleId: 'netfilter' };
   const actions = () => ({
-    setVolume: vi.fn(), toggleMute: vi.fn(), setFx: vi.fn(), setTextScale: vi.fn(), setAutoTarget: vi.fn(),
+    setVolume: vi.fn(), toggleMute: vi.fn(), setFx: vi.fn(), setLang: vi.fn(), setTextScale: vi.fn(), setAutoTarget: vi.fn(),
     replayTutorial: vi.fn(), abandonRun: vi.fn(), close: vi.fn(),
   });
 
@@ -411,8 +413,9 @@ describe('settings dialog', () => {
     const a = actions();
     const el = buildSettings(baseView, a);
     const radios = [...el.querySelectorAll<HTMLButtonElement>('[role=radio]')];
-    expect(radios.map((r) => r.getAttribute('aria-checked'))).toEqual(['true', 'false', 'false']);
-    radios[2].click();
+    // The first two radios are the languages; the next three are the effect levels.
+    expect(radios.slice(2).map((r) => r.getAttribute('aria-checked'))).toEqual(['true', 'false', 'false']);
+    radios[4].click();
     expect(a.setFx).toHaveBeenCalledWith('off');
   });
 
@@ -444,8 +447,8 @@ describe('tutorial', () => {
 
   test('every step has text and anchors point at selectors the game renders', () => {
     for (const step of TUTORIAL_STEPS) {
-      expect(step.title.length).toBeGreaterThan(2);
-      expect(step.body.length).toBeGreaterThan(20);
+      expect(tr(`tut.${step.id}.title` as I18nKey).length).toBeGreaterThan(2);
+      expect(tr(`tut.${step.id}.body` as I18nKey).length).toBeGreaterThan(20);
     }
     expect(TUTORIAL_STEPS.map((s) => s.id)).toContain('end');
   });

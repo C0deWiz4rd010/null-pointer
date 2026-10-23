@@ -1246,13 +1246,6 @@ button { font: inherit; }
   line-height: 1.5;
 }
 
-.module-passive::before {
-  content: 'PASSIVE: ';
-  color: var(--muted);
-  font-size: 0.75rem;
-  letter-spacing: 1px;
-}
-
 .module-select-hint {
   font-size: 0.75rem;
   color: var(--muted);
@@ -1912,3 +1905,6 @@ button[data-gloss], button[data-tip], .card, .map-node { cursor: pointer; }
 /* Grid items must be allowed to shrink below their content (the hand strip scrolls horizontally). */
 .hand-panel, .hud { grid-template-columns: minmax(0, 1fr); }
 .hand-panel > * { min-width: 0; }
+
+.challenge-banner { padding: 10px 14px; border: 1px solid rgba(255, 221, 0, 0.6); background: rgba(255, 221, 0, 0.07); color: var(--warn); font-size: 0.9rem; }
+.run-reward-actions { display: inline-flex; gap: 6px; flex-wrap: wrap; }

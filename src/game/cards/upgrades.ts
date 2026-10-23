@@ -28,6 +28,39 @@ function patchNumber(text: string, from: number, to: number): string {
   return pattern.test(text) ? text.replace(pattern, `$1${to}`) : text;
 }
 
+export interface UpgradeLabels {
+  /** Suffix describing a cost reduction, e.g. " (costs 1 CPU)". */
+  cost: (cpu: number) => string;
+  /** Suffix used when nothing in the text changed. */
+  plus: string;
+}
+
+const ENGLISH_LABELS: UpgradeLabels = { cost: (cpu) => ` (costs ${cpu} CPU)`, plus: ' (+)' };
+
+/**
+ * Text of an upgraded card, derived from the text of its base card: every number that grew is
+ * replaced in place. Works for any language because it only touches numbers.
+ */
+export function upgradeDescription(
+  text: string,
+  baseEffects: readonly CardEffect[],
+  upgradedEffects: readonly CardEffect[],
+  newCost: number,
+  labels: UpgradeLabels = ENGLISH_LABELS,
+): string {
+  let out = text;
+  let changed = false;
+  baseEffects.forEach((effect, i) => {
+    const up = upgradedEffects[i];
+    if (up && up.value !== effect.value) {
+      changed = true;
+      out = patchNumber(out, effect.value, up.value);
+    }
+  });
+  if (!changed) return `${out}${labels.cost(newCost)}`;
+  return out === text ? `${out}${labels.plus}` : out;
+}
+
 const cache = new Map<string, CardDefinition>();
 
 /**
@@ -40,23 +73,15 @@ export function upgradeCard(card: CardDefinition): CardDefinition {
   const cached = cache.get(id);
   if (cached) return cached;
 
-  let description = card.description;
   let changed = false;
   const effects: CardEffect[] = card.effects.map((effect) => {
     if (!SCALING_EFFECTS.has(effect.type) || effect.value <= 0) return effect;
-    const value = upgradedValue(effect.value);
     changed = true;
-    description = patchNumber(description, effect.value, value);
-    return { ...effect, value };
+    return { ...effect, value: upgradedValue(effect.value) };
   });
 
-  let cost = card.cost;
-  if (!changed) {
-    cost = Math.max(0, card.cost - 1);
-    description = `${description} (costs ${cost} CPU)`;
-  } else if (description === card.description) {
-    description = `${description} (+)`;
-  }
+  const cost = changed ? card.cost : Math.max(0, card.cost - 1);
+  const description = upgradeDescription(card.description, card.effects, effects, cost);
 
   const upgraded: CardDefinition = {
     ...card,

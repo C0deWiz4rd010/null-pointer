@@ -1,5 +1,7 @@
-import { MODULES, type CombatSnapshot } from '../../game/combat/CombatSystem';
+import { MODULES, getEnemyInfo, type CombatSnapshot } from '../../game/combat/CombatSystem';
 import type { IntentKind } from '../../game/combat/intents';
+import { enemyText, fieldDescription, moduleText, relicDescription } from '../../i18n/content';
+import { t, type I18nKey } from '../../i18n';
 import { h, type Child } from '../dom';
 
 type Fighter = CombatSnapshot['player'];
@@ -20,13 +22,10 @@ const INTENT_ICON: Record<IntentKind, string> = {
   idle: '..',
 };
 
-const INTENT_WORD: Record<IntentKind, string> = {
-  attack: 'Attack',
-  debuff: 'Debuff',
-  defend: 'Defend',
-  move: 'Move',
-  idle: 'Idle',
-};
+/** Archetype of a fighter in the active language. */
+export function fighterArchetype(fighter: Fighter): string {
+  return enemyText(fighter.id, { archetype: fighter.archetype, intro: '' }).archetype;
+}
 
 export function classifyLog(line: string): string {
   const l = line.toLowerCase();
@@ -58,68 +57,70 @@ export function buildBoot(snap: CombatSnapshot, onSettings: () => void): HTMLEle
     h('div', null,
       h('h1', { text: 'NULL_POINTER' }),
       h('span', { text: `Segment_0x00 :: ${mod?.name ?? 'kernel module'}` }),
-      mod && h('div', { class: 'module-hud-badge', text: `${mod.emoji} ${mod.archetype}` })),
+      mod && h('div', { class: 'module-hud-badge', text: `${mod.emoji} ${moduleText(mod).archetype}` })),
     h('div', { class: 'encounter-tracker' },
       h('div', { class: 'encounter-nodes', aria: { hidden: true } }, ...nodes),
-      h('div', { class: 'encounter-label', text: `ACT ${snap.act + 1} · FLOOR ${snap.encounterNumber}/${snap.maxEncounters}` }),
-      h('div', { class: 'encounter-label', dataset: { gloss: 'cycles' }, text: `⚙ ${snap.cycles} CYCLES` }),
-      h('div', { class: 'bar encounter-bar', style: { 'margin-top': '4px' }, role: 'progressbar', aria: { label: 'Run progress', valuemin: 0, valuemax: 100, valuenow: pct } },
+      h('div', { class: 'encounter-label', text: t('hud.act', { act: snap.act + 1, floor: snap.encounterNumber, total: snap.maxEncounters }) }),
+      h('div', { class: 'encounter-label', dataset: { gloss: 'cycles' }, text: t('hud.cycles', { n: snap.cycles }) }),
+      h('div', { class: 'bar encounter-bar', style: { 'margin-top': '4px' }, role: 'progressbar', aria: { label: t('hud.runProgress'), valuemin: 0, valuemax: 100, valuenow: pct } },
         h('div', { class: 'bar-fill player', style: { width: `${pct}%` } }))),
-    h('button', { class: 'action-button icon-button', type: 'button', text: '⚙', aria: { label: 'Settings (O)' }, dataset: { tipTitle: 'Settings', tip: 'Audio, effects, text size and more. Shortcut: O' }, on: { click: onSettings } }),
+    h('button', { class: 'action-button icon-button', type: 'button', text: '⚙', aria: { label: t('hud.settingsAria') }, dataset: { tipTitle: t('hud.settingsTipTitle'), tip: t('hud.settingsTip') }, on: { click: onSettings } }),
   );
 }
 
 function statusChip(status: { kind: string; value: number; duration: number }): HTMLElement {
-  const key = STATUS_GLOSS[status.kind];
   return h('span', {
     class: 'chip status-chip',
-    dataset: { gloss: key },
+    dataset: { gloss: STATUS_GLOSS[status.kind] },
     tabIndex: 0,
     text: `${status.kind} ${status.value}/${status.duration}`,
   });
 }
 
-export function buildFighterCard(label: string, fighter: Fighter, tone: 'player' | 'enemy'): HTMLElement {
+export function buildFighterCard(label: string, fighter: Fighter, tone: 'player' | 'enemy', archetypeOverride?: string): HTMLElement {
   const hpPct = (fighter.hp / fighter.maxHp) * 100;
   const cpuPct = (fighter.cpu / fighter.cpuMax) * 100;
   const lowHp = tone === 'player' && hpPct < 25;
   const critHp = tone === 'player' && hpPct < 10;
   const className = ['stat-card', 'panel', tone === 'enemy' && 'enemy', fighter.phaseTwo && 'phase-two', critHp && 'hp-critical'].filter(Boolean).join(' ');
+  const archetype = archetypeOverride ?? (tone === 'enemy' ? fighterArchetype(fighter) : fighter.archetype);
+  const entries = fighter.stackCount === 1 ? t('hud.entry', { n: 1 }) : t('hud.entries', { n: fighter.stackCount });
 
-  return h('article', { class: className, aria: { label: `${label} ${fighter.name}: ${fighter.hp} of ${fighter.maxHp} HP, ${fighter.armor} armor` } },
-    fighter.phaseTwo && h('div', { class: 'phase-two-badge', dataset: { gloss: 'phase2' }, text: '⚠ PHASE 2' }),
+  return h('article', { class: className, aria: { label: t('hud.fighterAria', { label, name: fighter.name, hp: fighter.hp, max: fighter.maxHp, armor: fighter.armor }) } },
+    fighter.phaseTwo && h('div', { class: 'phase-two-badge', dataset: { gloss: 'phase2' }, text: t('hud.phase2') }),
     h('span', { class: 'label', text: label }),
     h('span', { class: 'value', style: { 'font-size': '1rem' }, text: fighter.name }),
-    h('span', { class: 'label', style: { 'margin-top': '2px' }, text: fighter.archetype }),
-    h('span', { class: 'label', style: { 'margin-top': '8px' }, dataset: { gloss: 'hp' }, text: `HP ${fighter.hp}/${fighter.maxHp}` }),
+    h('span', { class: 'label', style: { 'margin-top': '2px' }, text: archetype }),
+    h('span', { class: 'label', style: { 'margin-top': '8px' }, dataset: { gloss: 'hp' }, text: t('hud.hp', { hp: fighter.hp, max: fighter.maxHp }) }),
     h('div', { class: 'bar', role: 'progressbar', aria: { label: 'HP', valuemin: 0, valuemax: fighter.maxHp, valuenow: fighter.hp } },
       h('div', { class: `bar-fill ${tone}${lowHp ? ' low-hp' : ''}`, style: { width: `${hpPct}%` } })),
-    h('span', { class: 'label', dataset: { gloss: 'cpu' }, text: `CPU ${fighter.cpu}/${fighter.cpuMax}` }),
+    h('span', { class: 'label', dataset: { gloss: 'cpu' }, text: t('hud.cpu', { cpu: fighter.cpu, max: fighter.cpuMax }) }),
     h('div', { class: 'bar', role: 'progressbar', aria: { label: 'CPU', valuemin: 0, valuemax: fighter.cpuMax, valuenow: fighter.cpu } },
       h('div', { class: 'bar-fill cpu', style: { width: `${cpuPct}%` } })),
-    fighter.armor > 0 && h('span', { class: 'label', dataset: { gloss: 'armor' }, text: 'Armor' }),
+    fighter.armor > 0 && h('span', { class: 'label', dataset: { gloss: 'armor' }, text: t('hud.armor') }),
     fighter.armor > 0 && h('span', { class: 'value', style: { 'font-size': '1rem', color: 'var(--info)' }, text: String(fighter.armor) }),
-    fighter.stackCount > 0 && h('span', { class: 'label', dataset: { gloss: 'stack' }, text: 'Stack' }),
-    fighter.stackCount > 0 && h('span', { class: 'value stack-count', text: `${fighter.stackCount} entr${fighter.stackCount === 1 ? 'y' : 'ies'}` }),
+    fighter.stackCount > 0 && h('span', { class: 'label', dataset: { gloss: 'stack' }, text: t('hud.stack') }),
+    fighter.stackCount > 0 && h('span', { class: 'value stack-count', text: entries }),
     h('div', { class: 'card-tags', style: { 'margin-top': '8px' } },
-      ...(fighter.statuses.length > 0 ? fighter.statuses.map(statusChip) : [h('span', { class: 'chip', text: 'stable' })])),
+      ...(fighter.statuses.length > 0 ? fighter.statuses.map(statusChip) : [h('span', { class: 'chip', text: t('hud.stable') })])),
   );
 }
 
 export function buildStats(snap: CombatSnapshot): HTMLElement {
+  const mod = MODULES.find((m) => m.id === snap.selectedModuleId);
   return h('section', { class: 'stats-grid' },
-    buildFighterCard('PLAYER', snap.player, 'player'),
-    ...snap.enemies.map((enemy, i) => buildFighterCard(i === 0 ? 'ENEMY' : 'MINION', enemy, 'enemy')),
+    buildFighterCard(t('hud.player'), snap.player, 'player', mod ? moduleText(mod).archetype : undefined),
+    ...snap.enemies.map((enemy, i) => buildFighterCard(i === 0 ? t('hud.enemy') : t('hud.minion'), enemy, 'enemy')),
   );
 }
 
 export function buildRelics(snap: CombatSnapshot): HTMLElement | null {
   if (snap.relics.length === 0) return null;
   return h('section', { class: 'relics-section' },
-    h('span', { class: 'label', dataset: { gloss: 'relic' }, text: 'Installed Relics' }),
+    h('span', { class: 'label', dataset: { gloss: 'relic' }, text: t('hud.relics') }),
     h('div', { class: 'relics-list' },
       ...snap.relics.map((relic) =>
-        h('div', { class: 'relic-chip', tabIndex: 0, dataset: { tipTitle: relic.name, tip: relic.description } },
+        h('div', { class: 'relic-chip', tabIndex: 0, dataset: { tipTitle: relic.name, tip: relicDescription(relic) } },
           h('span', { class: 'relic-ascii', text: relic.ascii }),
           h('span', { text: relic.name })))),
   );
@@ -136,18 +137,18 @@ export function buildTelemetry(snap: CombatSnapshot): HTMLElement {
   const living = snap.enemies.filter((e) => e.hp > 0);
   const nearest = living.length > 0 ? Math.min(...living.map((e) => snap.grid.distance(snap.player.position, e.position))) : 0;
   return h('section', { class: 'telemetry' },
-    infoCard('Position', `${snap.player.position.q},${snap.player.position.r}`),
-    infoCard('Field Zone', snap.playerFieldAddress ?? 'none', 'field'),
-    infoCard('Deck / Discard', `${snap.drawPileCount} / ${snap.discardPileCount}`),
-    infoCard('Enemy Range', `${nearest} hex`),
-    snap.playerStackCount > 0 && infoCard('Stack', `${snap.playerStackCount} → POP for ${snap.playerStackCount * 4} burst`, 'stack'),
-    fieldDef && infoCard('Zone Effect', fieldDef.description),
+    infoCard(t('hud.position'), `${snap.player.position.q},${snap.player.position.r}`),
+    infoCard(t('hud.fieldZone'), snap.playerFieldAddress ?? t('hud.none'), 'field'),
+    infoCard(t('hud.deckDiscard'), `${snap.drawPileCount} / ${snap.discardPileCount}`),
+    infoCard(t('hud.enemyRange'), t('hud.hex', { n: nearest })),
+    snap.playerStackCount > 0 && infoCard(t('hud.stack'), t('hud.stackPop', { n: snap.playerStackCount, burst: snap.playerStackCount * 4 }), 'stack'),
+    fieldDef && infoCard(t('hud.zoneEffect'), fieldDescription(fieldDef.address, fieldDef.description)),
   );
 }
 
 export function buildLog(lines: string[]): HTMLElement {
   return h('section', { class: 'log' },
-    h('span', { class: 'label', text: 'System Log' }),
+    h('span', { class: 'label', text: t('hud.log') }),
     h('div', { class: 'log-lines' },
       ...lines.map((line) => h('div', { class: `log-line ${classifyLog(line)}`, text: `> ${line}` }))),
   );
@@ -157,16 +158,17 @@ export function buildLog(lines: string[]): HTMLElement {
 export function buildBoardOverlay(snap: CombatSnapshot): HTMLElement[] {
   const living = snap.enemies.filter((e) => e.hp > 0);
   const out: HTMLElement[] = [
-    h('div', { class: 'round-box' }, h('span', { class: 'label', text: 'Round' }), h('strong', { text: String(snap.round) })),
+    h('div', { class: 'round-box' }, h('span', { class: 'label', text: t('hud.round') }), h('strong', { text: String(snap.round) })),
   ];
   if (snap.cardsPlayedThisTurn >= 2) {
-    out.push(h('div', { class: 'combo-badge', dataset: { gloss: 'chain' } }, h('span', { class: 'label', text: 'CHAIN' }), h('strong', { text: `×${snap.cardsPlayedThisTurn}` })));
+    out.push(h('div', { class: 'combo-badge', dataset: { gloss: 'chain' } }, h('span', { class: 'label', text: t('hud.chain') }), h('strong', { text: `×${snap.cardsPlayedThisTurn}` })));
   }
   snap.enemyIntents.forEach((intent, i) => {
     const enemy = living[i];
     const kind = snap.enemyIntentKinds[i] ?? 'idle';
-    out.push(h('div', { class: `intent intent-${kind}${enemy?.phaseTwo ? ' intent-p2' : ''}`, dataset: { gloss: 'intent' }, tabIndex: 0, aria: { label: `${enemy?.name ?? 'Enemy'} intends: ${INTENT_WORD[kind]}. ${intent}` } },
-      h('span', { class: 'label', text: enemy?.name ?? 'Enemy' }),
+    const name = enemy?.name ?? t('hud.enemy');
+    out.push(h('div', { class: `intent intent-${kind}${enemy?.phaseTwo ? ' intent-p2' : ''}`, dataset: { gloss: 'intent' }, tabIndex: 0, aria: { label: t('hud.intentAria', { name, kind: t(`hud.kind.${kind}` as I18nKey), text: intent }) } },
+      h('span', { class: 'label', text: name }),
       h('strong', null, h('span', { class: 'intent-icon', text: INTENT_ICON[kind], aria: { hidden: true } }), ` ${intent}`)));
   });
   return out;
@@ -176,7 +178,13 @@ export function buildBoardOverlay(snap: CombatSnapshot): HTMLElement[] {
 export function describeBoard(snap: CombatSnapshot): string {
   const enemies = snap.enemies
     .filter((e) => e.hp > 0)
-    .map((e, i) => `${e.name} at ${e.position.q},${e.position.r} with ${e.hp} of ${e.maxHp} HP (${snap.enemyIntents[i] ?? 'idle'})`);
-  return `Hex board. You are at ${snap.player.position.q},${snap.player.position.r} with ${snap.player.hp} of ${snap.player.maxHp} HP and ${snap.player.armor} armor. `
-    + (enemies.length > 0 ? `Enemies: ${enemies.join('; ')}.` : 'No enemies left.');
+    .map((e, i) => t('hud.boardEnemy', { name: e.name, x: e.position.q, y: e.position.r, hp: e.hp, max: e.maxHp, intent: snap.enemyIntents[i] ?? '…' }));
+  return t('hud.boardIntro', { x: snap.player.position.q, y: snap.player.position.r, hp: snap.player.hp, max: snap.player.maxHp, armor: snap.player.armor })
+    + (enemies.length > 0 ? t('hud.boardEnemies', { list: enemies.join('; ') }) : t('hud.boardNone'));
+}
+
+/** Enemy display info for tooltips on the board. */
+export function enemyArchetypeById(id: string): string {
+  const info = getEnemyInfo(id);
+  return enemyText(id, { archetype: info.archetype, intro: '' }).archetype;
 }

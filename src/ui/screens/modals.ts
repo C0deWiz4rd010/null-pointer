@@ -1,6 +1,7 @@
 import { MODULES, type CombatSnapshot } from '../../game/combat/CombatSystem';
 import type { AudioSettings } from '../../audio/audioSettings';
 import { FX_LEVELS, type FxLevel } from '../../core/fx';
+import { LANGS, t, type I18nKey, type Lang } from '../../i18n';
 import { buildCard } from '../components/cards';
 import { h } from '../dom';
 
@@ -19,38 +20,38 @@ export function buildDeckViewer(snap: CombatSnapshot, close: () => void): HTMLEl
   return h('div', { class: 'deck-viewer-screen' },
     h('div', { class: 'deck-viewer-header' },
       h('div', null,
-        h('div', { class: 'outcome-tag', text: 'DECK VIEWER' }),
-        h('h2', { class: 'deck-viewer-title', id: 'modal-title', text: `${snap.deckContents.length} cards in memory` })),
-      h('button', { class: 'action-button', type: 'button', text: 'Close [D / Esc]', on: { click: close } })),
+        h('div', { class: 'outcome-tag', text: t('deck.tag') }),
+        h('h2', { class: 'deck-viewer-title', id: 'modal-title', text: t('deck.title', { n: snap.deckContents.length }) })),
+      h('button', { class: 'action-button', type: 'button', text: t('deck.close'), on: { click: close } })),
     h('div', { class: 'deck-viewer-grid' }, ...cards));
 }
 
 // ── Help ──────────────────────────────────────────────────────────────────────
 
-const SHORTCUTS: ReadonlyArray<[string, string]> = [
-  ['[1]–[6]', 'Play or select a card (nvidia: 6 cards)'],
-  ['[E]', 'End turn — the enemy phase begins'],
-  ['[Esc]', 'Cancel card selection / close a window'],
-  ['[D]', 'Open or close the deck viewer'],
-  ['[1]–[5]', 'Pick a kernel module, draft reward or shop item'],
-  ['[A] [B] [C]', 'Route nodes, event and rest options'],
-  ['[S]', 'Skip a draft reward'],
-  ['[L]', 'Leave the shop'],
-  ['[C]', 'Continue a saved run'],
-  ['[←] [→]', 'Change ascension on the module screen'],
-  ['[M]', 'Mute / unmute'],
-  ['[O]', 'Settings'],
-  ['[?]', 'Show or hide this help'],
+const SHORTCUTS: ReadonlyArray<[string, I18nKey]> = [
+  ['[1]–[6]', 'help.k.cards'],
+  ['[E]', 'help.k.end'],
+  ['[Esc]', 'help.k.esc'],
+  ['[D]', 'help.k.deck'],
+  ['[1]–[5]', 'help.k.pick'],
+  ['[A] [B] [C]', 'help.k.choice'],
+  ['[S]', 'help.k.skip'],
+  ['[L]', 'help.k.leave'],
+  ['[C]', 'help.k.continue'],
+  ['[←] [→]', 'help.k.asc'],
+  ['[M]', 'help.k.mute'],
+  ['[O]', 'help.k.settings'],
+  ['[?]', 'help.k.help'],
 ];
 
 export function buildHelp(close: () => void): HTMLElement {
   return h('div', { class: 'help-panel' },
     h('div', { class: 'outcome-tag', text: 'NULL_POINTER' }),
-    h('h2', { class: 'help-title', id: 'modal-title', text: 'KEYBOARD SHORTCUTS' }),
+    h('h2', { class: 'help-title', id: 'modal-title', text: t('help.title') }),
     h('table', { class: 'help-table' },
-      ...SHORTCUTS.map(([key, text]) => h('tr', null, h('td', { text: key }), h('td', { text })))),
-    h('p', { class: 'help-note', text: 'On touch screens everything works by tapping. Press and hold a highlighted word for its explanation.' }),
-    h('button', { class: 'action-button', type: 'button', text: 'Close [?] / [Esc]', on: { click: close } }));
+      ...SHORTCUTS.map(([key, text]) => h('tr', null, h('td', { text: key }), h('td', { text: t(text) })))),
+    h('p', { class: 'help-note', text: t('help.note') }),
+    h('button', { class: 'action-button', type: 'button', text: t('help.close'), on: { click: close } }));
 }
 
 // ── Settings ──────────────────────────────────────────────────────────────────
@@ -59,6 +60,7 @@ export interface SettingsView {
   audio: AudioSettings;
   muted: boolean;
   fx: FxLevel;
+  lang: Lang;
   textScale: number;
   autoTarget: boolean;
   inRun: boolean;
@@ -69,6 +71,7 @@ export interface SettingsActions {
   setVolume: (key: keyof AudioSettings, value: number) => void;
   toggleMute: () => void;
   setFx: (level: FxLevel) => void;
+  setLang: (lang: Lang) => void;
   setTextScale: (scale: number) => void;
   setAutoTarget: (on: boolean) => void;
   replayTutorial: () => void;
@@ -76,11 +79,8 @@ export interface SettingsActions {
   close: () => void;
 }
 
-const FX_HELP: Record<FxLevel, string> = {
-  full: 'CRT filter, glow, ambient code rain, particles and screen shake.',
-  low: 'Animations and particles, but no shader effects.',
-  off: 'No animation or shake. Also the default when your system asks for reduced motion.',
-};
+const FX_HELP: Record<FxLevel, I18nKey> = { full: 'set.fxHelpFull', low: 'set.fxHelpLow', off: 'set.fxHelpOff' };
+const FX_LABEL: Record<FxLevel, I18nKey> = { full: 'set.fxFull', low: 'set.fxLow', off: 'set.fxOff' };
 
 function slider(label: string, value: number, min: number, max: number, step: number, format: (v: number) => string, onChange: (v: number) => void): HTMLElement {
   const readout = h('output', { class: 'setting-readout', text: format(value) });
@@ -105,11 +105,11 @@ function slider(label: string, value: number, min: number, max: number, step: nu
 
 export function buildSettings(view: SettingsView, actions: SettingsActions): HTMLElement {
   let confirming = false;
-  const abandon = h('button', { class: 'action-button danger', type: 'button', text: 'Abandon run' });
+  const abandon = h('button', { class: 'action-button danger', type: 'button', text: t('set.abandon') });
   abandon.addEventListener('click', () => {
     if (!confirming) {
       confirming = true;
-      abandon.textContent = 'Click again to confirm — the run ends now';
+      abandon.textContent = t('set.abandonConfirm');
       return;
     }
     actions.abandonRun();
@@ -121,44 +121,56 @@ export function buildSettings(view: SettingsView, actions: SettingsActions): HTM
   return h('div', { class: 'settings-panel' },
     h('div', { class: 'deck-viewer-header' },
       h('div', null,
-        h('div', { class: 'outcome-tag', text: 'SETTINGS' }),
-        h('h2', { class: 'deck-viewer-title', id: 'modal-title', text: 'SYSTEM CONFIGURATION' })),
-      h('button', { class: 'action-button', type: 'button', text: 'Close [O / Esc]', on: { click: actions.close } })),
+        h('div', { class: 'outcome-tag', text: t('set.tag') }),
+        h('h2', { class: 'deck-viewer-title', id: 'modal-title', text: t('set.title') })),
+      h('button', { class: 'action-button', type: 'button', text: t('set.close'), on: { click: actions.close } })),
 
     h('section', { class: 'setting-group' },
-      h('h3', { text: 'AUDIO' }),
-      slider('Master volume', view.audio.master, 0, 1, 0.05, pct, (v) => actions.setVolume('master', v)),
-      slider('Sound effects', view.audio.sfx, 0, 1, 0.05, pct, (v) => actions.setVolume('sfx', v)),
-      slider('Music', view.audio.music, 0, 1, 0.05, pct, (v) => actions.setVolume('music', v)),
-      h('button', { class: 'action-button', type: 'button', aria: { pressed: view.muted }, text: view.muted ? '🔇 Muted — click to unmute [M]' : '🔊 Sound on — click to mute [M]', on: { click: actions.toggleMute } })),
+      h('h3', { text: t('set.audio') }),
+      slider(t('set.master'), view.audio.master, 0, 1, 0.05, pct, (v) => actions.setVolume('master', v)),
+      slider(t('set.sfx'), view.audio.sfx, 0, 1, 0.05, pct, (v) => actions.setVolume('sfx', v)),
+      slider(t('set.music'), view.audio.music, 0, 1, 0.05, pct, (v) => actions.setVolume('music', v)),
+      h('button', { class: 'action-button', type: 'button', aria: { pressed: view.muted }, text: view.muted ? t('set.muted') : t('set.soundOn'), on: { click: actions.toggleMute } })),
 
     h('section', { class: 'setting-group' },
-      h('h3', { text: 'DISPLAY' }),
-      h('div', { class: 'setting-row', role: 'radiogroup', aria: { label: 'Visual effects' } },
-        h('span', { class: 'setting-label', text: 'Effects' }),
+      h('h3', { text: t('set.display') }),
+      h('div', { class: 'setting-row', role: 'radiogroup', aria: { label: t('set.language') } },
+        h('span', { class: 'setting-label', text: t('set.language') }),
+        h('div', { class: 'segmented' },
+          ...LANGS.map((lang) => h('button', {
+            class: `action-button${view.lang === lang ? ' primary' : ''}`,
+            type: 'button',
+            role: 'radio',
+            lang,
+            aria: { checked: view.lang === lang },
+            text: t(`lang.${lang}` as I18nKey),
+            on: { click: () => actions.setLang(lang) },
+          })))),
+      h('div', { class: 'setting-row', role: 'radiogroup', aria: { label: t('set.effects') } },
+        h('span', { class: 'setting-label', text: t('set.effects') }),
         h('div', { class: 'segmented' },
           ...FX_LEVELS.map((level) => h('button', {
             class: `action-button${view.fx === level ? ' primary' : ''}`,
             type: 'button',
             role: 'radio',
             aria: { checked: view.fx === level },
-            text: level.toUpperCase(),
+            text: t(FX_LABEL[level]),
             on: { click: () => actions.setFx(level) },
           })))),
-      h('p', { class: 'setting-help', text: FX_HELP[view.fx] }),
-      slider('Text size', view.textScale, 0.85, 1.5, 0.05, (v) => `${Math.round(v * 100)}%`, actions.setTextScale)),
+      h('p', { class: 'setting-help', text: t(FX_HELP[view.fx]) }),
+      slider(t('set.textSize'), view.textScale, 0.85, 1.5, 0.05, (v) => `${Math.round(v * 100)}%`, actions.setTextScale)),
 
     h('section', { class: 'setting-group' },
-      h('h3', { text: 'GAMEPLAY' }),
+      h('h3', { text: t('set.gameplay') }),
       h('label', { class: 'setting-row setting-row-check' },
-        h('span', { class: 'setting-label', text: 'Auto-target' }),
-        h('input', { type: 'checkbox', checked: view.autoTarget, aria: { label: 'Auto-target when only one target is valid' }, on: { change: (e) => actions.setAutoTarget((e.target as HTMLInputElement).checked) } }),
-        h('span', { class: 'setting-readout', text: 'Play instantly when exactly one target is valid' })),
-      h('button', { class: 'action-button', type: 'button', text: 'Replay tutorial', on: { click: actions.replayTutorial } })),
+        h('span', { class: 'setting-label', text: t('set.autoTarget') }),
+        h('input', { type: 'checkbox', checked: view.autoTarget, aria: { label: t('set.autoTargetAria') }, on: { change: (e) => actions.setAutoTarget((e.target as HTMLInputElement).checked) } }),
+        h('span', { class: 'setting-readout', text: t('set.autoTargetHelp') })),
+      h('button', { class: 'action-button', type: 'button', text: t('set.replayTutorial'), on: { click: actions.replayTutorial } })),
 
     view.inRun && h('section', { class: 'setting-group' },
-      h('h3', { text: 'RUN' }),
-      h('p', { class: 'setting-help', text: `Current module: ${moduleName ?? 'unknown'}. Abandoning counts as a lost run.` }),
+      h('h3', { text: t('set.run') }),
+      h('p', { class: 'setting-help', text: t('set.runInfo', { module: moduleName ?? t('set.unknownModule') }) }),
       abandon),
   );
 }

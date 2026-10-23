@@ -1,9 +1,11 @@
 import type { CardPreview, Relic } from '../../game/combat/CombatSystem';
 import type { CardDefinition } from '../../game/cards/types';
+import { cardDescription, relicDescription, tagLabel } from '../../i18n/content';
+import { t } from '../../i18n';
 import { h, type Child } from '../dom';
-import { GLOSSARY, keywordize } from '../glossary';
+import { keywordize } from '../glossary';
 
-/** Description text with glossary keywords wrapped in hoverable, focusable spans. */
+/** Text with glossary keywords wrapped in hoverable, focusable spans. */
 export function describe(text: string): Child[] {
   return keywordize(text).map((part) =>
     part.term
@@ -13,10 +15,10 @@ export function describe(text: string): Child[] {
 }
 
 export function targetLine(card: CardDefinition): string {
-  if (card.target === 'enemy') return `TARGET ENEMY · RANGE ${card.range?.min ?? 1}–${card.range?.max ?? 1}`;
-  if (card.target === 'aoe') return `TARGET AREA · BLAST R${card.range?.max ?? 2}`;
-  if (card.target === 'self') return card.effects.some((e) => e.type === 'moveSelf') ? 'TARGET HEX · MOVE' : 'TARGET SELF';
-  return 'NO TARGET';
+  if (card.target === 'enemy') return t('card.targetEnemy', { min: card.range?.min ?? 1, max: card.range?.max ?? 1 });
+  if (card.target === 'aoe') return t('card.targetArea', { r: card.range?.max ?? 2 });
+  if (card.target === 'self') return card.effects.some((e) => e.type === 'moveSelf') ? t('card.targetMove') : t('card.targetSelf');
+  return t('card.targetNone');
 }
 
 export interface CardFaceOptions {
@@ -26,7 +28,7 @@ export interface CardFaceOptions {
   /** Interactive cards render as buttons; static ones (deck viewer) as plain blocks. */
   interactive?: boolean;
   disabled?: boolean;
-  /** Why the card cannot be played right now. */
+  /** Why the card cannot be played right now (engine text). */
   reason?: string | null;
   selected?: boolean;
   targeting?: boolean;
@@ -46,11 +48,11 @@ function previewChips(preview: CardPreview | null | undefined): Child[] {
   if (!preview) return [];
   const chips: Child[] = [];
   const chip = (cls: string, label: string, tip: string) =>
-    chips.push(h('span', { class: `preview-chip ${cls}`, dataset: { tipTitle: 'Preview', tip }, text: label }));
-  if (preview.damage > 0) chip('dmg', `DMG ${preview.damage}`, 'Estimated damage against the nearest target before armor, including multipliers and Vulnerable.');
-  if (preview.armor > 0) chip('arm', `ARM +${preview.armor}`, 'Armor you gain.');
-  if (preview.heal > 0) chip('heal', `HP +${preview.heal}`, 'Integrity you restore.');
-  if (preview.selfDamage > 0) chip('self', `SELF -${preview.selfDamage}`, 'Damage you take.');
+    chips.push(h('span', { class: `preview-chip ${cls}`, dataset: { tipTitle: t('card.previewTitle'), tip }, text: label }));
+  if (preview.damage > 0) chip('dmg', `${t('card.pvDmg')} ${preview.damage}`, t('card.pvDmgTip'));
+  if (preview.armor > 0) chip('arm', `${t('card.pvArm')} +${preview.armor}`, t('card.pvArmTip'));
+  if (preview.heal > 0) chip('heal', `${t('card.pvHp')} +${preview.heal}`, t('card.pvHpTip'));
+  if (preview.selfDamage > 0) chip('self', `${t('card.pvSelf')} -${preview.selfDamage}`, t('card.pvSelfTip'));
   return chips;
 }
 
@@ -59,6 +61,7 @@ export function buildCard(opts: CardFaceOptions): HTMLElement {
   const variant = opts.variant ?? 'hand';
   const interactive = opts.interactive ?? true;
   const descClass = variant === 'draft' ? 'draft-desc' : 'card-desc';
+  const description = cardDescription(card);
   const classes = [
     variant === 'draft' ? 'draft-card' : 'card',
     `rarity-${card.rarity ?? 'common'}`,
@@ -70,29 +73,30 @@ export function buildCard(opts: CardFaceOptions): HTMLElement {
   ].filter(Boolean).join(' ');
 
   const spoken = [
-    `${card.name}, costs ${card.cost} CPU.`,
-    card.description,
-    card.exhaust ? 'Exhausts: removed from the deck after use.' : '',
-    opts.reason ? `Locked: ${opts.reason}.` : '',
+    t('card.spoken', { name: card.name, cost: card.cost }),
+    description,
+    card.exhaust ? t('card.spokenExhaust') : '',
+    opts.reason ? t('card.spokenLocked', { reason: opts.reason }) : '',
   ].filter(Boolean).join(' ');
 
+  const preview = previewChips(opts.preview);
   const children: Child[] = [
     opts.shortcut !== undefined && h('div', { class: 'card-shortcut', text: String(opts.shortcut), aria: { hidden: true } }),
     opts.tag && h('div', { class: 'draft-item-tag', text: opts.tag }),
     opts.count !== undefined && opts.count > 1 && h('div', { class: 'deck-card-count', text: `×${opts.count}` }),
-    card.exhaust && h('div', { class: 'exhaust-badge', dataset: { gloss: 'exhaust' }, text: 'EXHAUST' }),
+    card.exhaust && h('div', { class: 'exhaust-badge', dataset: { gloss: 'exhaust' }, text: t('card.exhaust') }),
     h('div', { class: 'card-header' },
       h('div', null,
         h('div', { class: 'card-id', text: card.id }),
         h('h3', { class: 'card-name', text: card.name })),
-      h('div', { class: 'card-cost', dataset: { gloss: 'cpu' }, text: `CPU ${card.cost}` })),
+      h('div', { class: 'card-cost', dataset: { gloss: 'cpu' }, text: t('card.cost', { n: card.cost }) })),
     h('div', { class: 'card-ascii', text: card.ascii }),
-    h('div', { class: descClass }, ...describe(card.description)),
-    ...(previewChips(opts.preview).length > 0 ? [h('div', { class: 'preview-row' }, ...previewChips(opts.preview))] : []),
+    h('div', { class: descClass }, ...describe(description)),
+    preview.length > 0 && h('div', { class: 'preview-row' }, ...preview),
     variant === 'hand' && h('div', { class: 'label', text: targetLine(card) }),
-    opts.targeting && h('div', { class: 'targeting-hint label', text: 'TARGETING — click a hex' }),
-    opts.reason && h('div', { class: 'label locked-hint', text: `LOCKED :: ${opts.reason}` }),
-    h('div', { class: 'card-tags' }, ...card.tags.slice(0, 4).map((t) => h('span', { class: 'chip', text: t }))),
+    opts.targeting && h('div', { class: 'targeting-hint label', text: t('card.targeting') }),
+    opts.reason && h('div', { class: 'label locked-hint', text: t('card.locked', { reason: opts.reason }) }),
+    h('div', { class: 'card-tags' }, ...card.tags.slice(0, 4).map((tag) => h('span', { class: 'chip', text: tagLabel(tag) }))),
   ];
 
   if (!interactive) return h('div', { class: classes }, ...children);
@@ -108,21 +112,17 @@ export function buildCard(opts: CardFaceOptions): HTMLElement {
 }
 
 export function buildRelicCard(relic: Relic, opts: { shortcut?: number; onClick?: () => void } = {}): HTMLElement {
+  const description = relicDescription(relic);
   return h('button', {
     class: 'draft-card relic-card',
     type: 'button',
-    aria: { label: `Relic ${relic.name}. ${relic.description}` },
+    aria: { label: t('card.relicAria', { name: relic.name, desc: description }) },
     on: opts.onClick ? { click: () => opts.onClick?.() } : undefined,
   },
-    h('div', { class: 'draft-item-tag relic-tag', text: 'RELIC' }),
+    h('div', { class: 'draft-item-tag relic-tag', text: t('card.relic') }),
     opts.shortcut !== undefined && h('div', { class: 'draft-shortcut-hint', text: `[${opts.shortcut}]`, aria: { hidden: true } }),
     h('div', { class: 'relic-ascii', text: relic.ascii }),
     h('h3', { class: 'card-name relic-name', text: relic.name }),
-    h('div', { class: 'draft-desc' }, ...describe(relic.description)),
+    h('div', { class: 'draft-desc' }, ...describe(description)),
   );
-}
-
-/** Looks up a glossary title (used for chips). */
-export function glossTitle(key: string): string {
-  return GLOSSARY[key]?.title ?? key;
 }

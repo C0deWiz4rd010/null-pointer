@@ -1,16 +1,18 @@
 import type { CombatSnapshot } from '../../game/combat/CombatSystem';
 import { getEnemyInfo } from '../../game/combat/CombatSystem';
 import { ACTS, type NodeType } from '../../game/run/RunPlan';
+import { enemyText } from '../../i18n/content';
+import { t, type I18nKey } from '../../i18n';
 import { h } from '../dom';
 import { CHOICE_KEYS, type KeyMap, type Screen } from './types';
 
-export const MAP_NODE_META: Record<NodeType, { icon: string; title: string; sub: string; reward: string }> = {
-  fight: { icon: '⚔️', title: 'FIGHT', sub: 'Standard encounter.', reward: 'Reward: cycles + card draft' },
-  elite: { icon: '💀', title: 'ELITE', sub: 'Dangerous process.', reward: 'Reward: relic + card + more cycles' },
-  boss: { icon: '👁', title: 'BOSS', sub: 'Act guardian.', reward: 'Reward: relic + card + many cycles' },
-  event: { icon: '📋', title: 'EVENT', sub: 'A random system event.', reward: 'Reward: varies — card, relic, or HP' },
-  rest: { icon: '🔧', title: 'DEFRAG', sub: 'Rest and defragment memory sectors.', reward: 'Reward: heal or upgrade a card' },
-  shop: { icon: '⚙', title: 'BLACK MARKET', sub: 'Spend cycles on cards, relics and repairs.', reward: 'Buy · purge · patch' },
+export const MAP_NODE_ICONS: Record<NodeType, string> = {
+  fight: '⚔️',
+  elite: '💀',
+  boss: '👁',
+  event: '📋',
+  rest: '🔧',
+  shop: '⚙',
 };
 
 export function buildMapScreen(snap: CombatSnapshot, choose: (index: number) => void): Screen {
@@ -21,25 +23,28 @@ export function buildMapScreen(snap: CombatSnapshot, choose: (index: number) => 
 
   const nodes = snap.nextChoices.map((node, idx) => {
     const info = node.enemyId ? getEnemyInfo(node.enemyId) : null;
-    const meta = MAP_NODE_META[node.type];
-    const detail = info ? `${info.name} — ${info.archetype}` : meta.sub;
+    const title = t(`map.${node.type}` as I18nKey);
+    const reward = t(`map.${node.type}Reward` as I18nKey);
+    const detail = info
+      ? `${info.name} — ${enemyText(info.id, { archetype: info.archetype, intro: '' }).archetype}`
+      : t(`map.${node.type}Sub` as I18nKey);
     return h('button', {
       class: `map-node ${node.type}`,
       type: 'button',
-      aria: { label: `${meta.title}: ${detail}. ${meta.reward}`, keyshortcuts: CHOICE_KEYS[idx].toUpperCase() },
+      aria: { label: t('map.nodeAria', { title, detail, reward }), keyshortcuts: CHOICE_KEYS[idx].toUpperCase() },
       on: { click: () => choose(idx) },
     },
       h('div', { class: 'map-node-key', text: `[${CHOICE_KEYS[idx].toUpperCase()}]`, aria: { hidden: true } }),
-      h('div', { class: 'map-node-icon', text: meta.icon, aria: { hidden: true } }),
-      h('h3', { class: 'map-node-title', text: meta.title }),
+      h('div', { class: 'map-node-icon', text: MAP_NODE_ICONS[node.type], aria: { hidden: true } }),
+      h('h3', { class: 'map-node-title', text: title }),
       h('div', { class: 'map-node-sub', text: detail }),
-      h('div', { class: 'map-node-reward', text: meta.reward }));
+      h('div', { class: 'map-node-reward', text: reward }));
   });
 
   const el = h('div', { class: 'outcome-screen map-screen' },
-    h('div', { class: 'outcome-tag', text: `ACT ${nextAct} · FLOOR ${actFloor}/${floorsPerAct} · ${snap.cycles} CYCLES` }),
-    h('h2', { class: 'outcome-title', id: 'screen-title', style: { 'font-size': '2.2rem' }, text: 'CHOOSE YOUR ROUTE' }),
-    h('p', { class: 'outcome-subtitle', text: 'Pick one node. [A] [B] [C] to select.' }),
+    h('div', { class: 'outcome-tag', text: t('map.header', { act: nextAct, floor: actFloor, total: floorsPerAct, cycles: snap.cycles }) }),
+    h('h2', { class: 'outcome-title', id: 'screen-title', style: { 'font-size': '2.2rem' }, text: t('map.title') }),
+    h('p', { class: 'outcome-subtitle', text: t('map.subtitle') }),
     h('div', { class: 'map-nodes', style: { 'grid-template-columns': `repeat(${Math.max(1, nodes.length)}, minmax(0, 1fr))` } }, ...nodes),
   );
 

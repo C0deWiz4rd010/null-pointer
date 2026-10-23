@@ -1,4 +1,4 @@
-import { GLOSSARY } from './glossary';
+import { glossaryEntry } from './glossary';
 import { h, setChildren } from './dom';
 
 export interface Rect { left: number; top: number; width: number; height: number }
@@ -75,7 +75,7 @@ export class TooltipManager {
   /** Resolves the text for an element and shows it next to the element. */
   showFor(el: HTMLElement): void {
     const key = el.dataset.gloss;
-    const entry = key ? GLOSSARY[key] : undefined;
+    const entry = key ? glossaryEntry(key) : undefined;
     const title = entry?.title ?? el.dataset.tipTitle ?? '';
     const text = entry?.text ?? el.dataset.tip ?? '';
     if (!title && !text) return;

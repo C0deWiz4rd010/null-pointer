@@ -70,6 +70,7 @@ export function migrateMeta(raw: unknown): MetaState {
         : {}),
       ...(settings.tutorialDone === true ? { tutorialDone: true } : {}),
       ...(typeof settings.autoTarget === 'boolean' ? { autoTarget: settings.autoTarget } : {}),
+      ...(settings.lang === 'en' || settings.lang === 'de' ? { lang: settings.lang } : {}),
     },
   };
 }
