@@ -278,6 +278,8 @@ export const en = {
   'toast.healed': '+{n} HP restored',
   'toast.compiled': 'COMPILED',
   'toast.upgraded': '{name} upgraded',
+  'toast.update': 'UPDATE READY',
+  'toast.updateBody': 'Reload the page to play the new version.',
   'toast.tutorial': 'TUTORIAL',
   'toast.tutorialLater': 'It will play at the start of your next fight.',
   'say.locked': '{name} is locked. It costs {cost} bug bounty.',

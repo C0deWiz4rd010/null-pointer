@@ -38,6 +38,7 @@ import { buildModuleSelect } from './screens/moduleSelect';
 import { buildRestScreen } from './screens/rest';
 import { buildShopScreen } from './screens/shop';
 import type { KeyMap, Screen } from './screens/types';
+import { registerServiceWorker } from '../pwa';
 import { buildShareUrl, parseShareParams } from './share';
 import { TooltipManager } from './tooltip';
 import { Tutorial } from './tutorial';
@@ -135,6 +136,7 @@ export class NullPointerApp {
     this.renderer.onHexHover((hex, x, y) => this.onHexHover(hex, x, y));
     document.addEventListener('keydown', (e) => this.onKeyDown(e));
 
+    registerServiceWorker({ onUpdateReady: () => flashNotice(this.shell, t('toast.update'), t('toast.updateBody')) });
     this.render();
   }
 

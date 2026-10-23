@@ -276,6 +276,8 @@ export const de: Record<I18nKey, string> = {
   'toast.healed': '+{n} HP wiederhergestellt',
   'toast.compiled': 'KOMPILIERT',
   'toast.upgraded': '{name} verbessert',
+  'toast.update': 'UPDATE BEREIT',
+  'toast.updateBody': 'Lade die Seite neu, um die neue Version zu spielen.',
   'toast.tutorial': 'TUTORIAL',
   'toast.tutorialLater': 'Es startet zu Beginn deines nächsten Kampfs.',
   'say.locked': '{name} ist gesperrt. Es kostet {cost} Bug Bounty.',
