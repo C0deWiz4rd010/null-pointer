@@ -1,4 +1,53 @@
-﻿# Changelog
+# Changelog
+
+## [0.2.0] — 2026-10-23
+
+A large update that turns the vertical slice into a complete game: a real run structure, much more content,
+progression between runs, a rebuilt renderer and UI, audio, two languages and offline play.
+
+### Added
+- **Run structure:** 3 acts, 12 floors, a route choice on every floor (fight, elite, event, rest, Black Market) and a boss
+  at the end of each act. Cycles (run currency), a shop with cards, relics, healing and card removal.
+- **Content:** 90 cards (was 52), 19 relics (was 9), 14 events (was 5), 11 enemies (was 4) with data-driven phase-two
+  patterns, card upgrades, 5 kernel modules (`wireguard.ko` and `bpf.o` unlock with Bug Bounty).
+- **Ascension 0–5** difficulty levels, unlocked by winning.
+- **Meta progression:** Bug Bounty, 10 achievements, run history, autosave with "continue run", seed entry, daily seed
+  and shareable challenge links.
+- **Graphics:** retained PixiJS scene graph, movement tweens, hit flashes and lunges, ASCII data-burst particles, enemy
+  intent telegraphs on the board, HP trail bars, optional CRT shader and glow, three effect levels, bundled fonts.
+- **Audio:** 35 sound effects, adaptive procedural music (menu, map, combat, boss), master/SFX/music volume.
+- **UI/UX:** modular screens, damage previews on cards, hover/focus/long-press tooltips with a glossary, guided
+  tutorial, settings dialog, auto-target, cancel button and right-click cancel, mobile layout, dialog focus management,
+  screen-reader announcements, reduced-motion support.
+- **Languages:** English and Deutsch (UI and game content), switchable at runtime.
+- **PWA:** installable, works fully offline (generated service worker, manifest, icons).
+- **Tooling:** ESLint, Playwright end-to-end tests (desktop and mobile), CI that gates deployment on lint, typecheck,
+  unit tests and e2e, Dependabot, a balance-simulation bot, `docs/ARCHITECTURE.md`.
+
+### Changed
+- HP now carries over between fights (previously every fight started at full HP). Rest stops, events and a small
+  post-combat repair provide recovery.
+- `netfilter.ko` passive reworked (6 damage to all enemies each round); module stats and starting decks retuned.
+- Enemy damage and HP scale per act and tier; drained bosses fall back to weaker attacks.
+- Skipping the enemy turn is capped (no permanent lock-out); Vulnerable is capped at 2 stacks.
+- Draft rewards are rarity-weighted; rare and exhaust cards no longer appear in the first floors.
+- Fonts are bundled instead of loaded from Google Fonts.
+
+### Fixed
+- The `FIREWALL` relic did nothing.
+- Self damage ignored `NULL_DEREFERENCE` and `WATCHDOG_TIMER`.
+- Conditional card effects checked the boss instead of the targeted enemy.
+- Minions announced the boss's phase-two text; pushed or moved units could overlap.
+- Area cards with range 0 could not target your own hex.
+- Event randomness and the run seed were not deterministic.
+- PixiJS leaked textures on every render; the board did not resize or support high-DPI screens.
+- Pressing `D` or `Esc` on some screens corrupted the screen state; the draft screen leaked key listeners.
+- Intent boxes were assigned to the wrong enemy once the boss was dead.
+- The page scrolled sideways on phones.
+- The README promised the `M` shortcut, which did not exist.
+
+### Removed
+- Emoji glyphs on the board (replaced by ASCII glyphs), CSS screen shake (the renderer shakes the board instead).
 
 ## [0.1.0] — 2026-05-24
 
