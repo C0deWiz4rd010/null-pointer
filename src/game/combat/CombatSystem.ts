@@ -777,14 +777,13 @@ export class CombatSystem {
     const mod = MODULES.find((m) => m.id === save.moduleId);
     if (!mod) return false;
     let deck: CardDefinition[];
-    let relics: Relic[];
     try {
       deck = save.deck.map((id) => cardById(id));
     } catch {
       return false;
     }
     if (deck.length === 0) return false;
-    relics = [];
+    const relics: Relic[] = [];
     for (const id of save.relics) {
       const relic = RELIC_LIBRARY.find((r) => r.id === id);
       if (!relic) return false;

@@ -1,4 +1,4 @@
-import { RNG } from '../../core/RNG';
+import type { RNG } from '../../core/RNG';
 import type { EnemyTier } from '../combat/enemies';
 
 export type NodeType = 'fight' | 'elite' | 'event' | 'rest' | 'shop' | 'boss';

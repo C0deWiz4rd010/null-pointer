@@ -66,6 +66,9 @@ export function makeDialog(el: HTMLElement, labelId: string): void {
   el.setAttribute('aria-labelledby', labelId);
 }
 
+/** Non-breaking space; appended to repeated messages so screen readers announce them again. */
+const NBSP = String.fromCharCode(0xa0);
+
 /** Polite live region for screen readers. Repeated identical messages are still announced. */
 export class Announcer {
   readonly el: HTMLElement;
@@ -78,6 +81,6 @@ export class Announcer {
   say(message: string): void {
     // Alternating a trailing space forces a change so identical messages are re-read.
     this.flip = !this.flip;
-    this.el.textContent = this.flip ? message : `${message} `;
+    this.el.textContent = this.flip ? message : message + NBSP;
   }
 }
