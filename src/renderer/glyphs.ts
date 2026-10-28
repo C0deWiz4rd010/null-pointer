@@ -6,6 +6,8 @@ const ENEMY_GLYPHS: Record<string, string> = {
   'gc-daemon': '%G',
   'kernel-panic': '!!',
   'proc-leak': 'o~',
+  'zombie-proc': 'Z~',
+  'fork-bomb': '&&',
   'ssh-agent': '>_',
   dockerd: '[]',
   ksoftirqd: '~~',

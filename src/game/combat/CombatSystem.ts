@@ -6,7 +6,7 @@ import type { CardCondition } from '../cards/types';
 import { canUpgrade, upgradeCard, UPGRADE_SUFFIX } from '../cards/upgrades';
 import type { EventEffect } from '../data/events';
 import { classifyIntent, type IntentKind } from './intents';
-import { PATTERN_ENEMIES, type EnemyAction, type EnemyTemplate, type EnemyTier } from './enemies';
+import { MINIONS, PATTERN_ENEMIES, findMinion, type EnemyAction, type EnemyTemplate, type EnemyTier } from './enemies';
 import {
   ACT_SCALE,
   MAX_ASCENSION,
@@ -426,19 +426,6 @@ const LEGACY_ENEMIES: EnemyTemplate[] = [
 
 const ENEMIES: EnemyTemplate[] = [...LEGACY_ENEMIES, ...PATTERN_ENEMIES];
 
-const PROC_LEAK: EnemyTemplate = {
-  id: 'proc-leak',
-  name: 'proc.leak',
-  archetype: 'orphaned process',
-  hp: 36,
-  cpu: 4,
-  position: { q: -1, r: -1 },
-  behavior: 'minion',
-  tier: 'normal',
-  intro: '',
-  phase2Intro: '',
-};
-
 const BASE_PLAYER = {
   id: 'segment-0x00',
   name: 'Segment_0x00',
@@ -488,6 +475,7 @@ export class CombatSystem {
   private readonly enemyStartOverride?: HexPos;
 
   private enemyIndex = 0;
+  private currentMinion: EnemyTemplate = MINIONS[0];
 
   // Run structure
   private seed: string;
@@ -815,7 +803,7 @@ export class CombatSystem {
 
     // Rebuild the floor's combat, then mark it as already won so the snapshot is coherent.
     const act = plan[save.floorIndex].act;
-    this.startCombatNode({ type: 'fight', enemyId: save.currentNode.enemyId ?? ENEMIES[0].id }, act);
+    this.startCombatNode({ type: 'fight', enemyId: save.currentNode.enemyId ?? ENEMIES[0].id, minionId: save.currentNode.minionId }, act);
     for (const e of this.enemies) e.hp = 0;
     this.victoryClaimed = true;
     this.resumeCount = save.resumeCount + 1;
@@ -879,6 +867,7 @@ export class CombatSystem {
     this.enemyHpMul = actScale.hp * tierScale.hp * asc.enemyHpMul * (template.tier === 'normal' ? 1 : asc.eliteHpMul);
     this.enemyDmgMul = actScale.dmg * tierScale.dmg * asc.enemyDmgMul;
     this.minionHpMul = actScale.hp * asc.enemyHpMul;
+    this.currentMinion = findMinion(node.minionId);
     this.reset(template.id);
   }
 
@@ -1151,6 +1140,8 @@ export class CombatSystem {
         if (c.id === card.id && i === this.baseDeck.lastIndexOf(c)) return false;
         return true;
       });
+      const inDiscard = this.discardPile.lastIndexOf(card);
+      if (inDiscard !== -1) this.discardPile.splice(inDiscard, 1);
       this.pushLog(`Field 0x7F DEL :: ${card.name} permanently erased.`);
     }
   }
@@ -1226,7 +1217,7 @@ export class CombatSystem {
     this.player = this.createPlayer();
     this.enemies = [
       this.createEnemy(this.currentEnemyTemplate),
-      this.createEnemyFixed(PROC_LEAK),
+      this.createEnemyFixed(this.currentMinion),
     ];
     this.round = 1;
     this.drawPile = this.rng.shuffle([...this.baseDeck]);
@@ -1544,7 +1535,7 @@ export class CombatSystem {
   }
 
   private templateFor(enemy: FighterState): EnemyTemplate {
-    return enemy === this.enemies[0] ? this.currentEnemyTemplate : PROC_LEAK;
+    return enemy === this.enemies[0] ? this.currentEnemyTemplate : this.currentMinion;
   }
 
   private checkPhase2Transition(enemy: FighterState, template: EnemyTemplate): void {
@@ -1566,11 +1557,13 @@ export class CombatSystem {
       this.pushLog(`${minion.name} spreads :: advancing to ${this.formatPos(minion.position)}.`);
       return;
     }
-    const dmg = this.dm(p2 ? 7 : 4);
-    if (minion.cpu >= 2) {
-      minion.cpu -= 2;
+    const spec = this.currentMinion.minion ?? MINIONS[0].minion!;
+    const dmg = this.dm(p2 ? spec.dmgP2 : spec.dmg);
+    if (minion.cpu >= spec.cpu) {
+      minion.cpu -= spec.cpu;
       this.applyDamage(this.player, dmg, 'player');
-      this.pushLog(`${minion.name} leaks :: ${dmg} damage.`);
+      if (spec.status) this.applyStatus(this.player, spec.status.kind, spec.status.value, spec.status.duration, 'player');
+      this.pushLog(`${minion.name} ${spec.verb}s :: ${dmg} damage.`);
       return;
     }
     this.pushLog(`${minion.name} stalls :: insufficient CPU.`);
@@ -2193,7 +2186,10 @@ export class CombatSystem {
       const p2 = this.isPhaseTwo(minion);
       if (this.enemySkipTurns > 0) intents.push('HALTED :: skip cycle');
       else if (dist > 1) intents.push('SPREAD :: closing distance');
-      else if (minion.cpu >= 2) intents.push(`LEAK :: ${this.dm(p2 ? 7 : 4)} damage`);
+      else if (minion.cpu >= (this.currentMinion.minion?.cpu ?? 2)) {
+        const spec = this.currentMinion.minion ?? MINIONS[0].minion!;
+        intents.push(`${spec.verb.toUpperCase()} :: ${this.dm(p2 ? spec.dmgP2 : spec.dmg)} damage${spec.status ? ` + ${spec.status.kind} ${spec.status.value}` : ''}`);
+      }
       else intents.push('STALL :: insufficient CPU');
     }
     return intents;

@@ -3,7 +3,7 @@ import { afterEach, describe, expect, test } from 'vitest';
 import { CARD_LIBRARY } from '../src/game/cards/CardLibrary';
 import { upgradeCard } from '../src/game/cards/upgrades';
 import { FIELD_CELLS, MODULES, RELIC_LIBRARY, cardById } from '../src/game/combat/CombatSystem';
-import { PATTERN_ENEMIES } from '../src/game/combat/enemies';
+import { MINIONS, PATTERN_ENEMIES } from '../src/game/combat/enemies';
 import { GAME_EVENTS } from '../src/game/data/events';
 import { ACHIEVEMENTS, defaultMeta } from '../src/game/meta/Meta';
 import { detectLang, dictionary, getLang, interpolate, isLang, setLang, t, type I18nKey } from '../src/i18n';
@@ -95,7 +95,7 @@ describe('translated content is complete and faithful', () => {
   });
 
   test('every enemy has an archetype and intro', () => {
-    const ids = ['cron-d', 'heap-warden', 'gc-daemon', 'kernel-panic', 'proc-leak', ...PATTERN_ENEMIES.map((e) => e.id)];
+    const ids = ['cron-d', 'heap-warden', 'gc-daemon', 'kernel-panic', ...MINIONS.map((m) => m.id), ...PATTERN_ENEMIES.map((e) => e.id)];
     for (const id of ids) expect(contentDe.enemies[id]?.archetype, id).toBeTruthy();
     for (const e of PATTERN_ENEMIES) expect(contentDe.enemies[e.id].intro, e.id).toBeTruthy();
   });

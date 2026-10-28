@@ -264,6 +264,8 @@ export const contentDe: ContentDict = {
     'gc-daemon': { archetype: 'Garbage Collector', intro: 'gc.daemon online :: durchkämmt den gesamten Stapelspeicher.' },
     'kernel-panic': { archetype: 'Systemfehler-Daemon', intro: 'kernel.panic ausgelöst :: BSOD-Sequenz gestartet. ENDGEGNER.' },
     'proc-leak': { archetype: 'verwaister Prozess', intro: '' },
+    'zombie-proc': { archetype: 'Zombie-Prozess', intro: '' },
+    'fork-bomb': { archetype: 'sich vermehrender Prozess', intro: '' },
     'ssh-agent': { archetype: 'Remote-Session-Broker', intro: 'ssh.agent verbunden :: leitet feindliche Zugangsdaten weiter.' },
     dockerd: { archetype: 'Container-Laufzeit', intro: 'dockerd erwacht :: kapselt alles ein, auch dich.' },
     ksoftirqd: { archetype: 'Interrupt-Handler', intro: 'ksoftirqd feuert :: Interrupts kommen schneller, als du sie maskieren kannst.' },

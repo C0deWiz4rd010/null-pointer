@@ -47,6 +47,66 @@ export interface EnemyTemplate {
   pattern?: EnemyAction[];
   /** Pattern used once the enemy drops to 50% HP. */
   pattern2?: EnemyAction[];
+  /** Attack parameters of a minion (the small enemy that accompanies every fight). */
+  minion?: MinionSpec;
+}
+
+export interface MinionSpec {
+  /** Base damage, and the damage in phase two. */
+  dmg: number;
+  dmgP2: number;
+  /** CPU spent per attack; a minion without enough CPU stalls. */
+  cpu: number;
+  /** Word used in logs and intents, e.g. "leak" -> "LEAK :: 4 damage". */
+  verb: string;
+  status?: { kind: StatusKind; value: number; duration: number };
+}
+
+/** Minions. The first entry is the default (used outside runs and in tests). */
+export const MINIONS: EnemyTemplate[] = [
+  {
+    id: 'proc-leak',
+    name: 'proc.leak',
+    archetype: 'orphaned process',
+    hp: 36,
+    cpu: 4,
+    position: { q: -1, r: -1 },
+    behavior: 'minion',
+    tier: 'normal',
+    intro: '',
+    phase2Intro: '',
+    minion: { dmg: 4, dmgP2: 7, cpu: 2, verb: 'leak' },
+  },
+  {
+    id: 'zombie-proc',
+    name: 'zombie.proc',
+    archetype: 'defunct process',
+    hp: 44,
+    cpu: 4,
+    position: { q: -1, r: -1 },
+    behavior: 'minion',
+    tier: 'normal',
+    intro: '',
+    phase2Intro: '',
+    minion: { dmg: 3, dmgP2: 5, cpu: 2, verb: 'haunt', status: { kind: 'burn', value: 1, duration: 2 } },
+  },
+  {
+    id: 'fork-bomb',
+    name: 'fork.bomb',
+    archetype: 'replicating process',
+    hp: 26,
+    cpu: 3,
+    position: { q: -1, r: -1 },
+    behavior: 'minion',
+    tier: 'normal',
+    intro: '',
+    phase2Intro: '',
+    minion: { dmg: 6, dmgP2: 9, cpu: 3, verb: 'detonate' },
+  },
+];
+
+export function findMinion(id: string | undefined): EnemyTemplate {
+  return MINIONS.find((m) => m.id === id) ?? MINIONS[0];
 }
 
 /** Pattern-driven enemies. Legacy hand-coded bosses stay in CombatSystem. */

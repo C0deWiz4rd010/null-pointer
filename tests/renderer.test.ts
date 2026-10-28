@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { nextFxLevel, isFxLevel } from '../src/core/fx';
 import { CombatSystem } from '../src/game/combat/CombatSystem';
-import { PATTERN_ENEMIES } from '../src/game/combat/enemies';
+import { MINIONS, PATTERN_ENEMIES } from '../src/game/combat/enemies';
 import { classifyIntent } from '../src/game/combat/intents';
 import { HexGrid } from '../src/game/grid/HexGrid';
 import { crtUnwarp } from '../src/renderer/crtMath';
@@ -125,7 +125,7 @@ describe('tweening', () => {
 
 describe('glyphs and effects level', () => {
   test('every enemy has a distinct ASCII glyph', () => {
-    const ids = ['cron-d', 'heap-warden', 'gc-daemon', 'kernel-panic', 'proc-leak', ...PATTERN_ENEMIES.map((e) => e.id)];
+    const ids = ['cron-d', 'heap-warden', 'gc-daemon', 'kernel-panic', ...MINIONS.map((m) => m.id), ...PATTERN_ENEMIES.map((e) => e.id)];
     const glyphs = ids.map(enemyGlyph);
     expect(new Set(glyphs).size).toBe(ids.length);
     for (const g of glyphs) {

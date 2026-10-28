@@ -7,6 +7,8 @@ export interface MapNode {
   type: NodeType;
   /** Set for combat nodes (fight / elite / boss). */
   enemyId?: string;
+  /** The minion that accompanies this fight (see MINIONS in enemies.ts). */
+  minionId?: string;
 }
 
 export interface FloorPlan {
@@ -38,6 +40,13 @@ export const TIER_SCALE: Record<EnemyTier, { hp: number; dmg: number }> = {
   elite: { hp: 1.3, dmg: 1.1 },
   boss: { hp: 1.35, dmg: 1.05 },
 };
+
+/** Minions that can appear per act (later acts add nastier ones). */
+export const MINION_POOLS: ReadonlyArray<readonly string[]> = [
+  ['proc-leak'],
+  ['proc-leak', 'zombie-proc'],
+  ['zombie-proc', 'fork-bomb'],
+];
 
 /** Fixed boss of each act (ids must exist in the enemy registry). */
 export const ACT_BOSSES: readonly string[] = ['gc-daemon', 'systemd', 'kernel-panic'];
@@ -80,11 +89,11 @@ export function generateRunPlan(rng: RNG, enemies: readonly EnemyRef[]): FloorPl
 
     for (let actFloor = 0; actFloor < FLOORS_PER_ACT; actFloor += 1) {
       if (actFloor === FLOORS_PER_ACT - 1) {
-        plan.push({ act, actFloor, nodes: [{ type: 'boss', enemyId: ACT_BOSSES[act] }] });
+        plan.push({ act, actFloor, nodes: [{ type: 'boss', enemyId: ACT_BOSSES[act], minionId: rng.pick(MINION_POOLS[act]) }] });
         continue;
       }
       if (act === 0 && actFloor === 0) {
-        plan.push({ act, actFloor, nodes: [{ type: 'fight', enemyId: pickNormal() }] });
+        plan.push({ act, actFloor, nodes: [{ type: 'fight', enemyId: pickNormal(), minionId: rng.pick(MINION_POOLS[act]) }] });
         continue;
       }
 
@@ -110,8 +119,8 @@ export function generateRunPlan(rng: RNG, enemies: readonly EnemyRef[]): FloorPl
         act,
         actFloor,
         nodes: types.map((type): MapNode => {
-          if (type === 'fight') return { type, enemyId: pickNormal() };
-          if (type === 'elite') return { type, enemyId: rng.pick(elites) };
+          if (type === 'fight') return { type, enemyId: pickNormal(), minionId: rng.pick(MINION_POOLS[act]) };
+          if (type === 'elite') return { type, enemyId: rng.pick(elites), minionId: rng.pick(MINION_POOLS[act]) };
           return { type };
         }),
       });
