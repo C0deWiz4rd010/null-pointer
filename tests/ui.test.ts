@@ -362,8 +362,12 @@ describe('screens', () => {
     const items = c.getDraftItems();
     const pick = vi.fn();
     const skip = vi.fn();
-    const screen = buildDraftScreen(c.snapshot(), items, { pick, skip });
-    expect(Object.keys(screen.keys).sort()).toEqual(['1', '2', '3', 's']);
+    const reroll = vi.fn();
+    const screen = buildDraftScreen(c.snapshot(), items, { pick, skip, reroll, rerollCost: 25 });
+    expect(Object.keys(screen.keys).sort()).toEqual(['1', '2', '3', 's']); // too poor to reroll
+    const rich = buildDraftScreen({ ...c.snapshot(), cycles: 99 }, items, { pick, skip, reroll, rerollCost: 25 });
+    rich.keys.r();
+    expect(reroll).toHaveBeenCalled();
     screen.keys['2']();
     expect(pick).toHaveBeenCalledWith(items[1]);
     screen.keys.s();

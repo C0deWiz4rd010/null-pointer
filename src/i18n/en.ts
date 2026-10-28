@@ -112,7 +112,8 @@ export const en = {
   'draft.cardOrRelic': 'Choose a card or install a relic. ',
   'draft.cardOnly': 'Install a new opcode. ',
   'draft.routeFollows': 'Route selection follows.',
-  'draft.keys': '[1] [2] [3] pick  ·  [S] skip',
+  'draft.keys': '[1] [2] [3] pick  ·  [R] reroll  ·  [S] skip',
+  'draft.reroll': 'REROLL [R] — {cost} cycles',
   'draft.skip': 'SKIP [S] — forfeit reward',
 
   // ── Run end ────────────────────────────────────────────────────────────────

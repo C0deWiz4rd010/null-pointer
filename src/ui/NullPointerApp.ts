@@ -512,6 +512,14 @@ export class NullPointerApp {
     this.afterNode();
   }
 
+  private rerollDraft(): void {
+    const items = this.combat.rerollDraft();
+    if (!items) { soundSystem.play('uiError'); return; }
+    this.draftItems = items;
+    soundSystem.play('shuffle');
+    this.render();
+  }
+
   // ── Settings ───────────────────────────────────────────────────────────────
 
   private updateMeta(update: (meta: MetaState) => MetaState): void {
@@ -827,7 +835,12 @@ export class NullPointerApp {
     let id: string = this.appState;
     switch (this.appState) {
       case 'draft':
-        screen = buildDraftScreen(snap, this.draftItems, { pick: (item) => this.pickDraft(item), skip: () => this.afterNode() });
+        screen = buildDraftScreen(snap, this.draftItems, {
+          pick: (item) => this.pickDraft(item),
+          skip: () => this.afterNode(),
+          reroll: () => this.rerollDraft(),
+          rerollCost: this.combat.draftRerollCost(),
+        });
         break;
       case 'map':
         screen = buildMapScreen(snap, (i) => this.chooseNode(i));

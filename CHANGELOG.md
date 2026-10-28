@@ -1,5 +1,12 @@
 # Changelog
 
+## [Unreleased]
+
+- Three minion types (proc.leak, zombie.proc, fork.bomb), chosen per fight from an act-dependent pool.
+- Draft reroll for cycles (25, +15 per reroll; key `R`).
+- Fix: the 0x7F DEL field also removes the played card from the discard pile.
+- CI runs on Node 22.
+
 ## [0.2.0] — 2026-10-23
 
 A large update that turns the vertical slice into a complete game: a real run structure, much more content,

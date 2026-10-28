@@ -110,7 +110,8 @@ export const de: Record<I18nKey, string> = {
   'draft.cardOrRelic': 'Wähle eine Karte oder installiere ein Relikt. ',
   'draft.cardOnly': 'Installiere einen neuen Opcode. ',
   'draft.routeFollows': 'Danach folgt die Routenwahl.',
-  'draft.keys': '[1] [2] [3] wählen  ·  [S] überspringen',
+  'draft.keys': '[1] [2] [3] wählen  ·  [R] neu würfeln  ·  [S] überspringen',
+  'draft.reroll': 'NEU WÜRFELN [R] — {cost} Cycles',
   'draft.skip': 'ÜBERSPRINGEN [S] — Belohnung verfallen lassen',
 
   // ── Run-Ende ───────────────────────────────────────────────────────────────

@@ -442,6 +442,8 @@ const MAX_VULNERABLE_STACKS = 2;
 const DRAFT_RARITY_WEIGHT: Record<'common' | 'uncommon' | 'rare', number> = { common: 60, uncommon: 30, rare: 10 };
 const DRAFT_RARE_MIN_ENCOUNTER = 2;
 const DRAFT_EXHAUST_MIN_ENCOUNTER = 3;
+const DRAFT_REROLL_BASE = 25;
+const DRAFT_REROLL_STEP = 15;
 /** CPU a boss must spend for its signature attack; drained bosses fall back to a weaker action. */
 const COLLECTOR_SWEEP_CPU = 5;
 const PANICKER_ATTACK_CPU = 6;
@@ -486,6 +488,7 @@ export class CombatSystem {
   private floorIndex = 0;
   private currentNode: MapNode = { type: 'fight' };
   private cycles = 0;
+  private draftRerolls = 0;
   private removalsThisRun = 0;
   private bonusMaxHp = 0;
   private ascension = 0;
@@ -698,7 +701,27 @@ export class CombatSystem {
 
   /** Returns draft items for the post-encounter reward screen.
    *  Encounter 2 includes one relic option alongside cards. */
+  /** Cycles a reroll of the current draft costs (rises with every reroll, resets with each new draft). */
+  draftRerollCost(): number {
+    return DRAFT_REROLL_BASE + DRAFT_REROLL_STEP * this.draftRerolls;
+  }
+
+  /** Pay for and draw a fresh set of draft items; null when the player cannot afford it. */
+  rerollDraft(): DraftItem[] | null {
+    const cost = this.draftRerollCost();
+    if (this.cycles < cost) return null;
+    this.cycles -= cost;
+    this.draftRerolls += 1;
+    this.pushLog(`REROLL :: -${cost} cycles.`);
+    return this.rollDraftItems();
+  }
+
   getDraftItems(): DraftItem[] {
+    this.draftRerolls = 0;
+    return this.rollDraftItems();
+  }
+
+  private rollDraftItems(): DraftItem[] {
     const deckCounts = this.baseDeck.reduce<Record<string, number>>((acc, c) => {
       acc[c.id] = (acc[c.id] ?? 0) + 1;
       return acc;

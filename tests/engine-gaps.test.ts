@@ -418,3 +418,19 @@ describe('DEL field', () => {
     expect(after.discardPileCount).toBe(0);
   });
 });
+
+describe('draft reroll', () => {
+  test('costs rise per reroll, reset with a new draft, and need enough cycles', () => {
+    const c = new CombatSystem({ seed: 'rr' });
+    c.applyEventEffects([{ type: 'cycles', value: 60 }]);
+    c.getDraftItems();
+    expect(c.draftRerollCost()).toBe(25);
+    expect(c.rerollDraft()).toHaveLength(3);
+    expect(c.snapshot().cycles).toBe(35);
+    expect(c.draftRerollCost()).toBe(40);
+    expect(c.rerollDraft()).toBeNull();
+    expect(c.snapshot().cycles).toBe(35);
+    c.getDraftItems();
+    expect(c.draftRerollCost()).toBe(25);
+  });
+});

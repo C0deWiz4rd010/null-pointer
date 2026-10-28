@@ -8,11 +8,15 @@ import type { KeyMap, Screen } from './types';
 export interface DraftActions {
   pick: (item: DraftItem) => void;
   skip: () => void;
+  reroll: () => void;
+  rerollCost: number;
 }
 
 export function buildDraftScreen(snap: CombatSnapshot, items: DraftItem[], actions: DraftActions): Screen {
   const hasRelic = items.some((i) => i.kind === 'relic');
+  const canReroll = snap.cycles >= actions.rerollCost;
   const keys: KeyMap = { s: actions.skip };
+  if (canReroll) keys.r = actions.reroll;
 
   const choices = items.map((item, idx) => {
     const key = idx + 1;
@@ -31,6 +35,7 @@ export function buildDraftScreen(snap: CombatSnapshot, items: DraftItem[], actio
       h('p', { class: 'outcome-subtitle', text: `${hasRelic ? t('draft.cardOrRelic') : t('draft.cardOnly')}${t('draft.routeFollows')}` }),
       h('p', { class: 'outcome-subtitle', style: { 'margin-top': '2px', 'font-size': '0.8rem', color: 'var(--muted)' }, text: t('draft.keys') })),
     h('div', { class: 'draft-grid' }, ...choices),
+    h('button', { class: 'action-button draft-reroll', type: 'button', disabled: !canReroll, text: t('draft.reroll', { cost: actions.rerollCost }), aria: { keyshortcuts: 'R' }, on: { click: actions.reroll } }),
     h('button', { class: 'action-button draft-skip', type: 'button', text: t('draft.skip'), aria: { keyshortcuts: 'S' }, on: { click: actions.skip } }),
   );
   return { el, keys };
