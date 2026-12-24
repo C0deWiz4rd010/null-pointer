@@ -332,3 +332,49 @@ describe('shapes', () => {
     expect(blastRadius(card)).toBeLessThanOrEqual(card.range?.max ?? 1);
   });
 });
+
+describe('announcements agree with what happens', () => {
+  const chaser = (c: CombatSystem, uid: string) => announce(c, uid, {});
+
+  test('0x0A drags a jumping enemy on, and the announcement knows', () => {
+    const c = fight(at(-1, 0), at(2, 0));
+    chaser(c, 'e1');
+    expect(c.snapshot().intents[0]).toMatchObject({ lands: true, total: 10 });
+    expect(enemyDamage(c)).toBe(10);
+  });
+
+  test('one enemy can block the way of another', () => {
+    const c = fight(at(1, -1), at(0, 1), { minion: at(1, 1) });
+    chaser(c, 'e1');
+    chaser(c, 'e2');
+    const announced = c.snapshot().intents;
+    c.takeEvents();
+    c.endTurn();
+    const missed = c.takeEvents().flatMap((e) => (e.type === 'miss' ? [e.target] : []));
+    expect(announced.filter((i) => !i.lands).map((i) => i.uid)).toEqual(missed);
+  });
+
+  test('vulnerable that runs out before the attack does not count', () => {
+    const c = fight(at(0, 2), at(0, 1));
+    chaser(c, 'e1');
+    internals(c).applyStatus(internals(c).player, 'vulnerable', 1, 1);
+    expect(c.snapshot().intents[0].total).toBe(10);
+    expect(enemyDamage(c)).toBe(10);
+  });
+
+  test('every marked hex shows its own number', () => {
+    const c = fight(at(0, -1), at(-2, 2));
+    announce(c, 'e1', { aim: { mode: 'locked', shape: 'line', cells: [at(1, -1), at(0, -1)] } });
+    expect(c.snapshot().intents[0].damageAt).toEqual([15, 10]);
+    c.stepTo(at(1, -1));
+    expect(enemyDamage(c)).toBe(15);
+  });
+
+  test('an enemy that hits another one does not improve your statistics', () => {
+    const c = fight(at(0, 2), at(0, -2), { minion: at(1, 1) });
+    announce(c, 'e1', { steps: [{ type: 'attack', damage: 45, hits: 1 }], aim: { mode: 'locked', shape: 'hex', cells: [at(1, 1)] } });
+    internals(c).enemies[1].hp = 60;
+    c.endTurn();
+    expect(c.snapshot().runStats).toMatchObject({ highestSingleHit: 0, totalDamageDealt: 0 });
+  });
+});

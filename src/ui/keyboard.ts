@@ -35,7 +35,7 @@ export interface KeyContext {
   /** Keys the active screen handles (lower-case). */
   screenKeys: ReadonlySet<string>;
   hasSelection: boolean;
-  /** The keyboard cursor is on the board. */
+  /** The keyboard cursor is on the board (and no button has been focused since). */
   hasCursor?: boolean;
 }
 

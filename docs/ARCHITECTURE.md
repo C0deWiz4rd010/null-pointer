@@ -85,8 +85,8 @@ PixiJS draws the hex board, entities, telegraphs and effects; HTML/CSS draws eve
 - `hexGeometry.ts`, `tween.ts`, `crtMath.ts`, `glyphs.ts` are pure and unit-tested.
 - Three effect levels (`full` / `low` / `off`, see `core/fx.ts`). `off` is also the default when the OS asks for
   reduced motion. `full` adds the CRT shader, glow and ambient code rain.
-- Telegraphs: the snapshot carries an intent *kind* per enemy; the renderer draws red dashes for attacks and yellow
-  for debuffs from the enemy to the player.
+- Telegraphs: the snapshot carries one intent per enemy, taken from a trial run of the enemy phase. Fixed attacks mark
+  their hexes with red hatching and the damage each hex would cost; a dashed line means that enemy follows the player.
 
 ## Audio (`src/audio`)
 

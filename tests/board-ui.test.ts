@@ -15,8 +15,8 @@ const grid = new HexGrid(2);
 describe('danger on the board', () => {
   test('adds up fixed attacks, chasing ones mark nothing', () => {
     const { intents } = new CombatSystem().snapshot();
-    const locked = (cells: HexPos[], total: number) => ({ ...intents[0], aim: { mode: 'locked', shape: 'line', cells } as const, total });
-    const danger = dangerMap([locked([{ q: 0, r: 0 }, { q: 1, r: 0 }], 9), locked([{ q: 1, r: 0 }], 4), { ...intents[0], aim: { mode: 'chase', range: 1 }, total: 50 }]);
+    const locked = (cells: HexPos[], total: number) => ({ ...intents[0], aim: { mode: 'locked', shape: 'line', cells } as const, damageAt: cells.map(() => total) });
+    const danger = dangerMap([locked([{ q: 0, r: 0 }, { q: 1, r: 0 }], 9), locked([{ q: 1, r: 0 }], 4), { ...intents[0], aim: { mode: 'chase', range: 1 }, total: 50, damageAt: [] }]);
     expect([...danger]).toEqual([['0,0', 9], ['1,0', 13]]);
   });
 

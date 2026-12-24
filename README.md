@@ -21,7 +21,7 @@ You are a rogue kernel module. A run takes you through **3 acts** (12 floors). O
 the route map: a fight, an elite, an event, a rest stop or the Black Market. Every act ends with a boss.
 
 In a fight you play **opcode cards** on a hex board, spending CPU. Enemies announce their next move, and the board
-shows it: red dashes mean an attack, yellow a debuff. Win, take a card (or a relic), and pick your next node.
+shows it: red striped hexes will be hit, a dashed line means that enemy follows you. Win, take a card (or a relic), and pick your next node.
 
 | System | What it does |
 |--------|--------------|
@@ -41,6 +41,8 @@ shows it: red dashes mean an attack, yellow a debuff. Win, take a card (or a rel
 | Key | Action |
 |-----|--------|
 | `1`–`6` | Play or select a card (also picks modules, rewards and shop items) |
+| `←` `↑` `↓` `→`, `Enter` | Move over the board; step there or play the selected card |
+| `U` / `Ctrl+Z` | Undo the last card or step |
 | `E` | End turn |
 | `Esc` | Cancel card selection / close a window |
 | `D` | Deck viewer |

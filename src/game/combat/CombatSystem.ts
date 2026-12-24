@@ -56,10 +56,12 @@ export type DraftItem =
 export interface EnemyIntent extends EnemyPlan {
   uid: string;
   text: string;
-  /** Would it hit the player if the turn ended now? */
+  /** Would it reach the player if the turn ended now? */
   lands: boolean;
-  /** Damage of all hits together if it lands, before the player's armor. */
+  /** Damage it would do then, all hits together, before the player's armor. */
   total: number;
+  /** What standing on each of `aim.cells` would cost (fixed attacks only). */
+  damageAt: number[];
 }
 
 export interface CombatSnapshot {
@@ -443,7 +445,7 @@ export class CombatSystem {
     for (const event of events) {
       if (event.type === 'fizzle') out.fizzles = true;
       const byCard = event.cause.kind === 'card';
-      if (event.type === 'hit' && (byCard || event.cause.id === 'collision')) {
+      if (event.type === 'hit' && (byCard || event.cause.id === 'collision' || event.cause.kind === 'field')) {
         if (event.target === this.player.uid) out.selfDamage += event.net;
         else {
           const known = out.hits.find((x) => x.uid === event.target);
@@ -1435,7 +1437,7 @@ export class CombatSystem {
         patternStep: this.combat.patternStep,
         phaseTwo: this.isPhaseTwo(enemy),
         damage: (base, hits, locked) => Math.max(1, Math.round(base * ENEMY_DAMAGE_BASE * this.combat.enemyDmgMul * (locked ? LOCKED_DAMAGE : 1)))
-          + Math.ceil(pressure / hits),
+          + Math.round(pressure / hits),
       });
       this.withActor(enemy, { kind: 'enemy', id: enemy.id }, () => this.emit({ type: 'plan', target: enemy.uid, plan }));
     }
@@ -1475,17 +1477,23 @@ export class CombatSystem {
     return this.grid.distance(from, this.player.position) <= aim.range;
   }
 
+  /** The enemy phase really runs on a copy, so one enemy blocking or weakening for another is included. */
   private enemyIntents(): EnemyIntent[] {
     const halted = this.combat.enemySkipTurns > 0;
+    const trial = this.fork();
+    if (this.outcome === 'ongoing') trial.endTurnInner();
+    const events = trial.takeEvents();
     return this.enemies.filter((e) => e.hp > 0).map((enemy) => {
       const plan = halted ? haltedPlan(this.isPhaseTwo(enemy)) : this.planFor(enemy);
       const attack = plan.steps.find((s) => s.type === 'attack');
+      const acts = events.some((e) => e.type === 'action' && e.target === enemy.uid);
       return {
         ...plan,
         uid: enemy.uid,
         text: planText(plan),
-        lands: this.hitsFrom((plan.aim?.mode === 'chase' && this.lungeStep(enemy, plan.aim.range)) || enemy.position, plan),
-        total: attack?.type === 'attack' ? attack.hits * this.modifiedDamage(this.player, attack.damage) : 0,
+        lands: acts && plan.aim !== null && plan.steps.some(isHostile) && !events.some((e) => e.type === 'miss' && e.target === enemy.uid),
+        total: events.reduce((sum, e) => sum + (e.type === 'hit' && e.target === this.player.uid && e.actor === enemy.uid && e.cause.kind === 'enemy' ? e.raw : 0), 0),
+        damageAt: attack?.type === 'attack' && plan.aim?.mode === 'locked' ? plan.aim.cells.map((cell) => attack.hits * this.damageOn(cell, attack.damage)) : [],
       };
     });
   }
@@ -1585,6 +1593,12 @@ export class CombatSystem {
   }
 
   /** Damage after everything on the target's side except armor: vulnerable, OVERFLOW field, relic. */
+  /** A hit on the player during the enemy phase, if they stood on `cell`. What ends before that does not count. */
+  private damageOn(cell: HexPos, amount: number): number {
+    const statuses = this.player.statuses.filter((s) => s.duration > 1);
+    return this.modifiedDamage({ ...this.player, position: cell, statuses }, amount);
+  }
+
   private modifiedDamage(target: FighterState, amount: number): number {
     const vulnerable = Math.ceil(amount * 0.5 * this.statusValue(target, 'vulnerable'));
     const overflow = this.getFieldAddress(target.position) === '0xFF' && this.origin.cause.kind !== 'field' ? Math.ceil(amount * (OVERFLOW_MUL - 1)) : 0;
@@ -1603,7 +1617,7 @@ export class CombatSystem {
     if (onPlayer) {
       this.run.stats.totalDamageTaken += net;
       this.runPlayerDamageGuards(target);
-    } else {
+    } else if (this.origin.cause.kind !== 'enemy') { // enemies that hit each other are not the player's doing
       if (net > this.run.stats.highestSingleHit) this.run.stats.highestSingleHit = net;
       this.run.stats.totalDamageDealt += net;
     }

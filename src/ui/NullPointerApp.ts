@@ -461,6 +461,7 @@ export class NullPointerApp {
         after();
         this.render();
         this.playFocus = null;
+        if (this.aimedHex && this.appState === 'combat') this.showHexInfo(this.aimedHex);
       },
     });
   }
@@ -530,6 +531,10 @@ export class NullPointerApp {
     const state = this.undoStack.pop();
     if (!state) { soundSystem.play('uiError'); this.announcer.say(t('say.noUndo')); return; }
     this.combat.load(state);
+    const { player, enemies } = this.combat.snapshot();
+    this.prevPlayerHp = player.hp;
+    this.prevEnemyHps = new Map(enemies.map((e) => [e.uid, e.hp]));
+    this.prevEnemyPhaseTwo = new Set(enemies.filter((e) => e.phaseTwo).map((e) => e.uid));
     this.clearAim();
     soundSystem.play('uiBack');
     this.announcer.say(t('say.undone'));
@@ -549,15 +554,15 @@ export class NullPointerApp {
     const { grid, player } = this.combat.snapshot();
     this.aimedHex = this.aimedHex ? moveCursor(grid, this.aimedHex, direction) : { ...player.position };
     this.hasCursor = true;
+    // From here on Enter belongs to the board, until the focus moves to a control again.
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     this.renderer.setHover(this.aimedHex);
-    const { title, lines } = this.describeHex(this.aimedHex);
-    const { x, y } = this.renderer.hexToClient(this.aimedHex);
-    this.tooltip.showAtPoint(x, y + 6, title, lines.join('\n'));
+    const { title, lines } = this.showHexInfo(this.aimedHex);
     this.announcer.say([title, ...lines].join('. '));
   }
 
   private cancelSelection(): void {
-    if (this.hasCursor) this.clearAim();
+    this.clearAim();
     const snap = this.combat.snapshot();
     if (this.appState !== 'combat' || !snap.selectedUid) return;
     this.combat.selectCard(snap.selectedUid);
@@ -598,9 +603,14 @@ export class NullPointerApp {
     this.hasCursor = false;
     this.aimedHex = hex;
     if (!hex || this.appState !== 'combat') { this.clearAim(); return; }
-    const { title, lines } = this.describeHex(hex);
-    if (lines.length === 0) { this.tooltip.hide(); return; }
-    this.tooltip.showAtPoint(clientX, clientY + 6, title, lines.join('\n'));
+    this.showHexInfo(hex, { x: clientX, y: clientY });
+  }
+
+  private showHexInfo(hex: HexPos, at = this.renderer.hexToClient(hex)): { title: string; lines: string[] } {
+    const info = this.describeHex(hex);
+    if (info.lines.length === 0) this.tooltip.hide();
+    else this.tooltip.showAtPoint(at.x, at.y + 6, info.title, info.lines.join('\n'));
+    return info;
   }
 
   /** What the selected card or a step would do on `hex`. Also draws it on the board. */
@@ -622,7 +632,10 @@ export class NullPointerApp {
     if (!snap.stepTargets.some((h2) => sameHex(h2, hex))) return [];
     const trial = this.combat.fork();
     trial.stepTo(hex);
-    const { damage, lethal } = trial.forecastTurn();
+    const stepLoss = snap.player.hp - trial.peek().player.hp;
+    const forecast = trial.forecastTurn();
+    const damage = stepLoss + forecast.damage;
+    const lethal = forecast.lethal || trial.peek().player.hp <= 0;
     return [
       snap.stepCost > 0 ? t('tip.stepCost', { n: snap.stepCost }) : t('tip.stepFree'),
       lethal ? t('tip.stepLethal') : damage > 0 ? t('tip.stepDamage', { n: damage }) : t('tip.stepSafe'),
@@ -919,7 +932,7 @@ export class NullPointerApp {
       modal: this.modal,
       screenKeys: new Set(Object.keys(this.screenKeys)),
       hasSelection: this.combat.snapshot().selectedUid !== null,
-      hasCursor: this.hasCursor,
+      hasCursor: this.hasCursor && document.activeElement === document.body,
     };
     const action = resolveKey({ key: e.key, ctrl: e.ctrlKey, alt: e.altKey, meta: e.metaKey, repeat: e.repeat, typing }, ctx);
     if (action.type === 'none') return;
@@ -1222,7 +1235,8 @@ export class NullPointerApp {
   }
 
   private previewFor(card: DeckCard, snap: CombatSnapshot): CardPreview | null {
-    const target = snap.selectedUid === card.uid ? snap.validTargetHexes[0] : undefined;
+    // An area card would be tried on some empty corner; without a hex it takes the nearest enemy.
+    const target = snap.selectedUid === card.uid && card.target === 'enemy' ? snap.validTargetHexes[0] : undefined;
     return (this.shown ?? this.combat).previewCard(card.uid, target);
   }
 

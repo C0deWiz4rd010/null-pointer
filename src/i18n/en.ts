@@ -352,7 +352,7 @@ export const en = {
   'tut.stats.title': 'HP, armor and CPU',
   'tut.stats.body': 'HP is your life. Armor soaks damage first and resets every round. CPU is the energy you spend on cards; it refills each round.',
   'tut.intent.title': 'Read the enemy',
-  'tut.intent.body': 'Enemies announce their next move here. Red striped hexes will be hit, with the damage written on them. A dashed line means the enemy follows you and jumps one hex; two hexes of distance save you from melee.',
+  'tut.intent.body': 'Enemies announce their next move here. Red striped hexes will be hit, with the damage written on them. A dashed line means the enemy follows you and jumps one hex; keep two empty hexes between you to be safe from melee.',
   'tut.step.title': 'Move',
   'tut.step.body': 'One step per round is free: click a green hex next to you, or use the arrow keys and [Enter]. Hovering shows what ending the turn there would cost. Further steps cost 2 CPU.',
   'tut.hand.title': 'Your hand',
@@ -408,7 +408,7 @@ export const en = {
   'gl.relic.title': 'Relic',
   'gl.relic.text': 'A permanent passive bonus that lasts for the whole run.',
   'gl.field.title': 'Field zone',
-  'gl.field.text': 'Special hexes (0x0D, 0x0A, 0x80, 0x00, 0xFF, 0x7F) with their own rules. Each works on you at most once per round. Hover them on the board.',
+  'gl.field.text': 'Special hexes (0x0D, 0x0A, 0x80, 0x00, 0xFF, 0x7F) with their own rules. 0x0D, 0x0A, 0x00 and the 4 damage of 0xFF work once per round, 0x7F once per fight. Hover them on the board.',
   // Regular expressions (as strings) that find each keyword in card text. Order matters: longer phrases first.
   'kw.shieldbreak': '\\bshield[ -]?break\\b',
   'kw.vulnerable': '\\bvulnerable\\b',
