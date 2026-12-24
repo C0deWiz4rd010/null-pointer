@@ -1,11 +1,11 @@
 import type { CardPreview, CombatSnapshot } from '../../game/combat/CombatSystem';
-import type { CardDefinition } from '../../game/cards/types';
+import type { DeckCard } from '../../game/combat/state';
 import { t } from '../../i18n';
 import { buildCard } from './cards';
 import { h } from '../dom';
 
 export interface HandActions {
-  onCard: (card: CardDefinition, index: number) => void;
+  onCard: (card: DeckCard, index: number) => void;
   onCancel: () => void;
   onDeck: () => void;
   onEndTurn: () => void;
@@ -16,9 +16,9 @@ export function handLimit(snap: CombatSnapshot): number {
   return snap.selectedModuleId === 'nvidia' ? 6 : 5;
 }
 
-export function buildHand(snap: CombatSnapshot, previewFor: (card: CardDefinition) => CardPreview | null, actions: HandActions): HTMLElement {
+export function buildHand(snap: CombatSnapshot, previewFor: (card: DeckCard) => CardPreview | null, actions: HandActions): HTMLElement {
   const limit = handLimit(snap);
-  const selected = snap.selectedCardId !== null;
+  const selected = snap.selectedUid !== null;
 
   const header = h('div', { class: 'hand-header' },
     h('div', null,
@@ -39,9 +39,10 @@ export function buildHand(snap: CombatSnapshot, previewFor: (card: CardDefinitio
   } else {
     snap.hand.forEach((card, idx) => {
       const play = snap.playability[card.id];
-      const isSelected = snap.selectedCardId === card.id;
+      const isSelected = snap.selectedUid === card.uid;
       grid.appendChild(buildCard({
         card,
+        uid: card.uid,
         shortcut: idx + 1,
         disabled: !play?.canPlay,
         reason: play?.reason,

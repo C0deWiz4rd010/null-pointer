@@ -1,7 +1,7 @@
 import { META_VERSION, defaultMeta, type MetaState } from './Meta';
 import { sanitizeAudio } from '../../audio/audioSettings';
 import { isFxLevel } from '../../core/fx';
-import type { RunSave } from '../combat/CombatSystem';
+import type { RunSave } from '../run/runSave';
 import { parseRunSave } from '../run/runSave';
 
 /** The subset of the Web Storage API the game needs (lets tests inject a fake). */

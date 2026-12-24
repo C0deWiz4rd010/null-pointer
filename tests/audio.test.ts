@@ -15,7 +15,7 @@ import {
 import { SFX, SFX_IDS, hitSfx, sfxForCard } from '../src/audio/sfx';
 import { SoundSystem } from '../src/audio/SoundSystem';
 import { CARD_LIBRARY } from '../src/game/cards/CardLibrary';
-import { cardById } from '../src/game/combat/CombatSystem';
+import { cardById } from '../src/game/cards/cardById';
 
 describe('audio settings', () => {
   test('volume curve is monotonic and clamped', () => {

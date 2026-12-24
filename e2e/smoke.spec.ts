@@ -93,9 +93,9 @@ test('playing a card changes the game state', async ({ page }) => {
   await expect(playable).toBeVisible();
 
   const state = () => page.evaluate(() => {
-    const np = (window as unknown as { __np: { combat: { snapshot: () => { hand: unknown[]; player: { cpu: number }; selectedCardId: string | null } } } }).__np;
+    const np = (window as unknown as { __np: { combat: { snapshot: () => { hand: unknown[]; player: { cpu: number }; selectedUid: string | null } } } }).__np;
     const s = np.combat.snapshot();
-    return { hand: s.hand.length, cpu: s.player.cpu, selected: s.selectedCardId };
+    return { hand: s.hand.length, cpu: s.player.cpu, selected: s.selectedUid };
   });
   const before = await state();
   await playable.click();

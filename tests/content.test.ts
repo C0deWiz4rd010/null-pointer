@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'vitest';
 import { CARD_LIBRARY } from '../src/game/cards/CardLibrary';
 import { canUpgrade, upgradeCard } from '../src/game/cards/upgrades';
-import { CombatSystem, cardById } from '../src/game/combat/CombatSystem';
+import { CombatSystem } from '../src/game/combat/CombatSystem';
+import { cardById } from '../src/game/cards/cardById';
 import { GAME_EVENTS } from '../src/game/data/events';
 
 describe('card upgrades', () => {

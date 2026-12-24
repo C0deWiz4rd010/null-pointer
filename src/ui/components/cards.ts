@@ -1,4 +1,5 @@
-import type { CardPreview, Relic } from '../../game/combat/CombatSystem';
+import type { CardPreview } from '../../game/combat/CombatSystem';
+import type { Relic } from '../../game/data/relics';
 import type { CardDefinition } from '../../game/cards/types';
 import { cardDescription, relicDescription, tagLabel } from '../../i18n/content';
 import { t } from '../../i18n';
@@ -23,6 +24,8 @@ export function targetLine(card: CardDefinition): string {
 
 export interface CardFaceOptions {
   card: CardDefinition;
+  /** Which copy of the card this is (hand only). */
+  uid?: string;
   /** 1-based keyboard shortcut shown in the corner. */
   shortcut?: number;
   /** Interactive cards render as buttons; static ones (deck viewer) as plain blocks. */
@@ -105,7 +108,7 @@ export function buildCard(opts: CardFaceOptions): HTMLElement {
     class: classes,
     type: 'button',
     disabled: opts.disabled,
-    dataset: { cardId: card.id },
+    dataset: { cardId: card.id, cardUid: opts.uid },
     aria: { label: spoken, pressed: opts.selected ? true : undefined, keyshortcuts: opts.shortcut !== undefined ? String(opts.shortcut) : undefined },
     on: opts.onClick ? { click: () => opts.onClick?.() } : undefined,
   }, ...children);

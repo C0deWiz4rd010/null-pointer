@@ -1,7 +1,9 @@
 import { describe, expect, test } from 'vitest';
-import { CombatSystem, FIELD_CELLS, cardById, type FighterState } from '../src/game/combat/CombatSystem';
+import { CombatSystem } from '../src/game/combat/CombatSystem';
+import { FIELD_CELLS, type FighterState } from '../src/game/combat/state';
+import { cardById } from '../src/game/cards/cardById';
 import { PATTERN_ENEMIES } from '../src/game/combat/enemies';
-import { RELIC_LIBRARY } from '../src/game/combat/CombatSystem';
+import { RELIC_LIBRARY } from '../src/game/data/relics';
 import type { HexPos } from '../src/game/grid/HexGrid';
 import { RNG } from '../src/core/RNG';
 import { TOTAL_FLOORS, generateRunPlan } from '../src/game/run/RunPlan';
@@ -9,8 +11,8 @@ import { TOTAL_FLOORS, generateRunPlan } from '../src/game/run/RunPlan';
 interface Internals {
   player: FighterState;
   enemies: FighterState[];
-  round: number;
-  selectedModuleId: string;
+  combat: { round: number };
+  run: { moduleId: string };
   applyStatus(target: FighterState, kind: string, value: number, duration: number, owner: string): void;
 }
 const internals = (c: CombatSystem) => c as unknown as Internals;
@@ -22,7 +24,7 @@ const log = (c: CombatSystem) => c.snapshot().log.join('|');
 /** Boss and player next to each other on plain hexes; the minion is parked out of the way. */
 function duel(encounterId: string, deck = cards('OP-018'), player: HexPos = { q: 0, r: 2 }, boss: HexPos = { q: 0, r: 1 }) {
   const c = new CombatSystem({ seed: 'rules', encounterId, deck, playerStart: player, enemyStart: boss });
-  internals(c).selectedModuleId = 'ext4'; // no netfilter damage between rounds
+  internals(c).run.moduleId = 'ext4'; // no netfilter damage between rounds
   internals(c).enemies[1].position = { q: 2, r: -2 };
   return c;
 }
@@ -41,7 +43,7 @@ describe('enemy armor', () => {
     c.endTurn();
     const e = internals(c);
     e.applyStatus(e.enemies[0], 'burn', 3, 2, 'enemy');
-    (c as unknown as { enemySkipTurns: number }).enemySkipTurns = 1;
+    (c as unknown as { combat: { enemySkipTurns: number } }).combat.enemySkipTurns = 1;
     const hp = c.snapshot().enemy.hp;
     c.endTurn();
     expect(hp - c.snapshot().enemy.hp).toBe(3);
@@ -157,7 +159,7 @@ describe('announced turns', () => {
   test('a rooted cron.d still announces its scheduled task', () => {
     const c = far('cron-d');
     root(c);
-    internals(c).round = 5;
+    internals(c).combat.round = 5;
     expect(c.snapshot().enemyIntent).toContain('SCHEDULED_TASK');
   });
 
@@ -207,7 +209,7 @@ describe('cards and relics', () => {
     const c = duel('cron-d', [cardById('SC-025'), ...cards('OP-001', 4)]);
     const e = internals(c);
     e.player.cpu = 9;
-    (c as unknown as { pendingTriggers: unknown[] }).pendingTriggers.push({ kind: 'damageMultiplier', value: 1.5 }); // bpf passive
+    (c as unknown as { combat: { pendingTriggers: unknown[] } }).combat.pendingTriggers.push({ kind: 'damageMultiplier', value: 1.5 }); // bpf passive
     c.playCard('SC-025'); // ×3
     const hit = () => { const hp = c.snapshot().enemy.hp; c.playCard('OP-001', { q: 0, r: 1 }); return hp - c.snapshot().enemy.hp; };
     expect([hit(), hit(), hit()]).toEqual([12, 6, 4]);
@@ -268,7 +270,7 @@ describe('deck size', () => {
     c.addCycles(500);
     const at = c.openShop().findIndex((i) => i.kind === 'remove');
     expect(at).toBeGreaterThanOrEqual(0);
-    (c as unknown as { baseDeck: unknown[] }).baseDeck.pop();
+    (c as unknown as { run: { deck: unknown[] } }).run.deck.pop();
     expect(c.buyShopItem(at, 'OP-001').ok).toBe(false);
     expect(c.snapshot().cycles).toBe(500);
   });

@@ -1,5 +1,7 @@
 import { describe, expect, test } from 'vitest';
-import { CombatSystem, cardById, type FighterState } from '../src/game/combat/CombatSystem';
+import { CombatSystem } from '../src/game/combat/CombatSystem';
+import { cardById } from '../src/game/cards/cardById';
+import type { FighterState } from '../src/game/combat/state';
 import { PATTERN_ENEMIES } from '../src/game/combat/enemies';
 import { HexGrid, sameHex, type HexPos } from '../src/game/grid/HexGrid';
 

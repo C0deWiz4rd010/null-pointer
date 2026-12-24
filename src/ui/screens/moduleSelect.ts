@@ -1,6 +1,6 @@
-import type { ModuleDefinition } from '../../game/combat/CombatSystem';
-import { MODULES } from '../../game/combat/CombatSystem';
-import type { RunSave } from '../../game/combat/CombatSystem';
+import type { ModuleDefinition } from '../../game/run/modules';
+import { MODULES } from '../../game/run/modules';
+import type { RunSave } from '../../game/run/runSave';
 import { ACHIEVEMENTS, isModuleUnlocked, type MetaState } from '../../game/meta/Meta';
 import { moduleText } from '../../i18n/content';
 import { t, type I18nKey } from '../../i18n';

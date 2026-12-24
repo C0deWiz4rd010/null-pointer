@@ -1,5 +1,6 @@
 import type { CardDefinition } from '../cards/types';
-import { CombatSystem, MODULES, type CombatSnapshot } from '../combat/CombatSystem';
+import { CombatSystem, type CombatSnapshot } from '../combat/CombatSystem';
+import { MODULES } from '../run/modules';
 import { sameHex } from '../grid/HexGrid';
 
 export interface RunResult {
@@ -81,7 +82,7 @@ export function playCombat(combat: CombatSystem, onTurn?: TurnObserver): void {
           }
         }
         const before = snap.runStats.totalCardsPlayed;
-        combat.playCard(card.id, hex);
+        combat.playCard(card.uid, hex);
         const after = combat.snapshot();
         if (after.runStats.totalCardsPlayed !== before || after.combatOutcome !== 'ongoing') {
           progress = true;

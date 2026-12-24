@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { CARD_LIBRARY, startingDeckForModule } from '../src/game/cards/CardLibrary';
-import { MODULES } from '../src/game/combat/CombatSystem';
+import { MODULES } from '../src/game/run/modules';
 
 describe('card library integrity', () => {
   test('ids are unique', () => {

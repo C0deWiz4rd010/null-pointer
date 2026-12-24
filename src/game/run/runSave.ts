@@ -1,5 +1,27 @@
-import { MODULES, RELIC_LIBRARY, cardById, type RunSave, type RunStats } from '../combat/CombatSystem';
+import { cardById } from '../cards/cardById';
+import type { RunStats } from '../combat/state';
+import { RELIC_LIBRARY } from '../data/relics';
+import { MODULES } from './modules';
 import { MAX_ASCENSION, TOTAL_FLOORS, type MapNode, type NodeType } from './RunPlan';
+
+export interface RunSave {
+  v: 1;
+  seed: string;
+  resumeCount: number;
+  moduleId: string;
+  ascension: number;
+  floorIndex: number;
+  currentNode: MapNode;
+  deck: string[];
+  relics: string[];
+  cycles: number;
+  hp: number;
+  bonusMaxHp: number;
+  removalsThisRun: number;
+  nullDerefArmed: boolean;
+  runStats: RunStats;
+  savedAt: number;
+}
 
 const NODE_TYPES: readonly NodeType[] = ['fight', 'elite', 'event', 'rest', 'shop', 'boss'];
 const STAT_KEYS: ReadonlyArray<keyof RunStats> = [

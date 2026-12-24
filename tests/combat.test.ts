@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
-import { CombatSystem, cardById } from '../src/game/combat/CombatSystem';
+import { CombatSystem } from '../src/game/combat/CombatSystem';
+import { cardById } from '../src/game/cards/cardById';
 
 describe('CombatSystem', () => {
   const enemyHex = (combat: CombatSystem) => ({ ...combat.snapshot().enemy.position });

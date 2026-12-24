@@ -109,7 +109,7 @@ export function findMinion(id: string | undefined): EnemyTemplate {
   return MINIONS.find((m) => m.id === id) ?? MINIONS[0];
 }
 
-/** Pattern-driven enemies. Legacy hand-coded bosses stay in CombatSystem. */
+/** Enemies that follow a list of actions. */
 export const PATTERN_ENEMIES: EnemyTemplate[] = [
   {
     id: 'ssh-agent',
@@ -270,3 +270,73 @@ export const PATTERN_ENEMIES: EnemyTemplate[] = [
     ],
   },
 ];
+
+/** Enemies with a behaviour of their own instead of a pattern. */
+export const SCRIPTED_ENEMIES: EnemyTemplate[] = [
+  {
+    id: 'cron-d',
+    name: 'cron.d',
+    archetype: 'scheduler daemon',
+    hp: 80,
+    cpu: 6,
+    position: { q: 0, r: -2 },
+    behavior: 'scheduler',
+    tier: 'normal',
+    intro: 'cron.d detected :: schedules pain on a fixed interval.',
+    phase2Intro: 'PHASE 2 :: cron.d accelerates — interval reduced to 3 rounds!',
+  },
+  {
+    id: 'heap-warden',
+    name: 'heap.warden',
+    archetype: 'memory sentinel',
+    hp: 78,
+    cpu: 7,
+    position: { q: 1, r: -2 },
+    behavior: 'sentinel',
+    tier: 'normal',
+    intro: 'heap.warden engaged :: quarantines unstable pointers.',
+    phase2Intro: 'PHASE 2 :: heap.warden hardens — fortress mode active!',
+  },
+  {
+    id: 'gc-daemon',
+    name: 'gc.daemon',
+    archetype: 'garbage collector',
+    hp: 100,
+    cpu: 8,
+    position: { q: 0, r: -2 },
+    behavior: 'collector',
+    tier: 'boss',
+    act: 2,
+    intro: 'gc.daemon online :: sweeping all allocated stack memory.',
+    phase2Intro: 'PHASE 2 :: gc.daemon frenzied — corrupting your hand!',
+  },
+  {
+    id: 'kernel-panic',
+    name: 'kernel.panic',
+    archetype: 'system fault daemon',
+    hp: 120,
+    cpu: 9,
+    position: { q: 1, r: -2 },
+    behavior: 'panicker',
+    tier: 'boss',
+    act: 2,
+    intro: 'kernel.panic triggered :: BSOD sequence initiated. FINAL BOSS.',
+    phase2Intro: 'PHASE 2 :: kernel.panic BERSERK — damage escalation doubled!',
+  },
+];
+
+/** Every main enemy. The order matters: run plans pick by index, so reordering changes all seeds. */
+export const ENEMIES: EnemyTemplate[] = [...SCRIPTED_ENEMIES, ...PATTERN_ENEMIES];
+
+export interface EnemyInfo {
+  id: string;
+  name: string;
+  archetype: string;
+  tier: EnemyTier;
+}
+
+/** Display info for a registered enemy id (used by the map screen). */
+export function getEnemyInfo(id: string): EnemyInfo {
+  const e = ENEMIES.find((en) => en.id === id);
+  return { id, name: e?.name ?? id, archetype: e?.archetype ?? 'unknown process', tier: e?.tier ?? 'normal' };
+}

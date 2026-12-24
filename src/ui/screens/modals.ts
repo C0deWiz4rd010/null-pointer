@@ -1,4 +1,5 @@
-import { MODULES, type CombatSnapshot } from '../../game/combat/CombatSystem';
+import { MODULES } from '../../game/run/modules';
+import type { CombatSnapshot } from '../../game/combat/CombatSystem';
 import type { AudioSettings } from '../../audio/audioSettings';
 import { FX_LEVELS, type FxLevel } from '../../core/fx';
 import { LANGS, t, type I18nKey, type Lang } from '../../i18n';

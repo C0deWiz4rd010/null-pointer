@@ -1,4 +1,6 @@
-import { MODULES, getEnemyInfo, type CombatSnapshot } from '../../game/combat/CombatSystem';
+import { MODULES } from '../../game/run/modules';
+import { getEnemyInfo } from '../../game/combat/enemies';
+import type { CombatSnapshot } from '../../game/combat/CombatSystem';
 import type { IntentKind } from '../../game/combat/intents';
 import { enemyText, fieldDescription, moduleText, relicDescription } from '../../i18n/content';
 import { t, type I18nKey } from '../../i18n';

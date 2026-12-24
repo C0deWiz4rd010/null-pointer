@@ -1,5 +1,5 @@
 import type { CombatSnapshot } from '../../game/combat/CombatSystem';
-import { getEnemyInfo } from '../../game/combat/CombatSystem';
+import { getEnemyInfo } from '../../game/combat/enemies';
 import { ACTS, type NodeType } from '../../game/run/RunPlan';
 import { enemyText } from '../../i18n/content';
 import { t, type I18nKey } from '../../i18n';

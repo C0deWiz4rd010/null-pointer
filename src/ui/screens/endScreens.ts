@@ -1,4 +1,5 @@
-import { MODULES, type RunStats } from '../../game/combat/CombatSystem';
+import { MODULES } from '../../game/run/modules';
+import type { RunStats } from '../../game/combat/state';
 import type { RunOutcome } from '../../game/meta/Meta';
 import { t, type I18nKey } from '../../i18n';
 import { h } from '../dom';

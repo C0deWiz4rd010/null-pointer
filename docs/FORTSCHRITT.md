@@ -26,6 +26,7 @@ und welche Entscheidungen unterwegs gefallen sind.
 | A Ausgangslage | erledigt |
 | B Fehler | erledigt |
 | C Absichern | erledigt (kein Release, das entscheidet der Auftraggeber) |
+| D Kampf-Zustand | erledigt |
 
 ## A – Ausgangslage
 
@@ -69,6 +70,16 @@ unverändert, dort wird ohnehin neu eingestellt.
   Neu aufnehmen nur nach gewollter Regeländerung: `UPDATE_GOLDEN=1 npx vitest run tests/golden.test.ts`.
 - Der Bot startet Läufe jetzt wie die App (`setSeed`, `setAscension`, `selectModule`), gleicher Seed heißt gleicher Lauf.
 - `LICENSE` (MIT, Inhaber wie im GitHub-Konto) und Changelog ergänzt.
+
+## D – Kampf-Zustand
+
+- `src/game/combat/state.ts`: `EngineState` = Lauf + Kampf + Zufallsgeneratoren, reine Daten (JSON-fähig).
+  `CombatSystem.capture()`, `load()`, `fork()` kopieren den kompletten Zustand.
+- Der Zufallsgenerator kann seinen Stand speichern; die Zahlenfolge je Seed ist unverändert (Test mit festen Zahlen).
+- Jede Kartenkopie (`c1`, `c2` …) und jede Figur (`p`, `e1` …) hat eine eigene `uid`. Zwei gleiche Karten auf der Hand
+  sind jetzt einzeln wählbar.
+- Module, Relikte, Gegner-Vorlagen und Speicherformat liegen in eigenen Dateien statt in `CombatSystem.ts`.
+- Aufzeichnungs-Tests unverändert grün.
 
 ## Offen für den Auftraggeber
 

@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { RNG } from '../src/core/RNG';
-import { CombatSystem, cardById } from '../src/game/combat/CombatSystem';
+import { CombatSystem } from '../src/game/combat/CombatSystem';
+import { cardById } from '../src/game/cards/cardById';
 import { PATTERN_ENEMIES } from '../src/game/combat/enemies';
 import { ACTS, FLOORS_PER_ACT, TOTAL_FLOORS, generateRunPlan } from '../src/game/run/RunPlan';
 

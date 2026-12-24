@@ -3,7 +3,9 @@ import { soundSystem } from '../audio/SoundSystem';
 import type { AudioSettings } from '../audio/audioSettings';
 import { DEFAULT_AUDIO } from '../audio/audioSettings';
 import type { Mood } from '../audio/musicTheory';
-import { CombatSystem, type CardPreview, type CombatSnapshot, type DraftItem, type ModuleDefinition } from '../game/combat/CombatSystem';
+import { CombatSystem, type CardPreview, type CombatSnapshot, type DraftItem } from '../game/combat/CombatSystem';
+import type { DeckCard } from '../game/combat/state';
+import type { ModuleDefinition } from '../game/run/modules';
 import type { CardDefinition } from '../game/cards/types';
 import { GAME_EVENTS, type GameEvent } from '../game/data/events';
 import {
@@ -350,7 +352,7 @@ export class NullPointerApp {
     return card.target === 'enemy' || card.target === 'aoe' || card.effects.some((e) => e.type === 'moveSelf');
   }
 
-  private onCardClicked(card: CardDefinition): void {
+  private onCardClicked(card: DeckCard): void {
     if (this.appState !== 'combat') return;
     const snap = this.combat.snapshot();
     const play = snap.playability[card.id];
@@ -360,19 +362,19 @@ export class NullPointerApp {
       return;
     }
     if (!this.needsTarget(card)) {
-      this.combat.playCard(card.id);
+      this.combat.playCard(card.uid);
       this.afterPlay(card);
       return;
     }
-    const wasSelected = snap.selectedCardId === card.id;
-    this.combat.selectCard(card.id);
+    const wasSelected = snap.selectedUid === card.uid;
+    this.combat.selectCard(card.uid);
     if (wasSelected) { soundSystem.play('uiBack'); this.render(); return; }
     soundSystem.play('cardSelect');
     this.tutorial.notify('cardSelected');
     const after = this.combat.snapshot();
     const auto = this.meta.settings.autoTarget !== false && card.target === 'enemy' && after.validTargetHexes.length === 1;
     if (auto) {
-      this.combat.playCard(card.id, after.validTargetHexes[0]);
+      this.combat.playCard(card.uid, after.validTargetHexes[0]);
       this.afterPlay(card);
       return;
     }
@@ -380,7 +382,7 @@ export class NullPointerApp {
     this.render();
   }
 
-  private afterPlay(card: CardDefinition): void {
+  private afterPlay(card: DeckCard): void {
     soundSystem.playCard(card);
     this.flushDamageEvents();
     this.tutorial.notify('cardPlayed');
@@ -390,22 +392,22 @@ export class NullPointerApp {
   private onHexClick(hex: HexPos): void {
     if (this.appState !== 'combat' || this.modal) return;
     const snap = this.combat.snapshot();
-    if (!snap.selectedCardId) return;
-    const card = snap.hand.find((c) => c.id === snap.selectedCardId);
+    if (!snap.selectedUid) return;
+    const card = snap.hand.find((c) => c.uid === snap.selectedUid);
     if (!card) return;
     if (!snap.validTargetHexes.some((h2) => sameHex(h2, hex))) {
       soundSystem.play('uiError');
       this.announcer.say(t('say.badTarget'));
       return;
     }
-    this.combat.playCard(card.id, hex);
+    this.combat.playCard(card.uid, hex);
     this.afterPlay(card);
   }
 
   private cancelSelection(): void {
     const snap = this.combat.snapshot();
-    if (this.appState !== 'combat' || !snap.selectedCardId) return;
-    this.combat.selectCard(snap.selectedCardId);
+    if (this.appState !== 'combat' || !snap.selectedUid) return;
+    this.combat.selectCard(snap.selectedUid);
     soundSystem.play('uiBack');
     this.render();
   }
@@ -719,7 +721,7 @@ export class NullPointerApp {
       state: this.appState,
       modal: this.modal,
       screenKeys: new Set(Object.keys(this.screenKeys)),
-      hasSelection: this.combat.snapshot().selectedCardId !== null,
+      hasSelection: this.combat.snapshot().selectedUid !== null,
     };
     const action = resolveKey({ key: e.key, ctrl: e.ctrlKey, alt: e.altKey, meta: e.metaKey, repeat: e.repeat, typing }, ctx);
     if (action.type === 'none') return;
@@ -776,19 +778,19 @@ export class NullPointerApp {
 
     // Deaths
     for (const enemy of snap.enemies) {
-      const prev = this.prevEnemyHps.get(enemy.id) ?? enemy.maxHp;
+      const prev = this.prevEnemyHps.get(enemy.uid) ?? enemy.maxHp;
       if (prev > 0 && enemy.hp === 0) {
         this.renderer.triggerDeathFlash(enemy.position);
-        soundSystem.play(enemy.id === snap.enemy.id && snap.enemyTier !== 'normal' ? 'bossDeath' : 'enemyDeath');
+        soundSystem.play(enemy.uid === snap.enemy.uid && snap.enemyTier !== 'normal' ? 'bossDeath' : 'enemyDeath');
         this.announcer.say(t('say.destroyed', { name: enemy.name }));
       }
-      this.prevEnemyHps.set(enemy.id, enemy.hp);
+      this.prevEnemyHps.set(enemy.uid, enemy.hp);
     }
 
     // Phase two
     for (const enemy of snap.enemies) {
-      if (enemy.phaseTwo && !this.prevEnemyPhaseTwo.has(enemy.id)) {
-        this.prevEnemyPhaseTwo.add(enemy.id);
+      if (enemy.phaseTwo && !this.prevEnemyPhaseTwo.has(enemy.uid)) {
+        this.prevEnemyPhaseTwo.add(enemy.uid);
         soundSystem.play('phaseTwo');
         this.renderer.phaseShift(enemy.position);
         this.announcer.say(t('say.phaseTwo', { name: enemy.name }));
@@ -824,7 +826,7 @@ export class NullPointerApp {
     if (!hud || !hand || !top) throw new Error('UI container missing');
 
     // Keep keyboard focus on the same card across the rebuild.
-    const focusedCard = document.activeElement instanceof HTMLElement ? document.activeElement.dataset.cardId : undefined;
+    const focusedCard = document.activeElement instanceof HTMLElement ? document.activeElement.dataset.cardUid : undefined;
 
     setChildren(hud,
       buildBoot(live, () => this.openModal('settings')),
@@ -839,7 +841,7 @@ export class NullPointerApp {
       onDeck: () => this.toggleModal('deck'),
       onEndTurn: () => this.endTurn(),
     }));
-    if (focusedCard) hand.querySelector<HTMLElement>(`[data-card-id="${CSS.escape(focusedCard)}"]`)?.focus({ preventScroll: true });
+    if (focusedCard) hand.querySelector<HTMLElement>(`[data-card-uid="${CSS.escape(focusedCard)}"]`)?.focus({ preventScroll: true });
 
     this.renderer.setTopInset(window.innerWidth <= 720 ? top.offsetHeight + 6 : 0);
     this.renderer.render(live, live.validTargetHexes);
@@ -990,9 +992,9 @@ export class NullPointerApp {
     };
   }
 
-  private previewFor(card: CardDefinition, snap: CombatSnapshot): CardPreview | null {
-    const target = snap.selectedCardId === card.id ? snap.validTargetHexes[0] : undefined;
-    return this.combat.previewCard(card.id, target);
+  private previewFor(card: DeckCard, snap: CombatSnapshot): CardPreview | null {
+    const target = snap.selectedUid === card.uid ? snap.validTargetHexes[0] : undefined;
+    return this.combat.previewCard(card.uid, target);
   }
 
   /** Cycles the effects level (kept for the debug hook and tests). */

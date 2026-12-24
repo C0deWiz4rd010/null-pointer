@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
-import { CombatSystem, MODULES } from '../src/game/combat/CombatSystem';
+import { CombatSystem } from '../src/game/combat/CombatSystem';
+import { MODULES } from '../src/game/run/modules';
 import {
   ACHIEVEMENTS,
   HISTORY_LIMIT,

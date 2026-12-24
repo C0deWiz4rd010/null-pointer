@@ -2,7 +2,10 @@
 import { afterEach, describe, expect, test } from 'vitest';
 import { CARD_LIBRARY } from '../src/game/cards/CardLibrary';
 import { upgradeCard } from '../src/game/cards/upgrades';
-import { FIELD_CELLS, MODULES, RELIC_LIBRARY, cardById } from '../src/game/combat/CombatSystem';
+import { FIELD_CELLS } from '../src/game/combat/state';
+import { MODULES } from '../src/game/run/modules';
+import { RELIC_LIBRARY } from '../src/game/data/relics';
+import { cardById } from '../src/game/cards/cardById';
 import { MINIONS, PATTERN_ENEMIES } from '../src/game/combat/enemies';
 import { GAME_EVENTS } from '../src/game/data/events';
 import { ACHIEVEMENTS, defaultMeta } from '../src/game/meta/Meta';

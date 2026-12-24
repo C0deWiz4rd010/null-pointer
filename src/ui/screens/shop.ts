@@ -1,4 +1,5 @@
-import type { CombatSnapshot, ShopItem } from '../../game/combat/CombatSystem';
+import type { CombatSnapshot } from '../../game/combat/CombatSystem';
+import type { ShopItem } from '../../game/combat/state';
 import { cardDescription, rarityLabel } from '../../i18n/content';
 import { t } from '../../i18n';
 import { buildCard, buildRelicCard, describe } from '../components/cards';

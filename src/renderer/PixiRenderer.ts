@@ -1,6 +1,7 @@
 import { Application, BLEND_MODES, BlurFilter, Container, Graphics, Rectangle, Text, type Filter } from 'pixi.js';
 import type { FxLevel } from '../core/fx';
-import type { CombatSnapshot, DamageEvent } from '../game/combat/CombatSystem';
+import type { CombatSnapshot } from '../game/combat/CombatSystem';
+import type { DamageEvent } from '../game/combat/state';
 import type { IntentKind } from '../game/combat/intents';
 import { sameHex, type HexPos } from '../game/grid/HexGrid';
 import { createCrtFilter } from './crt';
@@ -81,6 +82,9 @@ interface Particle {
   maxLife: number;
   gravity: number;
 }
+
+/** Uids start over in every fight, so the kind of fighter is part of the key. */
+const entityKey = (f: { uid: string; id: string }): string => `${f.uid}:${f.id}`;
 
 interface Threat {
   fromId: string;
@@ -347,7 +351,7 @@ export class PixiRenderer {
     key: string; bg: number; border: number; borderAlpha: number; borderWidth: number;
     label: string; labelColor: number; hint: string; hintColor: number; pulsing: boolean;
   } {
-    const selectedCard = snapshot.selectedCardId ? snapshot.hand.find((c) => c.id === snapshot.selectedCardId) ?? null : null;
+    const selectedCard = snapshot.selectedUid ? snapshot.hand.find((c) => c.uid === snapshot.selectedUid) ?? null : null;
     const aoeRange = selectedCard?.target === 'aoe' ? selectedCard.range ?? { min: 0, max: 2 } : null;
 
     const isEnemyCell = snapshot.enemies.some((en) => en.hp > 0 && sameHex(cell, en.position));
@@ -445,14 +449,15 @@ export class PixiRenderer {
     ];
 
     for (const { f, isPlayer } of fighters) {
-      seen.add(f.id);
-      let view = this.entities.get(f.id);
+      const key = entityKey(f);
+      seen.add(key);
+      let view = this.entities.get(key);
       const target = axialToPixel(f.position, this.layout);
       if (!view) {
         view = this.createEntity(f.id, isPlayer);
         view.x = view.tx = target.x;
         view.y = view.ty = target.y;
-        this.entities.set(f.id, view);
+        this.entities.set(key, view);
         this.spawnIn(view);
       }
       view.pos = { ...f.position };
@@ -594,7 +599,7 @@ export class PixiRenderer {
     this.threats = [];
     living.forEach((enemy, i) => {
       const kind = snapshot.enemyIntentKinds[i];
-      if (kind === 'attack' || kind === 'debuff') this.threats.push({ fromId: enemy.id, kind });
+      if (kind === 'attack' || kind === 'debuff') this.threats.push({ fromId: entityKey(enemy), kind });
     });
   }
 

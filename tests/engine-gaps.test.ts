@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'vitest';
 import { RNG } from '../src/core/RNG';
-import { CombatSystem, FIELD_CELLS, cardById } from '../src/game/combat/CombatSystem';
+import { CombatSystem } from '../src/game/combat/CombatSystem';
+import { FIELD_CELLS } from '../src/game/combat/state';
+import { cardById } from '../src/game/cards/cardById';
 import type { HexPos } from '../src/game/grid/HexGrid';
 import { HexGrid, sameHex } from '../src/game/grid/HexGrid';
 import { PATTERN_ENEMIES } from '../src/game/combat/enemies';

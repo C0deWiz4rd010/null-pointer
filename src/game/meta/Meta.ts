@@ -1,6 +1,6 @@
 import type { AudioSettings } from '../../audio/audioSettings';
 import type { FxLevel } from '../../core/fx';
-import type { RunStats } from '../combat/CombatSystem';
+import type { RunStats } from '../combat/state';
 import { MAX_ASCENSION } from '../run/RunPlan';
 
 export const META_VERSION = 1;

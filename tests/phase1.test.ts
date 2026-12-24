@@ -1,5 +1,7 @@
 import { describe, expect, test } from 'vitest';
-import { CombatSystem, RELIC_LIBRARY, cardById } from '../src/game/combat/CombatSystem';
+import { CombatSystem } from '../src/game/combat/CombatSystem';
+import { RELIC_LIBRARY } from '../src/game/data/relics';
+import { cardById } from '../src/game/cards/cardById';
 
 const relic = (id: string) => {
   const r = RELIC_LIBRARY.find((x) => x.id === id);

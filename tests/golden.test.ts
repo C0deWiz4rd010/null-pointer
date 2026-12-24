@@ -2,7 +2,9 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
-import { MODULES, type CombatSnapshot, type FighterState } from '../src/game/combat/CombatSystem';
+import { MODULES } from '../src/game/run/modules';
+import type { CombatSnapshot } from '../src/game/combat/CombatSystem';
+import type { FighterState } from '../src/game/combat/state';
 import { simulateRun } from '../src/game/sim/simulate';
 
 /**
