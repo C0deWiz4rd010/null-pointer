@@ -45,7 +45,7 @@ export function buildMapScreen(snap: CombatSnapshot, choose: (index: number) => 
     h('div', { class: 'outcome-tag', text: t('map.header', { act: nextAct, floor: actFloor, total: floorsPerAct, cycles: snap.cycles }) }),
     h('h2', { class: 'outcome-title', id: 'screen-title', style: { 'font-size': '2.2rem' }, text: t('map.title') }),
     h('p', { class: 'outcome-subtitle', text: t('map.subtitle') }),
-    h('div', { class: 'map-nodes', style: { 'grid-template-columns': `repeat(${Math.max(1, nodes.length)}, minmax(0, 1fr))` } }, ...nodes),
+    h('div', { class: 'map-nodes', style: { '--map-cols': String(Math.max(1, nodes.length)) } }, ...nodes),
   );
 
   const keys: KeyMap = {};

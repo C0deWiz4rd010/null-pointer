@@ -118,6 +118,12 @@ describe('keyboard routing', () => {
     expect(resolveKey({ key: '1', typing: true }, ctx({ state: 'module-select', screenKeys: new Set(['1']) })).type).toBe('none');
   });
 
+  test('ignores held keys on every screen', () => {
+    expect(resolveKey({ key: 'e', repeat: true }, ctx()).type).toBe('none');
+    expect(resolveKey({ key: '1', repeat: true }, ctx()).type).toBe('none');
+    expect(resolveKey({ key: 'a', repeat: true }, ctx({ state: 'map', screenKeys: new Set(['a']) })).type).toBe('none');
+  });
+
   test('combat: cards, end turn, deck and cancel', () => {
     expect(resolveKey({ key: '3' }, ctx())).toEqual({ type: 'card', index: 2 });
     expect(resolveKey({ key: '7' }, ctx()).type).toBe('none');

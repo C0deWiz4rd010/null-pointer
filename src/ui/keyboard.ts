@@ -1,6 +1,6 @@
 import type { AppState } from './appState';
 
-export type ModalKind = 'help' | 'settings' | 'deck';
+export type ModalKind = 'help' | 'settings' | 'deck' | 'confirm';
 
 export type KeyAction =
   | { type: 'none' }
@@ -21,6 +21,8 @@ export interface KeyInput {
   meta?: boolean;
   /** True while the user types into a text field or drags a slider. */
   typing?: boolean;
+  /** Auto-repeat of a held key. */
+  repeat?: boolean;
 }
 
 export interface KeyContext {
@@ -41,8 +43,10 @@ const MAX_HAND_KEYS = 6;
 export function resolveKey(input: KeyInput, ctx: KeyContext): KeyAction {
   if (input.ctrl || input.alt || input.meta) return { type: 'none' };
   if (input.typing) return { type: 'none' };
+  // Holding a key must never end several turns or play several cards.
+  if (input.repeat) return { type: 'none' };
 
-  const key = input.key.length === 1 ? input.key.toLowerCase() : input.key.toLowerCase();
+  const key = input.key.toLowerCase();
 
   if (key === '?') return { type: 'help' };
 

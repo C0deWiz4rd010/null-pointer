@@ -149,6 +149,66 @@ test('settings: language switch is instant, persistent and keeps focus inside th
   expect(errors).toEqual([]);
 });
 
+/** Compares stacking levels: background content is inert, so clicks and visibility checks miss a hidden dialog. */
+const isOnTop = (page: Page, selector: string) => page.evaluate((sel) => {
+  const layer = (el: Element | null) => Number(el ? getComputedStyle(el).zIndex : 0) || 0;
+  const el = document.querySelector(sel);
+  return layer(el) > Math.max(layer(document.querySelector('.module-select-overlay')), layer(document.querySelector('.outcome-overlay')));
+}, selector);
+
+test('dialogs open above the start screen', async ({ page }) => {
+  await page.goto('./');
+  await expect(page.locator('.module-card')).toHaveCount(5);
+  for (const key of ['o', '?']) {
+    await page.keyboard.press(key);
+    await expect(page.locator('.modal-overlay')).toBeVisible();
+    expect(await isOnTop(page, '.modal-overlay')).toBe(true);
+    expect(await isOnTop(page, '.tooltip')).toBe(true);
+    await page.keyboard.press('Escape');
+  }
+});
+
+test('a new run over a saved one asks first', async ({ page }) => {
+  await startRun(page);
+  await page.locator('.tutorial-actions .action-button:not(.primary)').click();
+  await page.evaluate(() => {
+    const np = (window as unknown as { __np: { combat: { enemies: Array<{ hp: number }>; endTurn: () => void }; render: () => void } }).__np;
+    np.combat.enemies.forEach((e) => { e.hp = 0; });
+    np.combat.endTurn();
+    np.render();
+  });
+  await page.keyboard.press('1');
+  await expect(page.locator('.map-screen')).toBeVisible();
+  await page.reload();
+
+  await page.locator('.module-card').first().click();
+  const dialog = page.locator('.confirm-panel');
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press('Enter'); // focus is on Cancel
+  await expect(dialog).toHaveCount(0);
+  await expect(page.locator('.continue-run')).toBeVisible();
+
+  await page.locator('.module-card').first().click();
+  await dialog.locator('.danger').click();
+  await expect(page.locator('.hand-grid .card')).toHaveCount(5);
+});
+
+test('route nodes stay readable on small screens', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'only meaningful on the touch project');
+  await startRun(page);
+  await page.locator('.tutorial-actions .action-button:not(.primary)').click();
+  await page.evaluate(() => {
+    const np = (window as unknown as { __np: { combat: { enemies: Array<{ hp: number }>; endTurn: () => void }; render: () => void } }).__np;
+    np.combat.enemies.forEach((e) => { e.hp = 0; });
+    np.combat.endTurn();
+    np.render();
+  });
+  await page.keyboard.press('1');
+  const widths = await page.$$eval('.map-node', (els) => els.map((e) => e.getBoundingClientRect().width / window.innerWidth));
+  expect(widths.length).toBeGreaterThan(1);
+  for (const w of widths) expect(w).toBeGreaterThan(0.7);
+});
+
 test('challenge links pre-fill the seed and clean the address bar', async ({ page }) => {
   await page.goto('./?seed=friend-seed-42');
   await expect(page.locator('.challenge-banner')).toContainText('friend-seed-42');

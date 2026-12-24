@@ -1,4 +1,12 @@
 :root {
+  /* Layers, bottom to top. Every full-screen element uses one of these. */
+  --z-tutorial: 90;
+  --z-screen: 100;
+  --z-modal: 120;
+  --z-tooltip: 200;
+  --z-banner: 350;
+  --z-toast: 400;
+  --z-crt: 999;
   color-scheme: dark;
   --bg: #060e18;
   --bg-2: #0d1626;
@@ -60,7 +68,7 @@ button { font: inherit; }
   background: var(--crt);
   opacity: 0.3;
   pointer-events: none;
-  z-index: 999;
+  z-index: var(--z-crt);
 }
 
 .shell::after {
@@ -69,7 +77,7 @@ button { font: inherit; }
   inset: 0;
   background: radial-gradient(ellipse at 50% 50%, transparent 60%, rgba(0, 0, 0, 0.5));
   pointer-events: none;
-  z-index: 998;
+  z-index: var(--z-crt);
 }
 
 /* ── Layout ──────────────────────────────────────────────────────────────── */
@@ -621,7 +629,7 @@ button { font: inherit; }
 .outcome-overlay {
   position: fixed;
   inset: 0;
-  z-index: 100;
+  z-index: var(--z-screen);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -835,19 +843,6 @@ button { font: inherit; }
 
 /* ── Deck viewer ─────────────────────────────────────────────────────────── */
 
-.deck-viewer-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 200;
-  display: flex;
-  align-items: stretch;
-  justify-content: flex-end;
-  background: rgba(2, 5, 10, 0.75);
-  backdrop-filter: blur(8px);
-}
-
-.deck-viewer-overlay.hidden { display: none; }
-
 .deck-viewer-screen {
   display: flex;
   flex-direction: column;
@@ -995,7 +990,7 @@ button { font: inherit; }
   top: 50%;
   left: 50%;
   transform: translate(-50%, -50%);
-  z-index: 400;
+  z-index: var(--z-toast);
   pointer-events: none;
   animation: toast-in 0.28s ease-out;
 }
@@ -1080,7 +1075,7 @@ button { font: inherit; }
 .module-select-overlay {
   position: fixed;
   inset: 0;
-  z-index: 500;
+  z-index: var(--z-screen);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1353,7 +1348,7 @@ button { font: inherit; }
 
 .map-nodes {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(var(--map-cols, 3), minmax(0, 1fr));
   gap: 16px;
   width: 100%;
 }
@@ -1440,7 +1435,9 @@ button { font: inherit; }
 }
 
 @media (max-width: 680px) {
-  .map-nodes { grid-template-columns: 1fr; }
+  .map-screen { padding: 20px 14px; gap: 16px; }
+  .map-nodes { grid-template-columns: 1fr; gap: 10px; }
+  .map-node { padding: 14px 12px; gap: 5px; }
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════ */
@@ -1540,7 +1537,7 @@ button { font: inherit; }
   top: 50%;
   left: 50%;
   transform: translate(-50%, -50%);
-  z-index: 350;
+  z-index: var(--z-banner);
   pointer-events: none;
   text-align: center;
   animation: round-in 0.28s ease-out;
@@ -1581,19 +1578,6 @@ button { font: inherit; }
 /* ═══════════════════════════════════════════════════════════════════════════ */
 /* ── KEYBOARD HELP OVERLAY ────────────────────────────────────────────────  */
 /* ═══════════════════════════════════════════════════════════════════════════ */
-
-.help-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 600;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: rgba(2, 5, 12, 0.85);
-  backdrop-filter: blur(10px);
-}
-
-.help-overlay.hidden { display: none; }
 
 .help-panel {
   padding: 28px 36px;
@@ -1753,7 +1737,7 @@ button[data-gloss], button[data-tip], .card, .map-node { cursor: pointer; }
   position: fixed;
   left: 0;
   top: 0;
-  z-index: 200;
+  z-index: var(--z-tooltip);
   max-width: min(320px, calc(100vw - 16px));
   padding: 8px 10px;
   border: 1px solid rgba(0, 229, 255, 0.5);
@@ -1771,7 +1755,7 @@ button[data-gloss], button[data-tip], .card, .map-node { cursor: pointer; }
 .modal-overlay {
   position: fixed;
   inset: 0;
-  z-index: 120;
+  z-index: var(--z-modal);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1788,6 +1772,19 @@ button[data-gloss], button[data-tip], .card, .map-node { cursor: pointer; }
   width: min(1000px, 100%);
 }
 .help-note { color: var(--muted); font-size: 0.85rem; max-width: 520px; }
+
+/* Yes/no question before something is lost or paid for */
+.confirm-panel {
+  display: grid;
+  gap: 14px;
+  width: min(460px, 100%);
+  padding: 24px;
+  border: 1px solid rgba(255, 220, 0, 0.25);
+  border-top: 2px solid rgba(255, 220, 0, 0.7);
+  background: var(--panel-strong);
+}
+.confirm-body { margin: 0; line-height: 1.5; }
+.confirm-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; }
 
 /* Settings */
 .settings-panel {
@@ -1835,7 +1832,7 @@ button[data-gloss], button[data-tip], .card, .map-node { cursor: pointer; }
   left: 50%;
   bottom: 16px;
   transform: translateX(-50%);
-  z-index: 90;
+  z-index: var(--z-tutorial);
   width: min(560px, calc(100vw - 24px));
   padding: 14px 16px;
   border: 1px solid rgba(255, 221, 0, 0.7);
