@@ -1,7 +1,8 @@
 import { defineConfig, devices } from '@playwright/test';
 
 const CI = Boolean(process.env.CI);
-const PORT = 5173;
+// Not Vite's default 5173: another project's dev server may already be listening there.
+const PORT = Number(process.env.E2E_PORT ?? 5273);
 // Locally the installed Chrome is used (no browser download); CI installs Playwright's own Chromium.
 const channel = CI ? undefined : 'chrome';
 
@@ -24,7 +25,7 @@ export default defineConfig({
   webServer: {
     command: `npm run dev -- --port ${PORT} --strictPort`,
     url: `http://localhost:${PORT}/null-pointer/`,
-    reuseExistingServer: !CI,
+    reuseExistingServer: false,
     timeout: 120_000,
   },
 });
