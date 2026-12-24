@@ -1,11 +1,14 @@
 import { t, type I18nKey } from '../i18n';
+import { withKeys } from './art/pictures';
 import { h, setChildren } from './dom';
 
 export type TutorialEvent = 'cardSelected' | 'cardPlayed' | 'stepped' | 'turnEnded';
 
 export interface TutorialStep {
-  /** Text lives in the i18n dictionaries under `tut.<id>.title` and `tut.<id>.body`. */
+  /** Text lives in the i18n dictionaries under `tut.<id>.title` and `tut.<id>.body`. Styles place the note by `data-step`. */
   id: string;
+  /** On touch screens `tut.<id>.touch` replaces the body. */
+  touch?: boolean;
   /** CSS selector of the element to spotlight. */
   anchor?: string;
   /** The step also advances by itself when this happens. */
@@ -14,16 +17,19 @@ export interface TutorialStep {
 
 export const TUTORIAL_STEPS: readonly TutorialStep[] = [
   { id: 'goal', anchor: '.board-shell' },
-  { id: 'board', anchor: '.board-shell' },
+  { id: 'board', touch: true, anchor: '.board-shell' },
   { id: 'stats', anchor: '[data-role="hud"] .stat-card' },
+  { id: 'cpu', anchor: '.cpu-chip' },
   { id: 'intent', anchor: '.overlay-top' },
-  { id: 'step', anchor: '.board-shell', advanceOn: 'stepped' },
-  { id: 'hand', anchor: '.hand-grid' },
-  { id: 'target', anchor: '.hand-grid', advanceOn: 'cardSelected' },
-  { id: 'play', anchor: '.board-shell', advanceOn: 'cardPlayed' },
-  { id: 'end', anchor: '.hand-actions .primary', advanceOn: 'turnEnded' },
-  { id: 'run' },
+  { id: 'step', touch: true, anchor: '.board-shell', advanceOn: 'stepped' },
+  { id: 'hand', touch: true, anchor: '.hand-grid' },
+  { id: 'target', touch: true, anchor: '.hand-grid', advanceOn: 'cardSelected' },
+  { id: 'play', touch: true, anchor: '.board-shell', advanceOn: 'cardPlayed' },
+  { id: 'end', touch: true, anchor: '.end-turn', advanceOn: 'turnEnded' },
+  { id: 'run', touch: true },
 ];
+
+const onTouch = (): boolean => typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
 
 /** Index of the step after `current` when `event` happens (unchanged if the step does not wait for it). */
 export function stepAfterEvent(current: number, event: TutorialEvent, steps: readonly TutorialStep[] = TUTORIAL_STEPS): number {
@@ -108,7 +114,7 @@ export class Tutorial {
       this.el,
       h('div', { class: 'tutorial-count', text: t('tut.count', { n: this.index + 1, total: this.steps.length }) }),
       h('h3', { class: 'tutorial-title', text: t(`tut.${step.id}.title` as I18nKey) }),
-      h('p', { class: 'tutorial-body', text: t(`tut.${step.id}.body` as I18nKey) }),
+      h('p', { class: 'tutorial-body' }, ...withKeys(t(`tut.${step.id}.${step.touch && onTouch() ? 'touch' : 'body'}` as I18nKey))),
       h('div', { class: 'tutorial-actions' },
         h('button', { class: 'action-button', type: 'button', text: t('tut.skip'), on: { click: () => this.skip() } }),
         h('button', { class: 'action-button primary', type: 'button', text: last ? t('tut.finish') : step.advanceOn ? t('tut.nextTry') : t('tut.next'), on: { click: () => this.next() } })),

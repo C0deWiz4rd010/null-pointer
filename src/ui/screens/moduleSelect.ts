@@ -89,7 +89,7 @@ function seedRow(view: ModuleSelectView, actions: ModuleSelectActions): HTMLElem
       type: 'button',
       dataset: { tipTitle: t('ms.dailyTipTitle'), tip: t('ms.dailyTip') },
       on: { click: actions.useDailySeed },
-    }, icon('seed'), `${t('ms.daily', { date: view.today })}${best && !best.won ? t('ms.dailyBest', { n: best.floors }) : ''}`, best?.won && icon('check')));
+    }, icon('seed'), `${t('ms.daily', { date: view.today })}${best && !best.won ? t('ms.dailyBest', { n: best.floors }) : ''}`, best?.won && icon('check'), best?.won && h('span', { class: 'sr-only', text: ` ${t('ms.win')}` })));
 }
 
 function records(meta: MetaState): HTMLElement {
@@ -97,7 +97,7 @@ function records(meta: MetaState): HTMLElement {
     h('h4', { text: t('ms.achievements', { done: meta.achievements.length, total: ACHIEVEMENTS.length }) }),
     ...ACHIEVEMENTS.map((a) => {
       const done = meta.achievements.includes(a.id);
-      return h('div', { class: `record-row${done ? ' done' : ''}` }, icon(done ? 'trophy' : 'lock'), h('b', { text: t(`ach.${a.id}.name` as I18nKey) }), h('span', { text: t(`ach.${a.id}.desc` as I18nKey) }));
+      return h('div', { class: `record-row${done ? ' done' : ''}` }, icon(done ? 'trophy' : 'lock'), h('b', { text: t(`ach.${a.id}.name` as I18nKey) }), h('span', { class: 'sr-only', text: `${t(done ? 'ms.done' : 'ms.open')}: ` }), h('span', { text: t(`ach.${a.id}.desc` as I18nKey) }));
     }));
   const history = h('div', { class: 'records-col' },
     h('h4', { text: t('ms.recentRuns') }),

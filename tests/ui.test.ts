@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, test, vi } from 'vitest';
-import { t as tr, type I18nKey } from '../src/i18n';
+import { setLang, t as tr, type I18nKey } from '../src/i18n';
 import { Announcer, trapTab } from '../src/ui/a11y';
 import { APP_STATES, canTransition, isInRun, type AppState } from '../src/ui/appState';
 import { buildCard } from '../src/ui/components/cards';
-import { buildBoardOverlay, describeBoard } from '../src/ui/components/hud';
+import { buildBoardOverlay, buildStats, describeBoard } from '../src/ui/components/hud';
 import { h } from '../src/ui/dom';
 import { GLOSSARY_KEYS, glossaryEntry, keywordize } from '../src/ui/glossary';
 import { resolveKey, type KeyContext } from '../src/ui/keyboard';
@@ -19,6 +19,7 @@ import { buildShopScreen } from '../src/ui/screens/shop';
 import { Tutorial, TUTORIAL_STEPS, stepAfterEvent } from '../src/ui/tutorial';
 import { TooltipManager, placeTooltip } from '../src/ui/tooltip';
 import { CombatSystem } from '../src/game/combat/CombatSystem';
+import type { EngineState } from '../src/game/combat/state';
 import { cardById } from '../src/game/cards/cardById';
 import { GAME_EVENTS } from '../src/game/data/events';
 import { defaultMeta } from '../src/game/meta/Meta';
@@ -206,7 +207,7 @@ describe('keywordize', () => {
 describe('card face', () => {
   test('is an accessible button with cost, text and lock reason', () => {
     const card = cardById('OP-002');
-    const el = buildCard({ card, shortcut: 2, disabled: true, reason: 'needs 3 CPU', unaffordable: true });
+    const el = buildCard({ card, shortcut: 2, disabled: true, tag: 'Common', spoken: 'Costs 35 cycles.', reason: 'needs 3 CPU', unaffordable: true });
     expect(el.tagName).toBe('BUTTON');
     expect((el as HTMLButtonElement).disabled).toBe(true);
     expect(el.dataset.cardId).toBe('OP-002');
@@ -214,6 +215,8 @@ describe('card face', () => {
     expect(label).toContain(card.name);
     expect(label).toContain(`costs ${card.cost} CPU`);
     expect(label).toContain('Locked: needs 3 CPU');
+    expect(label).toContain('Common. Enemy · range 1–3.');
+    expect(label).toContain('Costs 35 cycles.');
     expect(el.classList.contains('unaffordable')).toBe(true);
     expect(el.querySelector('.card-shortcut')?.textContent).toBe('2');
   });
@@ -222,6 +225,7 @@ describe('card face', () => {
     const el = buildCard({ card: cardById('OP-002'), preview: { damage: 6, armor: 0, heal: 0, selfDamage: 2, fizzles: false, hits: [], push: null } });
     expect(el.querySelectorAll('.kw[data-gloss="burn"]').length).toBeGreaterThan(0);
     expect([...el.querySelectorAll('.preview-chip')].map((c) => c.textContent)).toEqual(['DMG 6', 'SELF -2']);
+    expect(el.getAttribute('aria-label')).toContain('Now: 6 damage, You lose 2 HP.');
   });
 
   test('static cards (deck viewer) are not buttons and show counts', () => {
@@ -250,6 +254,40 @@ describe('board overlay', () => {
     expect(boxes).toHaveLength(1);
     expect(boxes[0].textContent).toContain('proc.leak');
     expect(boxes[0].textContent).not.toContain(snap.enemies[0].name);
+  });
+
+  const panels = (edit: (s: EngineState) => void) => {
+    const c = new CombatSystem({ seed: 'panel', encounterId: 'cron-d', playerStart: { q: 0, r: 1 }, enemyStart: { q: 0, r: 0 } });
+    const state = c.capture();
+    edit(state);
+    c.load(state);
+    return { snap: c.snapshot(), boxes: buildBoardOverlay(c.snapshot()).filter((e) => e.classList.contains('intent')) };
+  };
+
+  test('the announced HP loss counts armor, like the end turn button', () => {
+    const open = panels((s) => { s.combat.player.armor = 0; });
+    const hit = open.snap.intents.findIndex((i) => i.net > 0);
+    expect(open.boxes[hit].querySelector('.intent-result')?.textContent).toBe(`−${open.snap.intents[hit].net} HP`);
+    const safe = panels((s) => { s.combat.player.armor = 99; });
+    expect(safe.snap.intents[hit].total).toBeGreaterThan(0);
+    expect(safe.boxes[hit].querySelector('.intent-result')?.textContent).toBe('blocked');
+    // A status gets through although the damage does not.
+    const burning = { ...safe.snap, intents: safe.snap.intents.map((i) => ({ ...i, steps: [...i.steps, { type: 'status' as const, status: 'burn' as const, value: 2, duration: 2 }] })) };
+    expect(buildBoardOverlay(burning).filter((e) => e.classList.contains('intent'))[hit].querySelector('.intent-result')?.textContent).toBe('hits you');
+  });
+
+  test('the CPU of an enemy shows up when it was drained or a card in hand drains it', () => {
+    const chip = (edit: (s: EngineState) => void) => panels(edit).boxes[0].querySelector('.status-cpu')?.textContent;
+    expect(chip((s) => { s.combat.hand = []; })).toBeUndefined();
+    expect(chip((s) => { s.combat.hand = []; s.combat.enemies[0].cpu = 1; })).toMatch(/^CPU 1\//);
+    expect(chip((s) => { s.combat.hand = [{ ...cardById('OP-013'), uid: 'x' }]; })).toMatch(/^CPU /);
+  });
+
+  test('status chips use the names of the glossary', () => {
+    setLang('de');
+    const { snap } = panels((s) => { s.combat.player.statuses = [{ kind: 'shieldBreak', value: 1, duration: 2 }]; });
+    expect(buildStats(snap).querySelector('.status-chip')?.textContent).toBe('Schildbruch 1/2');
+    setLang('en');
   });
 
   test('the board description mentions both sides', () => {
@@ -283,6 +321,14 @@ describe('screens', () => {
     (screen.el.querySelector('.seed-input') as HTMLInputElement).value = 'abc';
     screen.el.querySelector('.seed-input')?.dispatchEvent(new Event('input'));
     expect(actions.setSeed).toHaveBeenCalledWith('abc');
+  });
+
+  test('achievements say in words whether they are done', () => {
+    const view = { meta: { ...defaultMeta(), achievements: ['first_boot'] }, savedRun: null, ascension: 0, seedText: '', today: '2026-10-16' };
+    const { el } = buildModuleSelect(view, { pick: noop, continueRun: noop, changeAscension: noop, setSeed: noop, useDailySeed: noop, openSettings: noop });
+    const rows = [...el.querySelectorAll('.records-col:first-child .record-row')].map((r) => r.textContent);
+    expect(rows[0]).toContain('done: ');
+    expect(rows[1]).toContain('open: ');
   });
 
   test('module select offers continue only with a saved run', () => {
@@ -362,6 +408,9 @@ describe('screens', () => {
     c.openShop();
     const screen = buildShopScreen(c.snapshot(), null, { buy: noop, removeCard: noop, cancelRemove: noop, leave: noop });
     expect(screen.el.querySelectorAll('.shop-item.unaffordable').length).toBe(c.snapshot().shopStock.length);
+    // Cards, relics and services all say what they cost.
+    const labels = [...screen.el.querySelectorAll('.shop-item > button')].map((b) => b.getAttribute('aria-label'));
+    c.snapshot().shopStock.forEach((item, i) => expect(labels[i]).toContain(`Costs ${item.price} cycles. Not enough cycles.`));
   });
 
   test('draft binds 1-3 and S', () => {
@@ -467,6 +516,22 @@ describe('tutorial', () => {
     expect(TUTORIAL_STEPS.map((s) => s.id)).toContain('end');
   });
 
+  test('touch screens get their own wording, others see key caps', () => {
+    const at = (id: string) => {
+      const t = new Tutorial(() => undefined);
+      t.start();
+      while (t.el.dataset.step !== id) t.next();
+      return t.el.querySelector('.tutorial-body') as HTMLElement;
+    };
+    expect([...at('hand').querySelectorAll('kbd')].map((k) => k.textContent)).toEqual(['1', '5']);
+    vi.stubGlobal('matchMedia', () => ({ matches: true }));
+    for (const { id, touch } of TUTORIAL_STEPS.filter((s) => s.touch)) {
+      expect(touch && at(id).textContent, id).not.toMatch(/\[|click|press \[|point at/i);
+      expect(at(id).querySelector('kbd'), id).toBeNull();
+    }
+    vi.unstubAllGlobals();
+  });
+
   test('next walks to the end and reports completion; skip reports abandonment', () => {
     const done = vi.fn();
     const t = new Tutorial(done);
@@ -513,6 +578,12 @@ describe('tutorial', () => {
 // ── Tooltips and accessibility helpers ────────────────────────────────────────
 
 describe('tooltip placement', () => {
+  test('a result label stays off the hexes it is about', () => {
+    const area = { left: 300, top: 200, width: 150, height: 120 };
+    expect(placeTooltip(area, { w: 120, h: 30 }, { w: 800, h: 600 }, 8, 10, true).y).toBe(160);
+    expect(placeTooltip({ ...area, top: 20 }, { w: 120, h: 30 }, { w: 800, h: 600 }, 8, 10, true).y).toBe(150);
+  });
+
   const viewport = { w: 800, h: 600 };
   const tip = { w: 200, h: 80 };
 

@@ -39,6 +39,7 @@ const SHORTCUTS: ReadonlyArray<[string, I18nKey]> = [
   ['[E]', 'help.k.end'],
   ['[Esc]', 'help.k.esc'],
   ['[D]', 'help.k.deck'],
+  ['[L]', 'help.k.log'],
   ['[1]–[5]', 'help.k.pick'],
   ['[A] [B] [C]', 'help.k.choice'],
   ['[S]', 'help.k.skip'],
@@ -57,7 +58,7 @@ export function buildHelp(close: () => void): HTMLElement {
     h('table', { class: 'help-table' },
       ...SHORTCUTS.map(([key, text]) => h('tr', null, h('td', null, ...withKeys(key)), h('td', { text: t(text) })))),
     h('p', { class: 'help-note', text: t('help.note') }),
-    h('button', { class: 'action-button', type: 'button', text: t('help.close'), on: { click: close } }));
+    h('button', { class: 'action-button', type: 'button', on: { click: close } }, ...withKeys(t('help.close'))));
 }
 
 // ── Confirmation ──────────────────────────────────────────────────────────────
@@ -75,7 +76,7 @@ export function buildConfirm(view: ConfirmView, close: () => void): HTMLElement 
     h('h2', { class: 'deck-viewer-title', id: 'modal-title', text: view.title }),
     h('p', { class: 'confirm-body', text: view.body }),
     h('div', { class: 'confirm-actions' },
-      h('button', { class: 'action-button', type: 'button', text: t('common.cancel'), dataset: { autofocus: '1' }, on: { click: close } }),
+      h('button', { class: 'action-button', type: 'button', dataset: { autofocus: '1' }, on: { click: close } }, ...withKeys(t('common.cancel'))),
       h('button', { class: 'action-button danger', type: 'button', text: view.confirmLabel, on: { click: () => { close(); view.onConfirm(); } } })));
 }
 

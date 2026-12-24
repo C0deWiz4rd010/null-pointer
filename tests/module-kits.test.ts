@@ -78,12 +78,12 @@ describe('ext4: journal', () => {
 
   test('rollback restores what the last enemy phase took, once per fight', () => {
     const c = fight('ext4');
-    expect(c.snapshot().ability.reason).toBe('nothing to restore');
+    expect(c.snapshot().ability.reason).toEqual({ code: 'nothingToRestore' });
     edit(c, (s) => { s.combat.player.hp = 50; s.combat.lastPhaseLoss = 13; });
     expect(c.useAbility()).toBe(true);
     expect(c.snapshot().player.hp).toBe(63);
     edit(c, (s) => { s.combat.abilityUses.round = 0; s.combat.player.cpu = 8; });
-    expect(c.snapshot().ability.reason).toBe('already used in this fight');
+    expect(c.snapshot().ability.reason).toEqual({ code: 'usedFight' });
   });
 });
 
@@ -130,7 +130,7 @@ test('bpf rolls a visible multiplier every round and can roll again', () => {
   const spare = c.fork();
   c.playCard('OP-002', { q: 0, r: 0 });
   expect(hp - c.snapshot().enemy.hp).toBe(Math.round(plain * roll));
-  expect(c.snapshot().ability.reason).toBe('multiplier already spent');
+  expect(c.snapshot().ability.reason).toEqual({ code: 'rollSpent' });
   expect(spare.useAbility()).toBe(true);
   expect(spare.capture().rng).not.toEqual(c.capture().rng);
 });
