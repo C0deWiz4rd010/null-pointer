@@ -111,4 +111,4 @@ Pushing to `main` runs lint, typecheck, unit tests, the build and the Playwright
 
 ## License
 
-MIT
+MIT, see [`LICENSE`](LICENSE).

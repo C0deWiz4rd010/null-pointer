@@ -6,6 +6,15 @@
 - Draft reroll for cycles (25, +15 per reroll; key `R`).
 - Fix: the 0x7F DEL field also removes the played card from the discard pile.
 - CI runs on Node 22.
+- Rules: 0x0D only bounces enemies that were pushed onto it, so no hex is safe from melee enemies any more; units never
+  share a hex; enemy armor protects during your turn; root holds minions; regen heals for its full duration; dead enemies
+  are not hit or counted twice; damage multipliers wait for the next damage card; `MEMORY_LEAK` works (+1 CPU);
+  0x7F deletes at most one card per combat and never below six cards; no shop on the second floor.
+- Enemy intents match what the enemy really does (walking, rooted, scheduled tasks, phase changes, denied armor).
+- Confirmation before a new run replaces a saved one and before spending Bug Bounty.
+- Fix: settings and help opened behind the start screen; several screens overflowed on phones; held keys ended several
+  turns; damaged saves could break a run; the offline version did not notice changed files.
+- MIT license file.
 
 ## [0.2.0] — 2026-10-23
 

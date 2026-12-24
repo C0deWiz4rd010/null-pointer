@@ -25,6 +25,7 @@ und welche Entscheidungen unterwegs gefallen sind.
 |---|---|
 | A Ausgangslage | erledigt |
 | B Fehler | erledigt |
+| C Absichern | erledigt (kein Release, das entscheidet der Auftraggeber) |
 
 ## A – Ausgangslage
 
@@ -62,8 +63,16 @@ Bot nach B (300 Läufe je Modul): netfilter 12,0 %, ext4 9,3 %, nvidia 48,3 %, w
 (vorher 19,7 %). Schwerer, weil Gegner-Rüstung jetzt wirkt und Nahkämpfer überall ankommen. Der Schadensfaktor bleibt bis H
 unverändert, dort wird ohnehin neu eingestellt.
 
+## C – Absichern
+
+- `tests/golden.test.ts`: 5 Module × 5 Seeds, eine Prüfsumme pro Zug über eine feste Feldliste (keine Texte, keine Log-Zeilen).
+  Neu aufnehmen nur nach gewollter Regeländerung: `UPDATE_GOLDEN=1 npx vitest run tests/golden.test.ts`.
+- Der Bot startet Läufe jetzt wie die App (`setSeed`, `setAscension`, `selectModule`), gleicher Seed heißt gleicher Lauf.
+- `LICENSE` (MIT, Inhaber wie im GitHub-Konto) und Changelog ergänzt.
+
 ## Offen für den Auftraggeber
 
+- Veröffentlichung: `main` ist noch v0.1.0. Ein Release als v0.2.1 ist jederzeit möglich.
 - Spielspaß (Tor 1) können nur Testspieler beurteilen.
 - Bildrate auf einem echten Mittelklasse-Handy.
 - Klang und Musik anhören.
