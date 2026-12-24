@@ -32,6 +32,8 @@ und welche Entscheidungen unterwegs gefallen sind.
 | G Abspielreihenfolge | erledigt |
 | H Kampfsystem | erledigt, bis auf Speichern mitten im Kampf |
 | J–L, R, T, U Grafik | erledigt, vorgezogen auf Wunsch des Auftraggebers („sieht so generisch aus“) |
+| M Modulfähigkeiten | erledigt |
+| N Bretter | erledigt |
 
 ## A – Ausgangslage
 
@@ -161,6 +163,39 @@ Die Richtung steht in [`BILDSPRACHE.md`](BILDSPRACHE.md): Man spielt im Rechner 
 - Abweichung vom Plan: keine Einzelteil-Animation je Figur. Figuren atmen, federn, springen vor und kippen als Ganzes.
   Das hält 19 Figuren bezahlbar; Signatur-Effekte je Karte kommen mit S.
 - CRT-Filter, Code-Regen und ASCII-Figuren sind gelöscht.
+
+## M – Modulfähigkeiten
+
+- Jedes Modul hat eine aktive Fähigkeit (Taste `Q`) und eine eigene passive. Werte stehen in `src/game/modules/moduleKits.ts`,
+  die Regeln in `CombatSystem.useAbility()`.
+- `netfilter` legt DROP-Fallen, `ext4` holt HP der letzten Gegnerphase zurück, `nvidia` halbiert Kosten und zahlt in der
+  nächsten Runde drauf, `wireguard` tauscht Plätze, `bpf` würfelt seinen Multiplikator neu.
+- Der Positions-Bot benutzt die Fähigkeiten.
+
+## N – Bretter
+
+- 8 Bretter mit je 19 Feldern in `src/game/data/boards.ts`, mit unterschiedlichen Spezialfeldern und Mauern. Jeder Run beginnt
+  auf `page-zero`. Die Verteilung hat einen eigenen Zufallsstrom, Gegner und Karten je Seed bleiben also gleich.
+- Mauern halten Schritte, Stöße und Reihenangriffe auf, Würfe fliegen darüber. Entfernungen für Schritte laufen um Mauern herum.
+- 4 neue Karten verändern das Brett: `POKE`, `MPROTECT`, `MEMSET`, `MUNMAP`.
+- Bot nach M und N (20 Läufe je Modul, also grob): netfilter 70 %, ext4 90 %, nvidia 75 %, wireguard 95 %, bpf 80 %,
+  ausgewichen 51 bis 74 %. Zu leicht; die Balance ist Schritt Q.
+- `RULES_VERSION` bleibt 2, weil diese Version noch nie veröffentlicht wurde.
+
+## Prüfung des neuen Looks
+
+Sechs unabhängige Prüfer (Code, Renderer, Aussehen Desktop und Handy, Spielgefühl, Barrierefreiheit) meldeten 71 Punkte, viele davon
+doppelt. Eine Gegenprüfung bestätigte alle bis auf einen, der im Spiel nicht erreichbar ist. Behoben sind vor allem:
+
+- **Layout:** Jede Fensterform hat ihr eigenes Kampf-Layout, auch das Handy quer. Der Kartenfächer schließt sich so weit, dass kein
+  Knopf verdeckt wird, und Karten passen ihren Text selbst ein. `e2e/layout.spec.ts` prüft das in acht Fenstergrößen.
+- **Touch:** Der erste Tipp auf ein Feld zeigt die Wirkung, der zweite führt sie aus. Langes Drücken erklärt ein Feld.
+- **Brett:** Das Modul steht als eigene Figur da (vorher immer `netfilter`), gültige Ziele sind klar markiert, geblockter Schaden,
+  Fehlschläge und Status sind sichtbar, Gegner fallen erst, wenn das Geschoss ankommt.
+- **Sprache:** Pläne, Sperrgründe und Status erscheinen in der gewählten Sprache. Englisch bleiben nur das Protokoll und die Namen der Aktionen.
+- **Bedienhilfen:** Protokoll mit `L`, sichtbarer Fokus auf hellen Flächen, gesprochene Preise und Reichweiten, „Effekte aus“ schaltet
+  auch die Oberfläche still.
+- Bewusst so gelassen: Die HP in den Tafeln fallen mit dem Ereignis, nicht erst beim Einschlag (rund 0,15 s Unterschied).
 
 ## Offen für den Auftraggeber
 

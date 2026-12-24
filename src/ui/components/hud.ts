@@ -1,5 +1,6 @@
 import { MODULES } from '../../game/run/modules';
 import { getEnemyInfo } from '../../game/combat/enemies';
+import { isHostile } from '../../game/combat/enemyPlans';
 import type { CombatSnapshot } from '../../game/combat/CombatSystem';
 import type { StatusKind } from '../../game/cards/types';
 import { ACTS } from '../../game/run/RunPlan';
@@ -7,16 +8,9 @@ import { enemyText, fieldDescription, moduleText, relicDescription } from '../..
 import { t, type I18nKey } from '../../i18n';
 import { figure, icon, relicPicture } from '../art/pictures';
 import { h } from '../dom';
+import { STATUS_GLOSS, describePlan, statusName } from '../engineText';
 
 type Fighter = CombatSnapshot['player'];
-
-const STATUS_GLOSS: Record<StatusKind, string> = {
-  burn: 'burn',
-  root: 'root',
-  vulnerable: 'vulnerable',
-  regen: 'regen',
-  shieldBreak: 'shieldbreak',
-};
 
 /** Archetype of a fighter in the active language. */
 export function fighterArchetype(fighter: Fighter): string {
@@ -53,14 +47,17 @@ export function buildBoot(snap: CombatSnapshot, onSettings: () => void): HTMLEle
       h('div', { class: 'encounter-label', text: t('hud.act', { act: snap.act + 1, floor: snap.encounterNumber, total: snap.maxEncounters }) }),
       h('ol', { class: 'track', aria: { hidden: true } }, ...pads)),
     buildRelics(snap),
-    h('div', { class: 'purse', tabIndex: 0, dataset: { gloss: 'cycles' } }, icon('cycles'), h('span', { text: t('hud.cycles', { n: snap.cycles }) })),
+    h('div', { class: 'round-row' },
+      snap.cardsPlayedThisTurn >= 2 && h('div', { class: 'combo-badge', tabIndex: 0, dataset: { gloss: 'chain' } }, h('span', { text: t('hud.chain') }), h('strong', { text: `×${snap.cardsPlayedThisTurn}` })),
+      h('div', { class: 'round-box' }, h('span', { text: t('hud.round') }), h('strong', { text: String(snap.round) }))),
+    h('div', { class: 'purse', tabIndex: 0, aria: { label: t('hud.cycles', { n: snap.cycles }) }, dataset: { gloss: 'cycles' } }, icon('cycles'), h('span', { class: 'purse-long', text: t('hud.cycles', { n: snap.cycles }) }), h('span', { class: 'purse-short', text: String(snap.cycles) })),
     h('button', { class: 'action-button icon-button', type: 'button', aria: { label: t('hud.settingsAria') }, dataset: { tipTitle: t('hud.settingsTipTitle'), tip: t('hud.settingsTip') }, on: { click: onSettings } }, icon('settings')),
   );
 }
 
 function statusChip(status: { kind: StatusKind; value: number; duration: number }): HTMLElement {
   return h('span', { class: `status-chip status-${status.kind}`, dataset: { gloss: STATUS_GLOSS[status.kind] }, tabIndex: 0 },
-    icon(status.kind), `${status.kind} ${status.value}/${status.duration}`);
+    icon(status.kind), `${statusName(status.kind)} ${status.value}/${status.duration}`);
 }
 
 function healthBar(fighter: Fighter, tone: 'player' | 'enemy'): HTMLElement {
@@ -69,9 +66,10 @@ function healthBar(fighter: Fighter, tone: 'player' | 'enemy'): HTMLElement {
     h('div', { class: `bar-fill ${tone}${percent < 25 ? ' low-hp' : ''}`, style: { width: `${percent}%` } }));
 }
 
-/** Everything that is attached to a fighter: armor, stack, statuses. */
-function attachments(fighter: Fighter): HTMLElement | null {
+/** Everything that is attached to a fighter: armor, stack, statuses, and the CPU of an enemy if it matters. */
+function attachments(fighter: Fighter, showCpu = false): HTMLElement | null {
   const chips = [
+    showCpu && h('span', { class: 'status-chip status-cpu', tabIndex: 0, dataset: { gloss: 'drain' } }, icon('cpu'), t('hud.cpu', { cpu: fighter.cpu, max: fighter.cpuMax })),
     fighter.armor > 0 && h('span', { class: 'status-chip status-armor', tabIndex: 0, dataset: { gloss: 'armor' } }, icon('armor'), `${t('hud.armor')} ${fighter.armor}`),
     fighter.stackCount > 0 && h('span', { class: 'status-chip status-stack', tabIndex: 0, dataset: { gloss: 'stack' } }, icon('stack'), `${t('hud.stack')} ${fighter.stackCount}`),
     ...fighter.statuses.map(statusChip),
@@ -111,41 +109,43 @@ export function buildLog(lines: string[]): HTMLElement {
   );
 }
 
-/** One enemy with what it announces. */
-function enemyPanel(enemy: Fighter, intent: CombatSnapshot['intents'][number] | undefined, acting: boolean): HTMLElement {
-  const { kind = 'idle', text = '…', aim = null, lands = false, total = 0 } = intent ?? {};
+/** One enemy with what it announces. `draining`: a card in hand takes CPU away, so the player needs to see it. */
+function enemyPanel(enemy: Fighter, intent: CombatSnapshot['intents'][number] | undefined, acting: boolean, draining: boolean): HTMLElement {
+  const { kind = 'idle', aim = null, lands = false, total = 0, net = 0 } = intent ?? {};
+  const text = intent ? describePlan(intent) : '…';
+  // Phones leave out the name of the action where its effect follows.
+  const named = text.includes(': ') ? intent?.label : undefined;
   const misses = aim !== null && !lands;
-  const result = !aim ? '' : !lands ? t('hud.misses') : total > 0 ? t('hud.hits', { n: total }) : t('hud.lands');
+  // Burn and the like get through armor.
+  const effects = intent?.steps.some((step) => step.type !== 'attack' && isHostile(step));
+  const result = !aim ? '' : !lands ? t('hud.misses') : net > 0 ? t('hud.hits', { n: net }) : total > 0 && !effects ? t('hud.blocked') : t('hud.lands');
   const classes = ['intent', `intent-${kind}`, misses && 'intent-missing', enemy.phaseTwo && 'intent-p2', acting && 'intent-acting'].filter(Boolean).join(' ');
-  return h('article', { class: classes, tabIndex: 0, dataset: { gloss: 'intent' }, aria: { label: `${t('hud.fighterAria', { label: t('hud.enemy'), name: enemy.name, hp: enemy.hp, max: enemy.maxHp, armor: enemy.armor })}. ${t('hud.intentAria', { name: enemy.name, kind: t(`hud.kind.${kind}` as I18nKey), text: result ? `${text}. ${result}` : text })}` } },
+  return h('article', { class: classes, tabIndex: 0, dataset: { gloss: 'intent' }, aria: { label: `${t('hud.fighterAria', { label: t('hud.enemy'), name: enemy.name, hp: enemy.hp, max: enemy.maxHp, armor: enemy.armor })}${enemy.phaseTwo ? `, ${t('hud.phase2')}` : ''}. ${t('hud.intentAria', { name: enemy.name, kind: t(`hud.kind.${kind}` as I18nKey), text: result ? `${text}. ${result}` : text })}` } },
     figure(enemy.id, 'portrait'),
     h('div', { class: 'intent-body' },
       h('div', { class: 'intent-head' }, h('h3', { class: 'fighter-name', text: enemy.name }), enemy.phaseTwo && h('span', { class: 'phase-two-badge', dataset: { gloss: 'phase2' }, text: t('hud.phase2') }), h('span', { class: 'intent-hp', text: `${enemy.hp}/${enemy.maxHp}` })),
       healthBar(enemy, 'enemy'),
-      h('div', { class: 'intent-plan' }, icon(kind, 'intent-icon'), h('span', { class: 'intent-text', text }), result && h('strong', { class: 'intent-result', text: result }))),
-    attachments(enemy));
+      h('div', { class: 'intent-plan' }, icon(kind, 'intent-icon'), h('span', { class: 'intent-text' }, named && h('span', { class: 'intent-label', text: `${named}: ` }), named ? text.slice(named.length + 2) : text), result && h('strong', { class: 'intent-result', text: result }))),
+    attachments(enemy, draining || enemy.cpu < enemy.cpuMax));
 }
 
-/** Round, chain and one panel per living enemy. */
+/** One panel per living enemy. */
 export function buildBoardOverlay(snap: CombatSnapshot, acting: string | null = null): HTMLElement[] {
-  return [
-    h('div', { class: 'round-row' },
-      h('div', { class: 'round-box' }, h('span', { text: t('hud.round') }), h('strong', { text: String(snap.round) })),
-      snap.cardsPlayedThisTurn >= 2 && h('div', { class: 'combo-badge', tabIndex: 0, dataset: { gloss: 'chain' } }, h('span', { text: t('hud.chain') }), h('strong', { text: `×${snap.cardsPlayedThisTurn}` }))),
-    ...snap.enemies.filter((e) => e.hp > 0).map((e) => enemyPanel(e, snap.intents.find((i) => i.uid === e.uid), e.uid === acting)),
-  ];
+  const draining = snap.hand.some((card) => card.effects.some((e) => e.type === 'enemyCpuLoss'));
+  return snap.enemies.filter((e) => e.hp > 0).map((e) => enemyPanel(e, snap.intents.find((i) => i.uid === e.uid), e.uid === acting, draining));
 }
 
 /** The announced action of one enemy. */
 export function intentText(snap: CombatSnapshot, uid: string): string {
-  return snap.intents.find((i) => i.uid === uid)?.text ?? '…';
+  const intent = snap.intents.find((i) => i.uid === uid);
+  return intent ? describePlan(intent) : '…';
 }
 
 /** Plain-language summary of the board for screen readers (the canvas has no text of its own). */
 export function describeBoard(snap: CombatSnapshot): string {
   const enemies = snap.enemies
     .filter((e) => e.hp > 0)
-    .map((e) => t('hud.boardEnemy', { name: e.name, x: e.position.q, y: e.position.r, hp: e.hp, max: e.maxHp, intent: intentText(snap, e.uid) }));
+    .map((e) => t('hud.boardEnemy', { name: e.phaseTwo ? `${e.name} (${t('hud.phase2')})` : e.name, x: e.position.q, y: e.position.r, hp: e.hp, max: e.maxHp, intent: intentText(snap, e.uid) }));
   return t('hud.boardIntro', { x: snap.player.position.q, y: snap.player.position.r, hp: snap.player.hp, max: snap.player.maxHp, armor: snap.player.armor })
     + (enemies.length > 0 ? t('hud.boardEnemies', { list: enemies.join('; ') }) : t('hud.boardNone'));
 }

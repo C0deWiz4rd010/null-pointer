@@ -10,6 +10,8 @@ export interface HexLayout {
   centerX: number;
   centerY: number;
   radius: number;
+  /** Upper edge of the part of the canvas that nothing covers. */
+  top: number;
 }
 
 /** Space at the edges of the canvas that is covered by the page. */
@@ -27,8 +29,9 @@ export const TILT = 0.75;
 
 // What the board (`new HexGrid(2)`) needs around its centre, in hex radii. Figures rise above the last row.
 const HALF_WIDTH = 4.45;
-const ABOVE = 3.75;
-const BELOW = 3.25;
+// Below the last row are the HP bar and the status tokens of a figure.
+const ABOVE = 3.95;
+const BELOW = 3.45;
 
 /** Fits the pointy-top board into the part of the canvas that is not covered. */
 export function computeLayout(width: number, height: number, insets: Insets = NO_INSETS): HexLayout {
@@ -36,7 +39,7 @@ export function computeLayout(width: number, height: number, insets: Insets = NO
   const h = Math.max(1, height - insets.top - insets.bottom);
   const radius = Math.max(16, Math.min(w / (2 * HALF_WIDTH), h / (ABOVE + BELOW), 120));
   const slack = Math.max(0, h - radius * (ABOVE + BELOW));
-  return { centerX: insets.left + w / 2, centerY: insets.top + slack / 2 + radius * ABOVE, radius };
+  return { centerX: insets.left + w / 2, centerY: insets.top + slack / 2 + radius * ABOVE, radius, top: insets.top };
 }
 
 export function axialToPixel(pos: HexPos, layout: HexLayout): Point {

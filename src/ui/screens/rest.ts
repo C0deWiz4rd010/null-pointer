@@ -49,7 +49,7 @@ export function buildRestScreen(view: RestView, actions: RestActions): Screen {
       h('div', { class: 'event-body' }, ...withKeys(t('rest.pickBody'))),
       h('div', { class: 'shop-remove-list' },
         ...view.upgradeable.map((card) => pickCard(card, t('rest.upgradeAria', { name: card.name, desc: cardDescription(card) }), () => actions.upgrade(card.id)))),
-      h('button', { class: 'action-button', type: 'button', text: t('common.back'), on: { click: actions.cancelPick } }),
+      h('button', { class: 'action-button', type: 'button', on: { click: actions.cancelPick } }, ...withKeys(t('common.back'))),
     );
     return { el, keys: { escape: actions.cancelPick } };
   }

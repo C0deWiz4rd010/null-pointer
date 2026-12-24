@@ -6,7 +6,7 @@ import { ICONS } from '../ui/art/icons';
 export const FRAME = {
   figure: { width: 2.4, anchorY: 1 - 0.62 / 2.7 },
   tile: { width: 1.9, anchorY: 0.4899 },
-  board: { width: 27, anchorY: 0.5145 },
+  board: { width: 27, height: 15.5, anchorY: 0.5145 },
 } as const;
 
 const loaded = new Map<string, Texture>();

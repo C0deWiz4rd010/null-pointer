@@ -8,12 +8,13 @@ import type { Effects } from './Effects';
 import { TILT, axialToPixel, type HexLayout, type Point } from './hexGeometry';
 import { FRAME, artTexture, figureHeight, iconTexture } from './textures';
 import { COLOR, FONT } from './theme';
+import { DIMMED } from './Tiles';
 import { damp, easeInOutQuad, easeOutCubic, pulse, type TweenPool } from './tween';
 
 type FighterSnapshot = CombatSnapshot['player'];
 type Intent = CombatSnapshot['intents'][number];
 
-interface FigureView {
+export interface FigureView {
   uid: string;
   art: string;
   isPlayer: boolean;
@@ -31,26 +32,42 @@ interface FigureView {
   statuses: Container;
   intent: Container;
   pos: HexPos;
+  /** Where it is drawn, in hex coordinates: between two hexes during a hop. */
+  at: HexPos;
+  /** The same place on the canvas. */
   x: number;
   y: number;
+  /** Offsets in hex radii, so that a new layout cannot tear them apart. */
   lift: number;
   lungeX: number;
   lungeY: number;
   lean: number;
+  /** Counts hops and lunges: a tween whose number is no longer the last one has nothing to say. */
+  hops: number;
+  lunges: number;
+  /** Blows on their way to it. Its HP and its fall wait for them. */
+  holds: number;
+  due: { hp: number; armor: number } | null;
+  dying: boolean;
+  after: Array<() => void>;
   hp: number;
   maxHp: number;
   hpShown: number;
   armor: number;
   flashLeft: number;
   phase: number;
+  /** Bottom of the bubble above its foot, and half its size. */
+  bubble: { y: number; w: number; h: number };
   scale: number;
   key: string;
 }
 
-const STATUS_COLOR: Record<StatusKind, number> = { burn: 0xff7a2f, root: 0x9a8f6a, vulnerable: 0xf0b79c, regen: COLOR.mint, shieldBreak: COLOR.steel };
+export const STATUS_COLOR: Record<StatusKind, number> = { burn: 0xff7a2f, root: 0x9a8f6a, vulnerable: 0xf0b79c, regen: COLOR.mint, shieldBreak: COLOR.steel };
 const INTENT_COLOR: Record<IntentKind, number> = { attack: COLOR.danger, debuff: 0xc79bff, defend: COLOR.steel, move: COLOR.silk, idle: COLOR.muted };
 
-
+/** Top and height of the HP bar below the foot of a figure. */
+const BAR_Y = 0.5;
+const barHeight = (radius: number): number => Math.max(8, radius * 0.17);
 
 /** The rendered figures with their shadows, bars, statuses and announcements. */
 export class Figures {
@@ -58,8 +75,10 @@ export class Figures {
   readonly layer = new Container();
   /** Bars and announcements, never hidden behind a figure. */
   readonly plates = new Container();
+  /** What the enemies announce, above everything else on the board. */
+  readonly bubbles = new Container();
   readonly views = new Map<string, FigureView>();
-  private layout: HexLayout = { centerX: 0, centerY: 0, radius: 0 };
+  private layout: HexLayout = { centerX: 0, centerY: 0, radius: 0, top: 0 };
   private fx: FxLevel = 'full';
   private textScale = 1;
 
@@ -75,8 +94,7 @@ export class Figures {
     this.textScale = scale;
   }
 
-  sync(snapshot: CombatSnapshot, layout: HexLayout): void {
-    const moved = layout !== this.layout;
+  sync(snapshot: CombatSnapshot, layout: HexLayout, validTargets: readonly HexPos[] = []): void {
     this.layout = layout;
     const seen = new Set<string>();
     const living = [snapshot.player, ...snapshot.enemies.filter((e) => e.hp > 0)];
@@ -86,43 +104,73 @@ export class Figures {
       // Uids start over in every fight, so the picture is part of the key.
       const key = `${fighter.uid}:${art}`;
       seen.add(key);
-      const target = axialToPixel(fighter.position, layout);
       let view = this.views.get(key);
       if (!view) {
         view = this.create(fighter, art, isPlayer);
-        Object.assign(view, target);
         this.views.set(key, view);
         this.appear(view);
-      } else if (moved || this.fx === 'off') {
-        Object.assign(view, target);
       } else if (!sameHex(view.pos, fighter.position)) {
-        this.hop(view, target);
+        this.hop(view, fighter.position);
       }
       view.pos = { ...fighter.position };
-      view.hp = fighter.hp;
       view.maxHp = fighter.maxHp;
-      view.armor = fighter.armor;
+      view.dying = false;
+      if (view.holds > 0) view.due = { hp: fighter.hp, armor: fighter.armor };
+      else { view.hp = fighter.hp; view.armor = fighter.armor; }
       if (this.fx === 'off' || view.hpShown < 0) view.hpShown = view.hp;
-      this.dress(view, fighter, snapshot.intents.find((i) => i.uid === fighter.uid));
+      const dim = !isPlayer && validTargets.length > 0 && !validTargets.some((hex) => sameHex(hex, fighter.position));
+      this.dress(view, fighter, snapshot.intents.find((i) => i.uid === fighter.uid), dim);
       this.drawBar(view);
       this.place(view, 0);
     }
     for (const [key, view] of [...this.views]) {
       if (seen.has(key)) continue;
-      this.views.delete(key);
-      this.fall(view);
+      view.dying = true;
+      if (view.holds === 0) this.remove(key, view);
     }
   }
 
-  at(pos: HexPos): FigureView | undefined {
-    return [...this.views.values()].find((v) => sameHex(v.pos, pos));
+  find(uid: string): FigureView | undefined {
+    return [...this.views.values()].find((v) => v.uid === uid);
   }
 
-  /** Middle of the body of a figure, or of the air above an empty hex. */
-  chest(pos: HexPos): Point {
+  /** Middle of the body of a figure that stands on `pos`. */
+  chest(view: FigureView, pos: HexPos): Point {
     const p = axialToPixel(pos, this.layout);
-    const view = this.at(pos);
-    return { x: p.x, y: p.y - this.layout.radius * (view ? figureHeight(view.art) * 0.5 : 0.3) };
+    return { x: p.x, y: p.y - this.layout.radius * figureHeight(view.art) * 0.5 };
+  }
+
+  /** A blow is on its way: HP and fall of the figure wait until the returned function is called. */
+  hold(view: FigureView): () => void {
+    view.holds += 1;
+    return () => {
+      view.holds -= 1;
+      if (view.holds > 0) return;
+      if (view.due) Object.assign(view, view.due);
+      view.due = null;
+      this.drawBar(view);
+      for (const run of view.after.splice(0)) run();
+      if (view.dying) this.remove(`${view.uid}:${view.art}`, view);
+    };
+  }
+
+  /** Runs `run` when no blow is on its way to the figure any more. */
+  whenHit(view: FigureView, run: () => void): void {
+    if (view.holds > 0) view.after.push(run);
+    else run();
+  }
+
+  /** Values after one of several blows. */
+  wound(view: FigureView, hp: number, armor: number): void {
+    if (view.holds === 0) return;
+    Object.assign(view, { hp, armor });
+    this.drawBar(view);
+  }
+
+  /** Takes every figure off the board at once. */
+  reset(): void {
+    for (const view of this.views.values()) this.destroy(view);
+    this.views.clear();
   }
 
   /** The hex of the front figure whose body is at this point. */
@@ -132,26 +180,24 @@ export class Figures {
     return hits.sort((a, b) => b.y - a.y)[0]?.pos ?? null;
   }
 
-  strike(pos: HexPos): void {
-    const view = this.at(pos);
-    if (!view) return;
-    view.flashLeft = 1;
+  /** Shakes a figure that was hit. `flash`: it also lights up. */
+  strike(view: FigureView, flash: boolean): void {
+    if (flash) view.flashLeft = 1;
     if (this.fx !== 'off') this.tweens.add(260, (t) => { view.lean = Math.sin(t * Math.PI * 3) * 0.09 * (1 - t); }, () => { view.lean = 0; });
   }
 
-  /** Throws the figure at a hex and back. Returns where it stands. */
-  lunge(uid: string, targetPos: HexPos): FigureView | undefined {
-    const view = [...this.views.values()].find((v) => v.uid === uid);
-    if (!view || this.fx === 'off') return view;
-    const target = axialToPixel(targetPos, this.layout);
+  /** Throws the figure at a point and back. */
+  lunge(view: FigureView, target: Point): void {
+    if (this.fx === 'off') return;
     const [dx, dy] = [target.x - view.x, target.y - view.y];
-    const reach = this.layout.radius * 0.42 / (Math.hypot(dx, dy) || 1);
+    const reach = 0.42 / (Math.hypot(dx, dy) || 1);
+    const id = view.lunges += 1;
     this.tweens.add(230, (t) => {
+      if (view.lunges !== id) return;
       view.lungeX = dx * reach * pulse(t);
       view.lungeY = dy * reach * pulse(t);
-      view.lift = this.layout.radius * 0.18 * pulse(t);
-    }, () => { view.lungeX = 0; view.lungeY = 0; view.lift = 0; });
-    return view;
+      view.lift = 0.18 * pulse(t);
+    });
   }
 
   update(dt: number, time: number): void {
@@ -168,15 +214,15 @@ export class Figures {
   /** Puts everything at its final place (effects off, fight over). */
   snap(): void {
     for (const view of this.views.values()) {
-      Object.assign(view, axialToPixel(view.pos, this.layout), { lift: 0, lungeX: 0, lungeY: 0, lean: 0, scale: 1, hpShown: view.hp, flashLeft: 0 });
+      Object.assign(view, { at: { ...view.pos }, lift: 0, lungeX: 0, lungeY: 0, lean: 0, scale: 1, hpShown: view.hp, flashLeft: 0 });
       view.container.alpha = 1;
-      view.plate.alpha = 1;
+      view.plate.alpha = view.intent.alpha = 1;
       this.drawBar(view);
       this.place(view, 0);
     }
   }
 
-  private create({ uid }: FighterSnapshot, art: string, isPlayer: boolean): FigureView {
+  private create({ uid, position }: FighterSnapshot, art: string, isPlayer: boolean): FigureView {
     const container = new Container();
     const [shadow, aura, bar] = [new Graphics(), new Graphics(), new Graphics()];
     const [body, flash] = [new Sprite(), new Sprite()];
@@ -188,23 +234,25 @@ export class Figures {
     const hpText = new Text('', { fontFamily: FONT, fontWeight: '700', fontSize: 14, fill: COLOR.white, stroke: COLOR.ground, strokeThickness: 3, lineJoin: 'round' });
     hpText.anchor.set(0.5);
     const [plate, statuses, intent] = [new Container(), new Container(), new Container()];
-    plate.addChild(bar, hpText, statuses, intent);
+    plate.addChild(bar, hpText, statuses);
     this.shadows.addChild(shadow, aura);
     this.layer.addChild(container);
     this.plates.addChild(plate);
+    this.bubbles.addChild(intent);
     return {
       uid, art, isPlayer, container, shadow, aura, body, flash, plate, bar, hpText, statuses, intent,
-      pos: { q: 0, r: 0 }, x: 0, y: 0, lift: 0, lungeX: 0, lungeY: 0, lean: 0,
+      pos: { ...position }, at: { ...position }, x: 0, y: 0, lift: 0, lungeX: 0, lungeY: 0, lean: 0, hops: 0, lunges: 0,
+      holds: 0, due: null, dying: false, after: [], bubble: { y: 0, w: 0, h: 0 },
       hp: 0, maxHp: 1, hpShown: -1, armor: 0, flashLeft: 0, phase: Math.random() * Math.PI * 2, scale: 1, key: '',
     };
   }
 
   /** Redraws what only changes with status, phase, announcement or size. */
-  private dress(view: FigureView, f: FighterSnapshot, intent: Intent | undefined): void {
+  private dress(view: FigureView, f: FighterSnapshot, intent: Intent | undefined, dim: boolean): void {
     const r = this.layout.radius;
     const active = f.statuses.filter((s) => s.value > 0);
     const texture = artTexture(view.art);
-    const key = [r, this.textScale, f.phaseTwo, active.map((s) => `${s.kind}${s.value}/${s.duration}`), intent && [intent.kind, intent.lands, intent.total, intent.aim?.mode], Boolean(texture)].join('|');
+    const key = [r, this.textScale, f.phaseTwo, active.map((s) => `${s.kind}${s.value}/${s.duration}`), intent && [intent.kind, intent.lands, intent.total, intent.aim?.mode], Boolean(texture), dim].join('|');
     if (key === view.key) return;
     view.key = key;
 
@@ -213,7 +261,7 @@ export class Figures {
       if (texture) sprite.texture = texture;
       sprite.scale.set(size);
     }
-    view.body.tint = f.phaseTwo ? 0xffc2b0 : COLOR.white;
+    view.body.tint = dim ? DIMMED : f.phaseTwo ? 0xffc2b0 : COLOR.white;
 
     view.shadow.clear();
     for (const [grow, alpha] of [[1.18, 0.12], [1.06, 0.18], [0.96, 0.3]]) view.shadow.beginFill(0x0a0412, alpha).drawEllipse(r * 0.07, r * 0.07, r * 0.64 * grow, r * 0.64 * grow * TILT).endFill();
@@ -233,7 +281,7 @@ export class Figures {
       g.x = (i - (active.length - 1) / 2) * token * 2.2;
       view.statuses.addChild(g);
     });
-    view.statuses.y = r * 0.74;
+    view.statuses.y = r * BAR_Y + barHeight(r) + token + 2;
 
     this.drawIntent(view, intent);
   }
@@ -263,15 +311,15 @@ export class Figures {
       .drawRoundedRect(-w / 2, -h / 2, w, h, h * 0.28).endFill().lineStyle()
       .beginFill(colour, misses ? 0.5 : 1).drawPolygon([-h * 0.18, h / 2, h * 0.18, h / 2, 0, h * 0.72]).endFill();
     view.intent.addChild(bubble, icon, text);
-    view.intent.y = -r * (figureHeight(view.art) + 0.12) - h / 2;
+    view.bubble = { y: r * (figureHeight(view.art) + 0.12) + h / 2, w: w / 2, h: h / 2 };
     // A crossed-out hit: it goes past you.
     if (misses) view.intent.addChild(new Graphics().lineStyle(2.5, COLOR.mint, 0.9).moveTo(-w / 2 + 3, h / 2 - 3).lineTo(w / 2 - 3, -h / 2 + 3));
   }
 
   private drawBar(view: FigureView): void {
     const r = this.layout.radius;
-    const [w, h] = [r * 1.15, Math.max(8, r * 0.17)];
-    const y = r * 0.5;
+    const [w, h] = [r * 1.15, barHeight(r)];
+    const y = r * BAR_Y;
     const part = (value: number) => Math.max(0, Math.min(1, value / Math.max(1, view.maxHp))) * (w - 4);
     const colour = view.isPlayer ? COLOR.mint : COLOR.danger;
     const g = view.bar.clear().beginFill(COLOR.ground, 0.95).drawRoundedRect(-w / 2, y, w, h, h / 2).endFill();
@@ -299,12 +347,14 @@ export class Figures {
   }
 
   private place(view: FigureView, time: number): void {
-    const { container, body, flash, shadow, aura, plate } = view;
+    const { container, body, flash, shadow, aura, plate, intent, bubble } = view;
+    const r = this.layout.radius;
     const lively = this.fx === 'full';
     const breath = lively ? Math.sin(time * 2.1 + view.phase) : 0;
-    const x = view.x + view.lungeX;
-    const y = view.y + view.lungeY;
-    container.position.set(x, y - view.lift);
+    Object.assign(view, axialToPixel(view.at, this.layout));
+    const x = view.x + view.lungeX * r;
+    const y = view.y + view.lungeY * r;
+    container.position.set(x, y - view.lift * r);
     container.scale.set(view.scale);
     container.zIndex = y;
     const size = Math.abs(body.scale.x);
@@ -313,50 +363,58 @@ export class Figures {
       sprite.rotation = view.lean;
     }
     flash.alpha = view.flashLeft * 0.85;
-    const raised = Math.min(1, view.lift / (this.layout.radius || 1));
+    const raised = Math.min(1, view.lift);
     shadow.position.set(x, y);
     shadow.scale.set(view.scale * (1 - raised * 0.4));
     aura.position.set(x, y);
     aura.scale.set(view.scale);
     aura.alpha = lively ? 0.75 + Math.sin(time * 3 + view.phase) * 0.25 : 0.9;
     plate.position.set(x, y);
-    view.intent.x = 0;
-    view.intent.pivot.y = lively ? Math.sin(time * 2.1 + view.phase + 1) * 2 : 0;
+    // A tall figure in the last row reaches under the top bar: its bubble moves down, beside the head.
+    const top = y - bubble.y;
+    const lowest = this.layout.top + bubble.h + 6;
+    const beside = Math.min(1, Math.max(0, lowest - top) / (r * 0.5 || 1));
+    intent.position.set(x + beside * (r * 0.42 + bubble.w), Math.max(top, lowest));
+    intent.pivot.y = lively ? Math.sin(time * 2.1 + view.phase + 1) * 2 : 0;
   }
 
-  private hop(view: FigureView, target: Point): void {
-    const from = { x: view.x, y: view.y };
-    const height = this.layout.radius * 0.4;
+  private hop(view: FigureView, target: HexPos): void {
+    const from = view.at;
+    const id = view.hops += 1;
+    if (this.fx === 'off') { view.at = { ...target }; return; }
     this.tweens.add(260, (t) => {
-      view.x = from.x + (target.x - from.x) * t;
-      view.y = from.y + (target.y - from.y) * t;
-      view.lift = height * pulse(t);
-    }, () => { view.lift = 0; }, easeInOutQuad);
+      if (view.hops !== id) return;
+      view.at = { q: from.q + (target.q - from.q) * t, r: from.r + (target.r - from.r) * t };
+      view.lift = 0.4 * pulse(t);
+    }, undefined, easeInOutQuad);
   }
 
   /** Drops onto the board from above. */
   private appear(view: FigureView): void {
     if (this.fx === 'off') return;
-    const height = this.layout.radius * 1.6;
     view.container.alpha = 0;
-    view.plate.alpha = 0;
+    view.plate.alpha = view.intent.alpha = 0;
     view.scale = 0.7;
     this.tweens.add(380, (t) => {
-      view.lift = height * (1 - t) ** 2;
+      view.lift = 1.6 * (1 - t) ** 2;
       view.scale = 0.7 + 0.3 * t;
       view.container.alpha = Math.min(1, t * 2);
-      view.plate.alpha = t;
+      view.plate.alpha = view.intent.alpha = t;
     }, () => { view.scale = 1; view.lift = 0; }, easeOutCubic);
   }
 
+  private destroy(view: FigureView): void {
+    for (const part of [view.container, view.shadow, view.aura, view.plate, view.intent]) part.destroy({ children: true });
+  }
+
   /** Tips over and breaks into parts. */
-  private fall(view: FigureView): void {
-    const finish = () => {
-      for (const part of [view.container, view.shadow, view.aura, view.plate]) part.destroy({ children: true });
-    };
-    if (this.fx === 'off') { finish(); return; }
-    view.plate.visible = false;
+  private remove(key: string, view: FigureView): void {
+    this.views.delete(key);
+    if (this.fx === 'off') { this.destroy(view); return; }
+    view.plate.visible = view.intent.visible = false;
     view.aura.visible = false;
+    this.effects.ring(view, COLOR.danger, this.layout.radius, 1.3);
+    this.effects.shake(5);
     this.effects.burst({ x: view.x, y: view.y - this.layout.radius * 0.6 }, COLOR.danger, Math.round(10 + 22 * figureHeight(view.art)), 190);
     this.tweens.add(420, (t) => {
       view.body.tint = 0x7a6a8a;
@@ -365,6 +423,6 @@ export class Figures {
       view.container.alpha = 1 - t ** 3;
       view.shadow.alpha = 1 - t;
       this.place(view, 0);
-    }, finish, easeInOutQuad);
+    }, () => this.destroy(view), easeInOutQuad);
   }
 }

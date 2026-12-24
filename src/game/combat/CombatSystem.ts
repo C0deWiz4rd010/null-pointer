@@ -41,9 +41,17 @@ import { MODULES } from '../run/modules';
 import { RULES_VERSION } from '../run/rules';
 import { parseRunSave, type RunSave } from '../run/runSave';
 
+/** Why a card or an ability cannot be used right now. The interface puts it into words. */
+export type LockReason =
+  | { code: 'over' | 'rooted' | 'noHex' | 'noTarget' | 'usedRound' | 'usedFight' | 'nothingToRestore' | 'rollSpent' }
+  /** `cpuDoubled`: field 0x80 is what makes it this expensive. */
+  | { code: 'cpu' | 'cpuDoubled'; need: number }
+  /** No enemy between these distances. */
+  | { code: 'range'; min: number; max: number };
+
 export interface CardPlayability {
   canPlay: boolean;
-  reason: string | null;
+  reason: LockReason | null;
   /** What the card costs right now. */
   cost: number;
 }
@@ -56,7 +64,7 @@ export type DraftItem =
 
 // ── Combat Snapshot ───────────────────────────────────────────────────────────
 
-/** An announced plan with the enemy it belongs to and its terminal text. */
+/** An announced plan with the enemy it belongs to and its text in the log language. */
 export interface EnemyIntent extends EnemyPlan {
   uid: string;
   text: string;
@@ -64,6 +72,8 @@ export interface EnemyIntent extends EnemyPlan {
   lands: boolean;
   /** Damage it would do then, all hits together, before the player's armor. */
   total: number;
+  /** HP the player would lose to it then, after armor. */
+  net: number;
   /** What standing on each of `aim.cells` would cost (fixed attacks only). */
   damageAt: number[];
 }
@@ -118,7 +128,7 @@ export interface AbilityState extends Ability {
   moduleId: string;
   ready: boolean;
   /** Why it cannot be used right now. */
-  reason: string | null;
+  reason: LockReason | null;
   /** Hexes it can be aimed at. */
   targets: HexPos[];
   /** The number behind it: rolled multiplier, HP to restore, rules on the board. */
@@ -907,7 +917,7 @@ export class CombatSystem {
 
     const playability = this.evaluateCardPlayability(card);
     if (!playability.canPlay) {
-      this.pushLog(`Rule fault :: ${card.name} ${playability.reason?.toLowerCase() ?? 'unavailable'}.`);
+      this.pushLog(`Rule fault :: ${card.name} cannot be played (${playability.reason?.code ?? 'unavailable'}).`);
       return;
     }
 
@@ -1061,14 +1071,14 @@ export class CombatSystem {
     }
   }
 
-  private abilityFault(targets: HexPos[]): string | null {
+  private abilityFault(targets: HexPos[]): LockReason | null {
     const { ability } = this;
-    if (this.outcome !== 'ongoing') return 'combat is over';
-    if (this.combat.abilityUses[ability.limit] > 0) return ability.limit === 'round' ? 'ready again next round' : 'already used in this fight';
-    if (this.player.cpu < ability.cost) return `needs ${ability.cost} CPU`;
-    if (ability.aim && targets.length === 0) return 'no target in range';
-    if (this.run.moduleId === 'ext4' && this.abilityValue() === 0) return 'nothing to restore';
-    if (this.run.moduleId === 'bpf' && this.abilityValue() === null) return 'multiplier already spent';
+    if (this.outcome !== 'ongoing') return { code: 'over' };
+    if (this.combat.abilityUses[ability.limit] > 0) return { code: ability.limit === 'round' ? 'usedRound' : 'usedFight' };
+    if (this.player.cpu < ability.cost) return { code: 'cpu', need: ability.cost };
+    if (ability.aim && targets.length === 0) return { code: 'noTarget' };
+    if (this.run.moduleId === 'ext4' && this.abilityValue() === 0) return { code: 'nothingToRestore' };
+    if (this.run.moduleId === 'bpf' && this.abilityValue() === null) return { code: 'rollSpent' };
     return null;
   }
 
@@ -1688,13 +1698,15 @@ export class CombatSystem {
     return this.enemies.filter((e) => e.hp > 0).map((enemy) => {
       const plan = halted ? haltedPlan(this.isPhaseTwo(enemy)) : this.planFor(enemy);
       const attack = plan.steps.find((s) => s.type === 'attack');
+      const hits = events.flatMap((e) => (e.type === 'hit' && e.target === this.player.uid && e.actor === enemy.uid && e.cause.kind === 'enemy' ? [e] : []));
       const acts = events.some((e) => e.type === 'action' && e.target === enemy.uid);
       return {
         ...plan,
         uid: enemy.uid,
         text: planText(plan),
         lands: acts && plan.aim !== null && plan.steps.some(isHostile) && !events.some((e) => e.type === 'miss' && e.target === enemy.uid),
-        total: events.reduce((sum, e) => sum + (e.type === 'hit' && e.target === this.player.uid && e.actor === enemy.uid && e.cause.kind === 'enemy' ? e.raw : 0), 0),
+        total: hits.reduce((sum, hit) => sum + hit.raw, 0),
+        net: hits.reduce((sum, hit) => sum + hit.net, 0),
         damageAt: attack?.type === 'attack' && plan.aim?.mode === 'locked' ? plan.aim.cells.map((cell) => attack.hits * this.damageOn(cell, attack.damage)) : [],
       };
     });
@@ -2164,22 +2176,14 @@ export class CombatSystem {
   private evaluateCardPlayability(card: CardDefinition): CardPlayability {
     const cost = this.costOf(card);
     if (this.player.hp <= 0 || this.enemies.every((e) => e.hp <= 0)) {
-      return { canPlay: false, reason: 'combat is over', cost };
+      return { canPlay: false, reason: { code: 'over' }, cost };
     }
-
-    const isHighBit = this.isPlayerOnField('0x80');
 
     if (cost > this.player.cpu) {
-      return {
-        canPlay: false,
-        reason: isHighBit
-          ? `needs ${cost} CPU (HIGH BIT doubles cost)`
-          : `needs ${cost} CPU`,
-        cost,
-      };
+      return { canPlay: false, reason: { code: this.isPlayerOnField('0x80') ? 'cpuDoubled' : 'cpu', need: cost }, cost };
     }
     if (card.effects.some((e) => e.type === 'moveSelf') && this.hasStatus(this.player, 'root')) {
-      return { canPlay: false, reason: 'is blocked by root', cost };
+      return { canPlay: false, reason: { code: 'rooted' }, cost };
     }
     if (card.target === 'enemy') {
       const range = card.range ?? { min: 1, max: 1 };
@@ -2188,9 +2192,9 @@ export class CombatSystem {
         const dist = this.grid.distance(this.player.position, e.position);
         return dist >= range.min && dist <= range.max;
       });
-      if (!anyInRange) return { canPlay: false, reason: `out of range (${range.min}-${range.max})`, cost };
+      if (!anyInRange) return { canPlay: false, reason: { code: 'range', min: range.min, max: range.max }, cost };
     }
-    if (card.target === 'hex' && this.getValidTargets(card).length === 0) return { canPlay: false, reason: 'no hex to change in range', cost };
+    if (card.target === 'hex' && this.getValidTargets(card).length === 0) return { canPlay: false, reason: { code: 'noHex' }, cost };
     return { canPlay: true, reason: null, cost };
   }
 

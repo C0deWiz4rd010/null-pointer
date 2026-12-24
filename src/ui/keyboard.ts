@@ -15,6 +15,8 @@ export type KeyAction =
   | { type: 'card'; index: number }
   | { type: 'cancel' }
   | { type: 'undo' }
+  | { type: 'log' }
+  | { type: 'closeLog' }
   | { type: 'cursor'; direction: CursorDirection }
   | { type: 'confirm' }
   | { type: 'screen'; key: string };
@@ -36,6 +38,7 @@ export interface KeyContext {
   /** Keys the active screen handles (lower-case). */
   screenKeys: ReadonlySet<string>;
   hasSelection: boolean;
+  logOpen?: boolean;
   /** The keyboard cursor is on the board (and no button has been focused since). */
   hasCursor?: boolean;
 }
@@ -80,8 +83,10 @@ export function resolveKey(input: KeyInput, ctx: KeyContext): KeyAction {
     if (key === 'q') return { type: 'ability' };
     if (key === 'd') return { type: 'deck' };
     if (key === 'u') return { type: 'undo' };
+    if (key === 'l') return { type: 'log' };
     if (key in ARROWS) return { type: 'cursor', direction: ARROWS[key] };
     if (key === 'enter' && ctx.hasCursor) return { type: 'confirm' };
+    if (key === 'escape' && ctx.logOpen) return { type: 'closeLog' };
     if (key === 'escape') return ctx.hasSelection || ctx.hasCursor ? { type: 'cancel' } : { type: 'none' };
     return { type: 'none' };
   }

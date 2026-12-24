@@ -118,7 +118,7 @@ describe('translated content is complete and faithful', () => {
 
 describe('language switching', () => {
   test('t() follows the active language and interpolates', () => {
-    expect(t('hand.deck', { n: 7 })).toBe('Deck [7]');
+    expect(t('hand.deck', { n: 7 })).toBe('Deck 7 [D]');
     setLang('de');
     expect(t('hand.endTurn')).toBe('Zug beenden [E]');
     expect(t('say.destroyed', { name: 'cron.d' })).toBe('cron.d zerstört.');

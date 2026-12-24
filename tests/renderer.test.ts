@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import { nextFxLevel, isFxLevel } from '../src/core/fx';
 import { artUrl } from '../src/core/art';
 import { CARD_LIBRARY } from '../src/game/cards/CardLibrary';
@@ -120,6 +120,28 @@ describe('tweening', () => {
     expect(value).toBe(1);
     expect(done).toBe(1);
     expect(pool.size).toBe(0);
+  });
+
+  test('finishAll also ends what the end of a tween starts', () => {
+    const pool = new TweenPool();
+    let done = 0;
+    pool.add(100, () => undefined, () => pool.add(100, () => undefined, () => { done += 1; }));
+    pool.finishAll();
+    expect(done).toBe(1);
+    expect(pool.size).toBe(0);
+  });
+
+  test('a broken tween is dropped and the others go on', () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const pool = new TweenPool();
+    let value = 0;
+    pool.add(100, () => { throw new Error('destroyed'); });
+    pool.add(100, (t) => { value = t; });
+    pool.tick(50);
+    pool.tick(50);
+    expect(value).toBe(1);
+    expect(error).toHaveBeenCalledOnce();
+    error.mockRestore();
   });
 
   test('zero-length tweens complete immediately', () => {

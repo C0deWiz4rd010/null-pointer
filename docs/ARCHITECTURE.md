@@ -30,7 +30,11 @@ can play whole runs in a unit test.
 |--------|----------------|
 | `combat/CombatSystem.ts` | One class that owns a run: deck, relics, combat state, enemy AI, shop, events, save/restore. Public methods mutate; `snapshot()` returns a read-only view for the UI. |
 | `combat/enemies.ts` | Data-driven enemies: an `EnemyTemplate` with an `EnemyAction[]` pattern per phase. The same action object drives the AI *and* the intent text, so they cannot drift apart. |
-| `combat/intents.ts` | Classifies intent texts into attack / debuff / defend / move / idle (used for board telegraphs). |
+| `combat/enemyPlans.ts` | `planAction()` turns an action into an `EnemyPlan` (steps, aim). The announcement and the execution read the same plan. |
+| `combat/events.ts` | Everything that happens in a fight as a list of `GameEvent`s. The screen plays them back, the engine is already done. |
+| `grid/HexGrid.ts` | Distances, ways, lines. Knows the walls of the current board. |
+| `modules/moduleKits.ts` | The active ability of every module. The rules are in `CombatSystem.useAbility()`. |
+| `data/boards.ts` | The eight boards: special hexes and walls. |
 | `run/RunPlan.ts` | Generates the 3-act, 12-floor route from a seed; act/tier scaling; ascension modifiers; cycle rewards. |
 | `cards/` | `CardLibrary` (base set), `CardLibraryExpansion`, `upgrades` (the "+" version of a card), `types`. |
 | `data/events.ts` | Events as data: options are lists of `EventEffect`s that the engine applies. |
@@ -40,11 +44,12 @@ can play whole runs in a unit test.
 
 ### Determinism and random streams
 
-A run is reproducible from its seed. There are three independent streams so that one system cannot disturb another:
+A run is reproducible from its seed. There are four independent streams so that one system cannot disturb another:
 
 - `rng` — combat randomness (shuffles, field effects, drafts, event rolls).
 - `metaRng` — rewards and shop stock.
 - a plan stream (`<seed>:plan`) — the route.
+- a board stream (`<seed>:boards`) — which board a fight is on.
 
 After loading a save, `rng`/`metaRng` continue on a fresh deterministic stream (`<seed>:resumeN`), so a reload never
 repeats earlier rolls.
@@ -55,11 +60,11 @@ The route map is the only place where the run is saved (`serializeRun()` → `Ru
 *not* stored: it is regenerated from the seed. `restoreRun()` validates everything (module, card ids, relic ids,
 floor) and refuses to change anything when the save is invalid.
 
-### Engine text is not translated
+### What is translated
 
-The combat log, enemy intents and "locked because…" reasons are produced by the engine in English. They are the
-in-world terminal language and are deliberately outside the i18n layer. All UI chrome and all game *content*
-(card/relic/event/module/enemy texts) are translated.
+The engine reports plans, statuses and "locked because…" reasons as data; `src/ui/engineText.ts` puts them into words.
+Only the combat log and the opcode names of enemy actions (`ESCALATE`) stay English in every language, as the voice of the
+machine. All other UI text and all game *content* (card/relic/event/module/enemy texts) is translated.
 
 ## UI (`src/ui`)
 

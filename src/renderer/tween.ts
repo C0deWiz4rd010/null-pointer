@@ -49,7 +49,14 @@ export class TweenPool {
     for (const tw of this.tweens) {
       tw.elapsed += dtMs;
       const raw = Math.min(1, tw.elapsed / tw.duration);
-      tw.update(tw.ease ? tw.ease(raw) : raw);
+      try {
+        tw.update(tw.ease ? tw.ease(raw) : raw);
+      } catch (error) {
+        // Thrown into the ticker, one broken tween would freeze the whole board.
+        console.error(error);
+        finished.push(tw);
+        continue;
+      }
       if (raw >= 1) finished.push(tw);
     }
     if (finished.length > 0) {
@@ -58,13 +65,18 @@ export class TweenPool {
     }
   }
 
-  /** Jumps every tween to its end and runs its cleanup, so nothing half-finished stays on screen. */
+  /**
+   * Jumps every tween to its end and runs its cleanup, so nothing half-finished stays on screen.
+   * The end of a tween may start others (a bolt that lands): they are finished as well.
+   */
   finishAll(): void {
-    const pending = this.tweens;
-    this.tweens = [];
-    for (const tw of pending) {
-      tw.update(tw.ease ? tw.ease(1) : 1);
-      tw.onDone?.();
+    for (let round = 0; round < 20 && this.tweens.length > 0; round += 1) {
+      const pending = this.tweens;
+      this.tweens = [];
+      for (const tw of pending) {
+        tw.update(tw.ease ? tw.ease(1) : 1);
+        tw.onDone?.();
+      }
     }
   }
 }

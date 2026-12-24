@@ -25,12 +25,12 @@ shows it: red striped hexes will be hit, a dashed line means that enemy follows 
 
 | System | What it does |
 |--------|--------------|
-| **Hex board** | 19 hexes with six special field zones (`0x0D`, `0x0A`, `0x80`, `0x00`, `0xFF`, `0x7F`) that push, heal, double, fail, overcharge or delete |
-| **Cards** | 90 cards: attacks, burn, control, armor, stack builders, multi-hit and finishers. Upgrade them at rest stops (`+`) |
+| **Boards** | Eight boards of 19 hexes with walls and six kinds of special hexes (`0x0D`, `0x0A`, `0x80`, `0x00`, `0xFF`, `0x7F`) that push, heal, double, fail, overcharge or delete. Four cards change the board itself |
+| **Cards** | 94 cards: attacks, burn, control, armor, stack builders, multi-hit and finishers. Upgrade them at rest stops (`+`) |
 | **Stack** | PUSH-type cards load a stack; POP and LOOP cash it in. Overflow hurts |
 | **Status effects** | Burn, Root, Vulnerable, Regen, Shield Break. Hover any highlighted word for its rule |
 | **Relics** | 19 passive upgrades for the whole run |
-| **Modules** | 5 kernel modules with their own deck and passive. Two are unlocked with Bug Bounty |
+| **Modules** | 5 kernel modules, each with its own deck, passive and active ability (`Q`). Two are unlocked with Bug Bounty |
 | **Enemies** | 11 bosses and daemons with phase-two patterns, plus minions. Drain their CPU to weaken their attacks |
 | **Events and shop** | 14 events with trade-offs, a Black Market for cards, relics, repairs and card removal |
 | **Ascension** | Six difficulty levels (0–5), unlocked by winning |
@@ -43,9 +43,11 @@ shows it: red striped hexes will be hit, a dashed line means that enemy follows 
 | `1`–`6` | Play or select a card (also picks modules, rewards and shop items) |
 | `←` `↑` `↓` `→`, `Enter` | Move over the board; step there or play the selected card |
 | `U` / `Ctrl+Z` | Undo the last card or step |
+| `Q` | Module ability |
 | `E` | End turn |
 | `Esc` | Cancel card selection / close a window |
 | `D` | Deck viewer |
+| `L` | Show or hide the system log |
 | `A` `B` `C` | Route nodes, event and rest options |
 | `S` / `L` | Skip a reward / leave the shop |
 | `C` | Continue a saved run |

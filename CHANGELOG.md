@@ -24,6 +24,13 @@
 - **New look:** the board is a circuit board with figures modelled in Blender, cards are punch cards with 90 pictures of
   their own, relics and icons are drawn, events come out of the line printer. The fight fills the whole window on desktop
   and phone. New app icon. The CRT filter, code rain, ASCII figures and emojis are gone.
+- **Module abilities:** every module has an active ability (`Q`): DROP rules, rollback, half-price cards, swapping places,
+  rolling the multiplier again. Passives were reworked so that each module plays differently.
+- **Eight boards** with walls and different special hexes, and four cards that change the board (`POKE`, `MPROTECT`,
+  `MEMSET`, `MUNMAP`).
+- The fight has a layout for every window shape, phones held sideways included. By touch, the first tap on a hex shows what
+  would happen and the second one does it.
+- Blocked hits, misses and statuses are shown on the board; plans and lock reasons are translated; `L` opens the log.
 - MIT license file.
 
 ## [0.2.0] — 2026-10-23

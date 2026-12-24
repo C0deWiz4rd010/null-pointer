@@ -6,13 +6,14 @@ export interface Size { w: number; h: number }
 
 /**
  * Positions a tooltip below its anchor (or above when there is no room), centered, and clamped
- * into the viewport with a margin.
+ * into the viewport with a margin. `above` prefers the other side.
  */
-export function placeTooltip(anchor: Rect, tip: Size, viewport: Size, margin = 8, gap = 10): { x: number; y: number } {
+export function placeTooltip(anchor: Rect, tip: Size, viewport: Size, margin = 8, gap = 10, above = false): { x: number; y: number } {
   let x = anchor.left + anchor.width / 2 - tip.w / 2;
   x = Math.max(margin, Math.min(x, viewport.w - tip.w - margin));
-  let y = anchor.top + anchor.height + gap;
-  if (y + tip.h > viewport.h - margin) y = anchor.top - tip.h - gap;
+  const over = anchor.top - tip.h - gap;
+  const under = anchor.top + anchor.height + gap;
+  let y = above ? (over < margin ? under : over) : under + tip.h > viewport.h - margin ? over : under;
   y = Math.max(margin, Math.min(y, viewport.h - tip.h - margin));
   return { x, y };
 }
@@ -87,6 +88,11 @@ export class TooltipManager {
     this.display(title, text, { left: x, top: y, width: 0, height: 0 } as DOMRect);
   }
 
+  /** Small label with the result of an aimed card. It sits above `area` (the hexes that are hit), or below, never on it if there is room. */
+  showResult(area: Rect, text: string): void {
+    this.display('', text, area, true);
+  }
+
   hide(): void {
     this.clearTimers();
     this.el.classList.add('hidden');
@@ -96,13 +102,14 @@ export class TooltipManager {
     return !this.el.classList.contains('hidden');
   }
 
-  private display(title: string, text: string, anchor: Rect): void {
+  private display(title: string, text: string, anchor: Rect, result = false): void {
+    this.el.classList.toggle('is-result', result);
     setChildren(this.title, title);
     this.title.hidden = title === '';
     setChildren(this.body, text);
     this.el.classList.remove('hidden');
     const size = { w: this.el.offsetWidth || 240, h: this.el.offsetHeight || 60 };
-    const { x, y } = placeTooltip(anchor, size, { w: window.innerWidth, h: window.innerHeight });
+    const { x, y } = placeTooltip(anchor, size, { w: window.innerWidth, h: window.innerHeight }, 8, 10, result);
     this.el.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
   }
 
