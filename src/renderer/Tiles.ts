@@ -3,7 +3,7 @@ import type { CombatSnapshot } from '../game/combat/CombatSystem';
 import { sameHex, type HexPos } from '../game/grid/HexGrid';
 import { dangerMap, type BoardAim } from './boardAim';
 import { axialToPixel, hatchLines, hexKey, hexPoints, type HexLayout } from './hexGeometry';
-import { artTexture, FRAME } from './textures';
+import { artTexture, iconTexture, FRAME } from './textures';
 import { COLOR, FONT } from './theme';
 
 interface TileView {
@@ -12,6 +12,8 @@ interface TileView {
   body: Sprite;
   /** Light of the hot and charged tiles; breathes with full effects. */
   glow: Graphics;
+  /** A DROP rule waiting for an enemy. */
+  rule: Sprite;
   marks: Graphics;
   key: string;
   pulsing: boolean;
@@ -45,17 +47,19 @@ export class Tiles {
 
   sync(snapshot: CombatSnapshot, layout: HexLayout, focus: TileFocus): void {
     const danger = dangerMap(snapshot.intents);
-    for (const cell of snapshot.grid.cells) {
+    for (const cell of [...snapshot.grid.cells, ...snapshot.grid.walls]) {
       const id = hexKey(cell);
       const view = this.views.get(id) ?? this.create(cell);
       const field = snapshot.fieldCells.find((fc) => sameHex(fc.pos, cell));
       const p = axialToPixel(cell, layout);
       view.root.position.set(p.x, p.y);
-      const texture = artTexture(`tile-${field?.address ?? Math.abs(cell.q * 5 + cell.r * 3) % 3}`);
+      const texture = artTexture(`tile-${snapshot.grid.isWall(cell) ? 'wall' : field?.address ?? Math.abs(cell.q * 5 + cell.r * 3) % 3}`);
       if (texture) {
         view.body.texture = texture;
         view.body.scale.set((FRAME.tile.width * layout.radius) / texture.width);
       }
+      view.rule.visible = snapshot.drops.some((drop) => sameHex(drop, cell));
+      view.rule.width = view.rule.height = layout.radius * 0.7;
       this.drawMarks(view, snapshot, layout.radius, focus, danger.get(id), field?.address);
       this.drawBadge(cell, snapshot, layout, focus, danger.get(id));
     }
@@ -76,9 +80,13 @@ export class Tiles {
     const glow = new Graphics();
     glow.blendMode = BLEND_MODES.ADD;
     const marks = new Graphics();
-    root.addChild(body, glow, marks);
+    const rule = new Sprite(iconTexture('netfilter'));
+    rule.anchor.set(0.5);
+    rule.tint = COLOR.mint;
+    rule.visible = false;
+    root.addChild(body, glow, rule, marks);
     this.floor.addChild(root);
-    const view: TileView = { cell, root, body, glow, marks, key: '', pulsing: false };
+    const view: TileView = { cell, root, body, glow, rule, marks, key: '', pulsing: false };
     this.views.set(hexKey(cell), view);
     return view;
   }

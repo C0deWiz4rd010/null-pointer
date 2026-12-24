@@ -1,5 +1,6 @@
 import type { RngState } from '../../core/RNG';
 import type { CardDefinition, FieldAddress, StatusInstance } from '../cards/types';
+import { BOARDS, type FieldCellDef } from '../data/boards';
 import type { Relic } from '../data/relics';
 import type { HexPos } from '../grid/HexGrid';
 import type { FloorPlan, MapNode } from '../run/RunPlan';
@@ -14,20 +15,10 @@ export interface RunStats {
   highestSingleHit: number;
 }
 
-export interface FieldCellDef {
-  address: FieldAddress;
-  pos: HexPos;
-  description: string;
-}
+export type { FieldCellDef };
 
-export const FIELD_CELLS: FieldCellDef[] = [
-  { address: '0x0D', pos: { q: -1, r: 0 }, description: 'CR :: on entry push all enemies 1 hex, restore 2 HP' },
-  { address: '0x0A', pos: { q: 1, r: 0 }, description: 'LF :: on entry advance 1 extra step, gain 1 CPU' },
-  { address: '0x80', pos: { q: 0, r: -1 }, description: 'HIGH BIT :: while occupied costs×2 and effects×2' },
-  { address: '0x00', pos: { q: 0, r: 0 }, description: 'NULL PTR :: first card played here each round fizzles, its CPU is refunded; an enemy shoved in loses all CPU' },
-  { address: '0xFF', pos: { q: 1, r: -1 }, description: 'OVERFLOW :: +50% damage dealt and taken, 4 damage on leaving or at the end of the turn' },
-  { address: '0x7F', pos: { q: -1, r: 1 }, description: 'DEL :: first card played here each combat is permanently deleted' },
-];
+/** The special hexes of the first board. */
+export const FIELD_CELLS = BOARDS[0].zones;
 
 export interface FighterState {
   /** Unique within a combat ("p", "e1", ...); `id` is the kind of fighter and may repeat. */
@@ -98,6 +89,7 @@ export type CostMode = 'normal' | 'half' | 'plusOne';
 export interface CombatState {
   enemyId: string;
   minionId: string;
+  boardId: string;
   enemyHpMul: number;
   minionHpMul: number;
   enemyDmgMul: number;
@@ -106,6 +98,8 @@ export interface CombatState {
   enemies: FighterState[];
   /** The special hexes of this board. */
   zones: readonly FieldCellDef[];
+  /** Hexes nobody can enter; they also stop shoves and lines of fire. */
+  walls: readonly HexPos[];
   round: number;
   drawPile: DeckCard[];
   discardPile: DeckCard[];

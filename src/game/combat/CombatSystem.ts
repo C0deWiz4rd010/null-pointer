@@ -10,7 +10,6 @@ import { applyEvent, type Cause, type EventBody, type GameEvent, type MoveKind }
 import { haltedPlan, isHostile, planAction, planText, settlePlan, type Aim, type EnemyPlan } from './enemyPlans';
 import { ENEMIES, MINIONS, findMinion, type EnemyTemplate, type EnemyTier } from './enemies';
 import {
-  FIELD_CELLS,
   blankStats,
   cloneCombat,
   cloneFighter,
@@ -30,12 +29,14 @@ import {
   TIER_SCALE,
   ascensionModifiers,
   cycleReward,
+  assignBoards,
   generateRunPlan,
   type FloorPlan,
   type MapNode,
   type NodeType,
 } from '../run/RunPlan';
 import { ABILITIES, DROP_DAMAGE, JOURNAL_ARMOR, MAX_DROPS, PARALLEL_SHARE, PARALLEL_STACK, ROLLBACK_MAX, VERIFIER_ROLLS, type Ability } from '../modules/moduleKits';
+import { boardById, fieldAt } from '../data/boards';
 import { MODULES } from '../run/modules';
 import { RULES_VERSION } from '../run/rules';
 import { parseRunSave, type RunSave } from '../run/runSave';
@@ -137,7 +138,7 @@ interface EffectContext {
 }
 
 
-type CombatSetup = Pick<CombatState, 'enemyId' | 'minionId' | 'enemyHpMul' | 'minionHpMul' | 'enemyDmgMul'>;
+type CombatSetup = Pick<CombatState, 'enemyId' | 'minionId' | 'boardId' | 'enemyHpMul' | 'minionHpMul' | 'enemyDmgMul'>;
 
 interface CombatSystemOptions {
   /** Continue from a captured state; the options that set up a run are then ignored. */
@@ -148,6 +149,7 @@ interface CombatSystemOptions {
   seed?: string;
   playerStart?: HexPos;
   enemyStart?: HexPos;
+  boardId?: string;
 }
 
 const BASE_PLAYER = {
@@ -192,7 +194,7 @@ const SHOP_PRICE = { common: 35, uncommon: 60, rare: 100, relic: 140, removeBase
 // ── Combat System ─────────────────────────────────────────────────────────────
 
 export class CombatSystem {
-  readonly grid = new HexGrid(2);
+  private gridCache: HexGrid | null = null;
 
   private readonly playerStart: HexPos;
 
@@ -253,6 +255,7 @@ export class CombatSystem {
     this.combat = this.freshCombat({
       enemyId: mainEnemy(options.encounterId).id,
       minionId: MINIONS[0].id,
+      boardId: boardById(options.boardId).id,
       enemyHpMul: 1,
       minionHpMul: 1,
       enemyDmgMul: 1,
@@ -430,6 +433,23 @@ export class CombatSystem {
       });
     }
     return moved;
+  }
+
+  /** The hexes of this fight without its walls. */
+  get grid(): HexGrid {
+    const { walls } = this.combat;
+    if (this.gridCache?.walls !== walls) this.gridCache = new HexGrid(2, walls);
+    return this.gridCache;
+  }
+
+  private changeBoard(zones: readonly FieldCellDef[], walls: readonly HexPos[] = this.combat.walls): void {
+    this.emit({ type: 'board', zones, walls });
+  }
+
+  /** Puts `address` on every one of `cells`; whatever was there is gone. */
+  private writeFields(address: FieldAddress, cells: readonly HexPos[]): void {
+    const rest = this.combat.zones.filter((z) => !cells.some((cell) => sameHex(cell, z.pos)));
+    this.changeBoard([...rest, ...cells.map((cell) => fieldAt(address, cell))]);
   }
 
   private isPlayer(fighter: FighterState): boolean {
@@ -704,14 +724,13 @@ export class CombatSystem {
     this.combat.enemyDmgMul = actScale.dmg * tierScale.dmg * asc.enemyDmgMul;
     this.combat.minionHpMul = actScale.hp * asc.enemyHpMul;
     this.combat.minionId = findMinion(node.minionId).id;
+    this.combat.boardId = boardById(node.boardId).id;
     this.reset(template.id);
   }
 
   private buildPlan(): FloorPlan[] {
-    return generateRunPlan(
-      new RNG(`${this.run.seed}:plan`),
-      ENEMIES.filter((e) => e.behavior !== 'minion').map((e) => ({ id: e.id, tier: e.tier })),
-    );
+    const enemies = ENEMIES.filter((e) => e.behavior !== 'minion').map((e) => ({ id: e.id, tier: e.tier }));
+    return assignBoards(generateRunPlan(new RNG(`${this.run.seed}:plan`), enemies), new RNG(`${this.run.seed}:boards`));
   }
 
   /** Begin a fresh run structure (floor 0 fight) for the currently selected module. */
@@ -1211,20 +1230,25 @@ export class CombatSystem {
 
   /** Starts the fight over (or another one) with the current deck and relics. */
   reset(encounterId = this.combat.enemyId): void {
-    const { minionId, enemyHpMul, minionHpMul, enemyDmgMul } = this.combat;
-    this.combat = this.freshCombat({ enemyId: mainEnemy(encounterId).id, minionId, enemyHpMul, minionHpMul, enemyDmgMul });
+    const { minionId, boardId, enemyHpMul, minionHpMul, enemyDmgMul } = this.combat;
+    this.combat = this.freshCombat({ enemyId: mainEnemy(encounterId).id, minionId, boardId, enemyHpMul, minionHpMul, enemyDmgMul });
     this.openCombat();
   }
 
   private freshCombat(setup: CombatSetup): CombatState {
+    const { zones, walls } = boardById(setup.boardId);
+    const player = this.createPlayer();
+    const enemies = [
+      createEnemy('e1', mainEnemy(setup.enemyId), setup.enemyHpMul, this.enemyStartOverride),
+      createEnemy('e2', findMinion(setup.minionId), setup.minionHpMul),
+    ];
+    if (walls.length > 0) placeAroundWalls(player, enemies, new HexGrid(2, walls));
     return {
       ...setup,
-      player: this.createPlayer(),
-      enemies: [
-        createEnemy('e1', mainEnemy(setup.enemyId), setup.enemyHpMul, this.enemyStartOverride),
-        createEnemy('e2', findMinion(setup.minionId), setup.minionHpMul),
-      ],
-      zones: FIELD_CELLS,
+      player,
+      enemies,
+      zones,
+      walls,
       round: 1,
       drawPile: [],
       discardPile: [],
@@ -1515,6 +1539,30 @@ export class CombatSystem {
         // Newest first: the card says "next damage card", older triggers wait behind it.
         this.combat.pendingTriggers.unshift({ kind: 'damageMultiplier', value: effect.value });
         this.pushLog(`Trigger armed :: next damage card deals ×${effect.value} damage.`);
+        break;
+      case 'writeField':
+        if (context.targetHex && effect.field) {
+          this.writeFields(effect.field, [context.targetHex]);
+          this.pushLog(`Write :: ${effect.field} at ${this.formatPos(context.targetHex)}.`);
+        }
+        break;
+      case 'nullAround':
+        this.writeFields('0x00', this.grid.neighbors(this.player.position));
+        this.pushLog('Write :: 0x00 to every hex around you.');
+        break;
+      case 'writeWall':
+        if (context.targetHex) {
+          const at = context.targetHex;
+          this.changeBoard(this.combat.zones.filter((z) => !sameHex(z.pos, at)), [...this.combat.walls, { ...at }]);
+          this.pushLog(`Protect :: ${this.formatPos(at)} is closed.`);
+        }
+        break;
+      case 'freeCell':
+        if (context.targetHex) {
+          const at = context.targetHex;
+          this.changeBoard(this.combat.zones.filter((z) => !sameHex(z.pos, at)), this.combat.walls.filter((w) => !sameHex(w, at)));
+          this.pushLog(`Free :: ${this.formatPos(at)} is a plain hex again.`);
+        }
         break;
       case 'stackPush': {
         const pushAmount = this.hasRelic('stack_frame') ? effect.value * 2 : effect.value;
@@ -2043,14 +2091,25 @@ export class CombatSystem {
         return this.grid.reachable(this.player.position, moveEffect.value, this.livingEnemyHexes());
       }
     }
-    if (card.target === 'aoe') {
+    if (card.target === 'aoe' || card.target === 'hex') {
       const range = card.range ?? { min: 0, max: 2 };
-      return this.grid.cells.filter((cell) => {
+      const cells = card.target === 'aoe' ? this.grid.cells : this.changeableHexes(card);
+      return cells.filter((cell) => {
         const dist = this.grid.distance(this.player.position, cell);
         return dist >= range.min && dist <= range.max;
       });
     }
     return [];
+  }
+
+  /** Hexes whose content a `hex` card can change. */
+  private changeableHexes(card: CardDefinition): readonly HexPos[] {
+    const { zones, walls, drops } = this.combat;
+    if (card.effects.some((e) => e.type === 'freeCell')) return [...zones.map((z) => z.pos), ...walls];
+    if (!card.effects.some((e) => e.type === 'writeWall')) return this.grid.cells;
+    // A wall needs a free hex and must not cut the board in two.
+    const taken = [this.player.position, ...this.livingEnemyHexes(), ...drops];
+    return this.grid.cells.filter((cell) => !taken.some((t) => sameHex(t, cell)) && new HexGrid(2, [...walls, cell]).connected);
   }
 
   private validateTargetSelection(card: CardDefinition, targetHex?: HexPos): string | null {
@@ -2065,7 +2124,7 @@ export class CombatSystem {
   }
 
   private cardNeedsBoardTarget(card: CardDefinition): boolean {
-    return card.target === 'enemy' || card.target === 'aoe' || card.effects.some((e) => e.type === 'moveSelf');
+    return card.target === 'enemy' || card.target === 'aoe' || card.target === 'hex' || card.effects.some((e) => e.type === 'moveSelf');
   }
 
   /** Hexes blocked for `mover` (player always, plus every other living enemy). */
@@ -2131,6 +2190,7 @@ export class CombatSystem {
       });
       if (!anyInRange) return { canPlay: false, reason: `out of range (${range.min}-${range.max})`, cost };
     }
+    if (card.target === 'hex' && this.getValidTargets(card).length === 0) return { canPlay: false, reason: 'no hex to change in range', cost };
     return { canPlay: true, reason: null, cost };
   }
 
@@ -2245,6 +2305,17 @@ export function blastRadius(card: CardDefinition): number {
 /** The registered main enemy, or the first one for unknown ids. */
 function mainEnemy(id?: string): EnemyTemplate {
   return ENEMIES.find((e) => e.id === id) ?? ENEMIES[0];
+}
+
+/** Whoever would start inside a wall starts on the nearest free hex instead. */
+function placeAroundWalls(player: FighterState, enemies: FighterState[], grid: HexGrid): void {
+  const taken: HexPos[] = [];
+  for (const fighter of [player, ...enemies]) {
+    const at = fighter.position;
+    const free = grid.cells.filter((cell) => !taken.some((t) => sameHex(t, cell)));
+    fighter.position = { ...free.reduce((best, cell) => (grid.distance(cell, at) < grid.distance(best, at) ? cell : best)) };
+    taken.push(fighter.position);
+  }
 }
 
 function createEnemy(uid: string, template: EnemyTemplate, hpMul: number, position = template.position): FighterState {

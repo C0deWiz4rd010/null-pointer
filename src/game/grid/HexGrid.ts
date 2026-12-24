@@ -13,15 +13,17 @@ export const DIRECTIONS: readonly HexPos[] = [
 ];
 
 export class HexGrid {
+  /** Every hex a figure can stand on. */
   readonly cells: HexPos[];
 
-  constructor(readonly radius = 2) {
+  /** `walls` are left out of the board: nobody enters them, and shoves and lines stop there. */
+  constructor(readonly radius = 2, readonly walls: readonly HexPos[] = []) {
     this.cells = [];
 
     for (let q = -radius; q <= radius; q += 1) {
       for (let r = -radius; r <= radius; r += 1) {
         const s = -q - r;
-        if (Math.max(Math.abs(q), Math.abs(r), Math.abs(s)) <= radius) {
+        if (Math.max(Math.abs(q), Math.abs(r), Math.abs(s)) <= radius && !walls.some((w) => w.q === q && w.r === r)) {
           this.cells.push({ q, r });
         }
       }
@@ -36,6 +38,10 @@ export class HexGrid {
     return this.cells.some((cell) => cell.q === pos.q && cell.r === pos.r);
   }
 
+  isWall(pos: HexPos): boolean {
+    return this.walls.some((wall) => sameHex(wall, pos));
+  }
+
   neighbors(pos: HexPos): HexPos[] {
     return DIRECTIONS.map((direction) => ({ q: pos.q + direction.q, r: pos.r + direction.r })).filter((cell) => this.isInside(cell));
   }
@@ -44,12 +50,29 @@ export class HexGrid {
     return (Math.abs(a.q - b.q) + Math.abs(a.q + a.r - b.q - b.r) + Math.abs(a.r - b.r)) / 2;
   }
 
+  /** Steps on foot from `from` to `to` around the walls; Infinity without a way. */
+  steps(from: HexPos, to: HexPos): number {
+    if (this.walls.length === 0) return this.distance(from, to);
+    const seen = new Set([this.key(from)]);
+    let ring = [from];
+    for (let n = 0; ring.length > 0; n += 1) {
+      if (ring.some((cell) => sameHex(cell, to))) return n;
+      ring = ring.flatMap((cell) => this.neighbors(cell)).filter((cell) => !seen.has(this.key(cell)) && seen.add(this.key(cell)));
+    }
+    return Infinity;
+  }
+
+  /** Can everybody still reach every hex? */
+  get connected(): boolean {
+    return this.reachable(this.cells[0], this.cells.length).length === this.cells.length - 1;
+  }
+
   stepToward(from: HexPos, to: HexPos, blocked: HexPos[] = []): HexPos {
     const blockedKeys = new Set(blocked.map((cell) => this.key(cell)));
 
     const candidates = this.neighbors(from)
       .filter((candidate) => !blockedKeys.has(this.key(candidate)))
-      .sort((left, right) => this.distance(left, to) - this.distance(right, to));
+      .sort((left, right) => this.steps(left, to) - this.steps(right, to));
 
     return candidates[0] ?? from;
   }
@@ -59,10 +82,10 @@ export class HexGrid {
    * only taken when there is no other. With `detour`, a step to the side counts as well.
    */
   closerStep(from: HexPos, to: HexPos, blocked: HexPos[], avoid: HexPos[] = [], detour = false): HexPos | null {
-    const now = this.distance(from, to);
-    const rank = (cell: HexPos) => this.distance(cell, to) * 2 + (avoid.some((a) => sameHex(a, cell)) ? 1 : 0);
+    const now = this.steps(from, to);
+    const rank = (cell: HexPos) => this.steps(cell, to) * 2 + (avoid.some((a) => sameHex(a, cell)) ? 1 : 0);
     const options = this.neighbors(from)
-      .filter((cell) => !blocked.some((b) => sameHex(b, cell)) && this.distance(cell, to) < now + (detour ? 1 : 0))
+      .filter((cell) => !blocked.some((b) => sameHex(b, cell)) && this.steps(cell, to) < now + (detour ? 1 : 0))
       .sort((a, b) => rank(a) - rank(b));
     return options[0] ?? null;
   }

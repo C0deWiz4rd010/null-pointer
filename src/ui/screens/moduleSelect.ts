@@ -1,4 +1,5 @@
 import type { ModuleDefinition } from '../../game/run/modules';
+import { ABILITIES } from '../../game/modules/moduleKits';
 import { MODULES } from '../../game/run/modules';
 import type { RunSave } from '../../game/run/runSave';
 import { ACHIEVEMENTS, isModuleUnlocked, type MetaState } from '../../game/meta/Meta';
@@ -38,7 +39,7 @@ function moduleCard(mod: ModuleDefinition, index: number, view: ModuleSelectView
     type: 'button',
     dataset: { module: mod.id, autofocus: index === 0 && !view.savedRun ? '1' : undefined },
     aria: {
-      label: `${t('ms.moduleAria', { name: mod.name, archetype: text.archetype, hp: mod.hp, cpu: mod.cpu, passive: text.passive })} ${unlocked ? '' : t('ms.moduleLockedAria', { cost })}`.trim(),
+      label: `${t('ms.moduleAria', { name: mod.name, archetype: text.archetype, hp: mod.hp, cpu: mod.cpu, passive: `${text.passive} ${ABILITIES[mod.id].name}: ${text.ability}` })} ${unlocked ? '' : t('ms.moduleLockedAria', { cost })}`.trim(),
       keyshortcuts: String(index + 1),
     },
     on: { click: () => actions.pick(mod) },
@@ -53,6 +54,7 @@ function moduleCard(mod: ModuleDefinition, index: number, view: ModuleSelectView
       h('span', { class: 'module-stat' }, icon('cpu'), h('strong', { text: String(mod.cpu) }), t('ms.cpuPerRound'))),
     h('div', { class: 'module-complexity', dataset: { tipTitle: t('ms.complexityTipTitle'), tip: t('ms.complexityTip') } }, ...[...mod.complexity].map((star) => h('i', { class: star === '★' ? 'on' : '' }))),
     h('div', { class: 'module-passive', text: t('ms.passive', { text: text.passive }) }),
+    h('div', { class: 'module-ability' }, h('b', {}, icon(mod.id as 'netfilter'), ` ${ABILITIES[mod.id].name}`), ` ${text.ability}`),
     !unlocked && h('div', { class: 'module-lock' }, icon('lock'), `${t('ms.unlock', { cost })}${canBuy ? t('ms.unlockBuy') : ''}`),
   );
 }

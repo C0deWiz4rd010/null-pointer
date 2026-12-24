@@ -1,4 +1,5 @@
 import type { RNG } from '../../core/RNG';
+import { BOARDS } from '../data/boards';
 import type { EnemyTier } from '../combat/enemies';
 
 export type NodeType = 'fight' | 'elite' | 'event' | 'rest' | 'shop' | 'boss';
@@ -9,6 +10,8 @@ export interface MapNode {
   enemyId?: string;
   /** The minion that accompanies this fight (see MINIONS in enemies.ts). */
   minionId?: string;
+  /** The board of this fight (see boards.ts). */
+  boardId?: string;
 }
 
 export interface FloorPlan {
@@ -67,6 +70,23 @@ function pickWeighted<T extends string>(rng: RNG, weights: Record<T, number>): T
     if (roll < 0) return key;
   }
   return entries[entries.length - 1][0];
+}
+
+/**
+ * Gives every fight a board. The opening fight keeps the first one, and no board comes back before
+ * all others were seen. Uses its own random numbers, so enemies and routes of a seed stay the same.
+ */
+export function assignBoards(plan: FloorPlan[], rng: RNG): FloorPlan[] {
+  let bag: string[] = [];
+  return plan.map((floor, at) => ({
+    ...floor,
+    nodes: floor.nodes.map((node) => {
+      if (!node.enemyId) return node;
+      if (at === 0) return { ...node, boardId: BOARDS[0].id };
+      if (bag.length === 0) bag = rng.shuffle(BOARDS.slice(1).map((b) => b.id));
+      return { ...node, boardId: bag.pop() };
+    }),
+  }));
 }
 
 /**

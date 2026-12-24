@@ -1,7 +1,7 @@
 import type { FieldAddress, StatusInstance, StatusKind } from '../cards/types';
 import type { HexPos } from '../grid/HexGrid';
 import type { EnemyPlan, IntentKind } from './enemyPlans';
-import type { CombatState, DeckCard, FighterState } from './state';
+import type { CombatState, DeckCard, FieldCellDef, FighterState } from './state';
 
 /**
  * Everything visible that happens in a fight, in order.
@@ -61,6 +61,8 @@ export type EventBody =
   | { type: 'ability'; moduleId: string }
   /** The DROP rules on the board changed. */
   | { type: 'drops'; drops: HexPos[] }
+  /** Special hexes or walls changed; both lists are the new totals. */
+  | { type: 'board'; zones: readonly FieldCellDef[]; walls: readonly HexPos[] }
   /** The player's next round begins: the player's CPU refills and armor drops to `armorKept` at most. */
   | { type: 'round'; round: number; armorKept: number }
   | { type: 'end'; outcome: 'victory' | 'defeat' };
@@ -75,7 +77,7 @@ export type GameEvent = EventBody & {
 export type GameEventOf<T extends EventBody['type']> = Extract<GameEvent, { type: T }>;
 
 /** The part of the combat state that events describe. */
-export type EventView = Pick<CombatState, 'player' | 'enemies' | 'round' | 'drawPile' | 'hand' | 'discardPile' | 'plans' | 'drops'>;
+export type EventView = Pick<CombatState, 'player' | 'enemies' | 'round' | 'drawPile' | 'hand' | 'discardPile' | 'plans' | 'drops' | 'zones' | 'walls'>;
 
 export function findFighter(view: EventView, uid: string): FighterState {
   const found = uid === view.player.uid ? view.player : view.enemies.find((e) => e.uid === uid);
@@ -139,6 +141,7 @@ export function applyEvent(view: EventView, event: EventBody): void {
     }
     case 'statuses': findFighter(view, event.target).statuses = event.statuses.map((s) => ({ ...s })); break;
     case 'plan': view.plans = { ...view.plans, [event.target]: event.plan }; break;
+    case 'board': view.zones = event.zones; view.walls = event.walls; break;
     case 'drops': view.drops = event.drops; break;
     case 'phase': findFighter(view, event.target).phaseTwo = true; break;
     // Announcements without a state change of their own.

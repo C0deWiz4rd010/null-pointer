@@ -74,7 +74,7 @@ function playRoundGreedily(combat: CombatSystem): void {
       if (!snap.playability[card.id]?.canPlay) continue;
       combat.selectCard(card.id);
       const targets = combat.snapshot().validTargetHexes;
-      const needsTarget = card.target === 'enemy' || card.target === 'aoe' || card.effects.some((e) => e.type === 'moveSelf');
+      const needsTarget = combat.needsTarget(card);
       let hex = undefined;
       if (needsTarget) {
         if (targets.length === 0) continue;

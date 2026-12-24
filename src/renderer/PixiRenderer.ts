@@ -197,7 +197,7 @@ export class PixiRenderer {
     const rect = canvas.getBoundingClientRect();
     const [x, y] = [clientX - rect.left, clientY - rect.top];
     const grid = this.snapshot?.grid;
-    const ground = pixelToHex(x, y, this.layout, grid ? (pos) => grid.isInside(pos) : undefined);
+    const ground = pixelToHex(x, y, this.layout, grid ? (pos) => grid.isInside(pos) || grid.isWall(pos) : undefined);
     const body = this.figures.hit(x, y);
     return [body, ground].find((hex) => hex && this.usable(hex)) ?? body ?? ground;
   }
