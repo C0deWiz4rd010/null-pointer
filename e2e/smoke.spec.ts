@@ -87,7 +87,7 @@ test('playing a card changes the game state', async ({ page }) => {
   for (let i = 0; i < 6; i += 1) {
     if (await page.locator('.hand-grid .card:not([disabled])').count()) break;
     await page.keyboard.press('e');
-    await page.waitForTimeout(150);
+    await page.keyboard.press('x'); // any key skips the enemy turn
   }
   const playable = page.locator('.hand-grid .card:not([disabled])').first();
   await expect(playable).toBeVisible();
@@ -273,6 +273,55 @@ test('after playing a focused card, focus moves to the next copy of it', async (
   await page.keyboard.press('Enter');
   await expect(twins).toHaveCount(2);
   await expect(twins.first()).toBeFocused();
+});
+
+interface Hook {
+  combat: { snapshot: () => { round: number; hand: unknown[]; enemies: Array<{ hp: number; position: { q: number; r: number } }>; combatOutcome: string } };
+  playback: { active: boolean };
+  appState: string;
+}
+const hook = <T>(page: Page, read: (np: Hook) => T) => page.evaluate(`(${read.toString()})(window.__np)`) as Promise<T>;
+
+test('an enemy turn plays out step by step within two seconds', async ({ page }) => {
+  await startRun(page);
+  await page.locator('.tutorial-actions .action-button:not(.primary)').click();
+  const began = Date.now();
+  await page.keyboard.press('e');
+  // The engine is done at once, the screen still shows round 1.
+  expect(await hook(page, (np) => [np.combat.snapshot().round, np.playback.active])).toEqual([2, true]);
+  await expect(page.locator('.round-box strong')).toHaveText('1');
+  await expect(page.locator('.intent-acting')).toHaveCount(1);
+  await expect(page.locator('.round-box strong')).toHaveText('2');
+  expect(Date.now() - began).toBeLessThan(3500); // 1.8 s of playback plus slack for slow machines
+  expect(await hook(page, (np) => np.playback.active)).toBe(false);
+});
+
+test('any input skips the enemy turn and does nothing else', async ({ page }) => {
+  await startRun(page);
+  await page.locator('.tutorial-actions .action-button:not(.primary)').click();
+  for (const skip of ['e', 'click'] as const) {
+    const round = await hook(page, (np) => np.combat.snapshot().round);
+    await page.keyboard.press('e');
+    if (skip === 'click') await page.locator('.hand-actions .action-button.primary').click({ force: true });
+    else await page.keyboard.press(skip);
+    expect(await hook(page, (np) => np.playback.active)).toBe(false);
+    expect(await hook(page, (np) => np.combat.snapshot().round)).toBe(round + 1);
+    await expect(page.locator('.round-box strong')).toHaveText(String(round + 1));
+  }
+});
+
+test('the reward screen waits for the last blow', async ({ page }) => {
+  await startRun(page);
+  await page.locator('.tutorial-actions .action-button:not(.primary)').click();
+  await page.evaluate(() => {
+    const np = (window as unknown as { __np: { combat: { enemies: Array<{ hp: number; statuses: unknown[] }> }; render: () => void } }).__np;
+    np.combat.enemies.forEach((e) => { e.hp = 1; e.statuses = [{ kind: 'burn', value: 5, duration: 2 }]; });
+    np.render();
+  });
+  await page.keyboard.press('e'); // the burn kills both
+  expect(await hook(page, (np) => [np.combat.snapshot().combatOutcome, np.appState])).toEqual(['victory', 'combat']);
+  await expect(page.locator('.draft-screen')).toBeHidden();
+  await expect(page.locator('.draft-screen')).toBeVisible();
 });
 
 test('hostile challenge links are ignored', async ({ page }) => {

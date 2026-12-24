@@ -403,9 +403,9 @@ describe('screens', () => {
 });
 
 describe('settings dialog', () => {
-  const baseView = { audio: { ...DEFAULT_AUDIO }, muted: false, fx: 'full' as const, lang: 'en' as const, textScale: 1, autoTarget: true, inRun: true, moduleId: 'netfilter' };
+  const baseView = { audio: { ...DEFAULT_AUDIO }, muted: false, fx: 'full' as const, lang: 'en' as const, textScale: 1, autoTarget: true, speed: 1 as const, inRun: true, moduleId: 'netfilter' };
   const actions = () => ({
-    setVolume: vi.fn(), toggleMute: vi.fn(), setFx: vi.fn(), setLang: vi.fn(), setTextScale: vi.fn(), setAutoTarget: vi.fn(),
+    setVolume: vi.fn(), toggleMute: vi.fn(), setFx: vi.fn(), setLang: vi.fn(), setTextScale: vi.fn(), setAutoTarget: vi.fn(), setSpeed: vi.fn(),
     replayTutorial: vi.fn(), abandonRun: vi.fn(), close: vi.fn(),
   });
 
@@ -425,9 +425,12 @@ describe('settings dialog', () => {
     const el = buildSettings(baseView, a);
     const radios = [...el.querySelectorAll<HTMLButtonElement>('[role=radio]')];
     // The first two radios are the languages; the next three are the effect levels.
-    expect(radios.slice(2).map((r) => r.getAttribute('aria-checked'))).toEqual(['true', 'false', 'false']);
+    expect(radios.slice(2, 5).map((r) => r.getAttribute('aria-checked'))).toEqual(['true', 'false', 'false']);
     radios[4].click();
     expect(a.setFx).toHaveBeenCalledWith('off');
+    // Then the pace: 1x, 2x, instant.
+    radios[7].click();
+    expect(a.setSpeed).toHaveBeenCalledWith(0);
   });
 
   test('abandoning a run needs a second confirming click', () => {

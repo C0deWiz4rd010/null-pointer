@@ -44,6 +44,7 @@ interface TileView {
 }
 
 interface EntityView {
+  uid: string;
   id: string;
   isPlayer: boolean;
   container: Container;
@@ -298,7 +299,7 @@ export class PixiRenderer {
   }
 
   /** Floating damage / heal number plus hit feedback (flash, sparks, beam, lunge). */
-  addFloatingText(pos: HexPos, amount: number, kind: 'hit' | 'heal' | 'self'): void {
+  addFloatingText(pos: HexPos, amount: number, kind: 'hit' | 'heal' | 'self', actor: string | null = null): void {
     if (this.layout.radius === 0) return;
     const p = axialToPixel(pos, this.layout);
 
@@ -331,7 +332,7 @@ export class PixiRenderer {
     }
     if (view) view.flash = 1;
     this.burst(p, kind === 'self' ? 0xff9900 : 0xff4d5c, Math.min(14, 5 + Math.round(amount / 3)), 120);
-    if (kind === 'hit') this.attackFx(pos, view?.isPlayer ?? false);
+    if (kind === 'hit' && actor) this.attackFx(actor, pos);
     if (amount >= 12) this.shake(Math.min(6, 2 + amount / 8));
   }
 
@@ -453,7 +454,7 @@ export class PixiRenderer {
       let view = this.entities.get(key);
       const target = axialToPixel(f.position, this.layout);
       if (!view) {
-        view = this.createEntity(f.id, isPlayer);
+        view = this.createEntity(f, isPlayer);
         view.x = view.tx = target.x;
         view.y = view.ty = target.y;
         this.entities.set(key, view);
@@ -477,7 +478,7 @@ export class PixiRenderer {
     }
   }
 
-  private createEntity(id: string, isPlayer: boolean): EntityView {
+  private createEntity({ uid, id }: FighterSnapshot, isPlayer: boolean): EntityView {
     const container = new Container();
     const glow = new Graphics();
     glow.blendMode = BLEND_MODES.ADD;
@@ -498,7 +499,7 @@ export class PixiRenderer {
     this.entityLayer.addChild(container);
 
     return {
-      id, isPlayer, container, glow, rings, body, flashGfx, icon, bar, armorText, p2Text,
+      uid, id, isPlayer, container, glow, rings, body, flashGfx, icon, bar, armorText, p2Text,
       pos: { q: 0, r: 0 }, x: 0, y: 0, tx: 0, ty: 0, lungeX: 0, lungeY: 0,
       hp: 0, maxHp: 1, hpShown: -1, flash: 0, bobPhase: Math.random() * Math.PI * 2, scale: 1,
       staticKey: '', layoutVersion: -1, color: isPlayer ? PLAYER_COLOR : ENEMY_COLOR,
@@ -603,14 +604,14 @@ export class PixiRenderer {
 
   // ── Effects ────────────────────────────────────────────────────────────────
 
-  private attackFx(targetPos: HexPos, targetIsPlayer: boolean): void {
+  /** Beam and lunge from the fighter `actor` to a hex. */
+  private attackFx(actor: string, targetPos: HexPos): void {
     if (this.fx === 'off') return;
-    const player = [...this.entities.values()].find((v) => v.isPlayer);
-    const attacker = targetIsPlayer ? [...this.entities.values()].find((v) => !v.isPlayer) : player;
+    const attacker = [...this.entities.values()].find((v) => v.uid === actor);
     const target = axialToPixel(targetPos, this.layout);
     if (!attacker) return;
     const from = { x: attacker.x, y: attacker.y };
-    const color = targetIsPlayer ? 0xff3355 : 0x1affd5;
+    const color = attacker.isPlayer ? 0x1affd5 : 0xff3355;
 
     const beam = new Graphics();
     this.fxLayer.addChild(beam);

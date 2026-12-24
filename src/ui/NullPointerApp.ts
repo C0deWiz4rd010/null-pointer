@@ -8,6 +8,7 @@ import type { DeckCard } from '../game/combat/state';
 import type { ModuleDefinition } from '../game/run/modules';
 import { RULES_VERSION } from '../game/run/rules';
 import type { CardDefinition } from '../game/cards/types';
+import type { GameEvent as CombatEvent } from '../game/combat/events';
 import { GAME_EVENTS, type GameEvent } from '../game/data/events';
 import {
   applyRunResult,
@@ -43,6 +44,7 @@ import { buildShopScreen } from './screens/shop';
 import type { KeyMap, Screen } from './screens/types';
 import { registerServiceWorker } from '../pwa';
 import { buildShareUrl, parseShareParams } from './share';
+import { CARD_MS, ENEMY_PHASE_MS, Playback, buildTimeline, type PlaySpeed } from './timeline';
 import { TooltipManager } from './tooltip';
 import { Tutorial } from './tutorial';
 
@@ -98,6 +100,14 @@ export class NullPointerApp {
   private prevEnemyHps = new Map<string, number>();
   private prevEnemyPhaseTwo = new Set<string>();
 
+  // Playback: the engine is already ahead, the screen catches up on a copy of the fight.
+  private readonly playback = new Playback();
+  private shown: CombatSystem | null = null;
+  private acting: string | null = null;
+  /** The enemy phase swallows input that skips it; the player's own cards do not. */
+  private skipOnly = false;
+  private swallowClick = false;
+
   constructor(private readonly root: HTMLElement) {}
 
   // ── Lifecycle ──────────────────────────────────────────────────────────────
@@ -141,6 +151,7 @@ export class NullPointerApp {
     this.renderer.onHexClick((hex) => this.onHexClick(hex));
     this.renderer.onHexHover((hex, x, y) => this.onHexHover(hex, x, y));
     document.addEventListener('keydown', (e) => this.onKeyDown(e));
+    this.attachSkip();
 
     registerServiceWorker({ onUpdateReady: () => flashNotice(this.shell, t('toast.update'), t('toast.updateBody')) });
     this.render();
@@ -198,6 +209,10 @@ export class NullPointerApp {
   }
 
   private resetCombatTracking(): void {
+    this.playback.cancel();
+    this.shown = null;
+    this.acting = null;
+    this.combat.takeEvents(); // the opening hand is simply there
     this.prevOutcome = 'ongoing';
     this.prevRound = 1;
     this.prevEnemyHps.clear();
@@ -293,6 +308,7 @@ export class NullPointerApp {
   }
 
   private abandonRun(): void {
+    this.playback.finish();
     if (!isInRun(this.appState)) return;
     const snap = this.combat.snapshot();
     this.finishRun(snap, false);
@@ -357,6 +373,7 @@ export class NullPointerApp {
   }
 
   private onCardClicked(card: DeckCard): void {
+    this.playback.finish();
     if (this.appState !== 'combat') return;
     const snap = this.combat.snapshot();
     const play = snap.playability[card.id];
@@ -366,8 +383,7 @@ export class NullPointerApp {
       return;
     }
     if (!this.needsTarget(card)) {
-      this.combat.playCard(card.uid);
-      this.afterPlay(card);
+      this.playCard(card);
       return;
     }
     const wasSelected = snap.selectedUid === card.uid;
@@ -378,22 +394,74 @@ export class NullPointerApp {
     const after = this.combat.snapshot();
     const auto = this.meta.settings.autoTarget !== false && card.target === 'enemy' && after.validTargetHexes.length === 1;
     if (auto) {
-      this.combat.playCard(card.uid, after.validTargetHexes[0]);
-      this.afterPlay(card);
+      this.playCard(card, after.validTargetHexes[0]);
       return;
     }
     this.announcer.say(t('say.selected', { card: card.name, n: after.validTargetHexes.length }));
     this.render();
   }
 
-  private afterPlay(card: DeckCard): void {
+  private playCard(card: DeckCard, hex?: HexPos): void {
     soundSystem.playCard(card);
-    this.flushEvents();
-    this.tutorial.notify('cardPlayed');
-    this.render();
+    this.perform(() => this.combat.playCard(card.uid, hex), CARD_MS, false, () => this.tutorial.notify('cardPlayed'));
+  }
+
+  /** Runs an engine command at once and then shows its events one after the other. */
+  private perform(command: () => void, limit: number, skipOnly: boolean, after: () => void): void {
+    this.playback.finish();
+    this.combat.takeEvents();
+    const shown = this.combat.fork();
+    command();
+    const beats = buildTimeline(this.combat.takeEvents(), limit, this.meta.settings.speed ?? 1);
+    this.shown = shown;
+    this.skipOnly = skipOnly;
+    this.layoutEl.classList.toggle('is-playing', skipOnly);
+    let taken = 0;
+    this.playback.start(beats, {
+      onBeat: (events, rushed) => {
+        shown.replay(events);
+        taken += this.showEvents(events, rushed);
+        this.render();
+      },
+      onDone: () => {
+        this.shown = null;
+        this.acting = null;
+        this.layoutEl.classList.remove('is-playing');
+        if (taken > 0) this.announcer.say(t('say.damage', { n: taken }));
+        after();
+        this.render();
+      },
+    });
+  }
+
+  /**
+   * Any key or press during the enemy phase shows the rest of it at once and does nothing else,
+   * so an impatient tap never plays a card by accident.
+   */
+  private attachSkip(): void {
+    const skip = (e: Event) => {
+      if (!this.playback.active || !this.skipOnly) return false;
+      e.preventDefault();
+      e.stopPropagation();
+      this.playback.finish();
+      return true;
+    };
+    document.addEventListener('keydown', (e) => {
+      this.swallowClick = false;
+      if (['Shift', 'Control', 'Alt', 'Meta', 'Tab'].includes(e.key)) return;
+      if (skip(e)) e.stopImmediatePropagation();
+    }, { capture: true });
+    document.addEventListener('pointerdown', (e) => { this.swallowClick = skip(e); }, { capture: true });
+    document.addEventListener('click', (e) => {
+      if (!this.swallowClick) return;
+      this.swallowClick = false;
+      e.preventDefault();
+      e.stopPropagation();
+    }, { capture: true });
   }
 
   private onHexClick(hex: HexPos): void {
+    this.playback.finish();
     if (this.appState !== 'combat' || this.modal) return;
     const snap = this.combat.snapshot();
     if (!snap.selectedUid) return;
@@ -404,8 +472,7 @@ export class NullPointerApp {
       this.announcer.say(t('say.badTarget'));
       return;
     }
-    this.combat.playCard(card.uid, hex);
-    this.afterPlay(card);
+    this.playCard(card, hex);
   }
 
   private cancelSelection(): void {
@@ -417,34 +484,37 @@ export class NullPointerApp {
   }
 
   private endTurn(): void {
+    if (this.skipOnly && this.playback.active) return;
+    this.playback.finish();
     if (this.appState !== 'combat' || !this.combat.snapshot().canEndTurn) return;
-    this.combat.endTurn();
     soundSystem.play('endTurn');
-    this.flushEvents();
-    this.tutorial.notify('turnEnded');
-    this.render();
+    this.perform(() => this.combat.endTurn(), ENEMY_PHASE_MS, true, () => this.tutorial.notify('turnEnded'));
   }
 
-  private flushEvents(): void {
+  /** Numbers, sounds and highlights for one beat. Returns the damage the player took. */
+  private showEvents(events: readonly CombatEvent[], rushed: boolean): number {
     const player = this.combat.snapshot().player.uid;
     let taken = 0;
-    for (const ev of this.combat.takeEvents()) {
+    for (const ev of events) {
+      if (ev.type === 'action') this.acting = ev.target;
+      if (ev.type === 'round' || ev.type === 'end') this.acting = null;
+      if (ev.type === 'hit' && ev.target === player) taken += ev.net;
+      if (rushed) continue;
       if (ev.type === 'heal') {
         this.renderer.addFloatingText(ev.at, ev.amount, 'heal');
         soundSystem.play('heal');
       } else if (ev.type === 'hit' && ev.net > 0) {
         const onPlayer = ev.target === player;
-        this.renderer.addFloatingText(ev.at, ev.net, onPlayer && ev.actor === player ? 'self' : 'hit');
+        this.renderer.addFloatingText(ev.at, ev.net, onPlayer && ev.actor === player ? 'self' : 'hit', ev.actor);
         soundSystem.playDamage(ev.net, onPlayer);
-        if (onPlayer) taken += ev.net;
       }
     }
-    if (taken > 0) this.announcer.say(t('say.damage', { n: taken }));
+    return taken;
   }
 
   private onHexHover(hex: HexPos | null, clientX: number, clientY: number): void {
     if (!hex || this.appState !== 'combat') { this.tooltip.hide(); return; }
-    const snap = this.combat.snapshot();
+    const snap = (this.shown ?? this.combat).snapshot();
     const lines: string[] = [];
     let title = t('tip.hex', { q: hex.q, r: hex.r });
     if (sameHex(hex, snap.player.position)) {
@@ -610,6 +680,11 @@ export class NullPointerApp {
     this.updateMeta((m) => ({ ...m, settings: { ...m.settings, autoTarget: on } }));
   }
 
+  private setSpeed(speed: PlaySpeed): void {
+    this.updateMeta((m) => ({ ...m, settings: { ...m.settings, speed } }));
+    if (this.modal === 'settings') this.openModal('settings');
+  }
+
   private replayTutorial(): void {
     this.closeModal();
     if (this.appState === 'combat') {
@@ -629,6 +704,7 @@ export class NullPointerApp {
 
   private openModal(kind: ModalKind): void {
     if (kind === 'deck' && this.appState === 'module-select') return;
+    this.playback.finish();
     const alreadyOpen = this.modal !== null;
     if (!alreadyOpen) this.modalReturnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     this.modal = kind;
@@ -649,6 +725,7 @@ export class NullPointerApp {
         lang: getLang(),
         textScale: this.meta.settings.textScale ?? 1,
         autoTarget: this.meta.settings.autoTarget !== false,
+        speed: this.meta.settings.speed ?? 1,
         inRun: isInRun(this.appState),
         moduleId: isInRun(this.appState) ? this.combat.snapshot().selectedModuleId : null,
       }, {
@@ -658,6 +735,7 @@ export class NullPointerApp {
         setLang: (lang) => this.setLanguage(lang),
         setTextScale: (scale) => this.setTextScale(scale),
         setAutoTarget: (on) => this.setAutoTarget(on),
+        setSpeed: (speed) => this.setSpeed(speed),
         replayTutorial: () => this.replayTutorial(),
         abandonRun: () => this.abandonRun(),
         close: () => this.closeModal(),
@@ -800,7 +878,8 @@ export class NullPointerApp {
       }
     }
 
-    // Outcome transitions
+    // Outcome transitions wait until the last blow has been shown.
+    if (this.shown) return;
     if (this.appState === 'combat') {
       if (snap.combatOutcome === 'victory' && this.prevOutcome !== 'victory') {
         soundSystem.play('victory');
@@ -818,10 +897,10 @@ export class NullPointerApp {
   }
 
   private render(): void {
-    const snap = this.combat.snapshot();
+    const snap = (this.shown ?? this.combat).snapshot();
     this.observeCombat(snap);
     const state = this.appState;
-    const live = this.combat.snapshot();
+    const live = snap;
 
     const hud = this.layoutEl.querySelector<HTMLElement>('[data-role="hud"]');
     const hand = this.layoutEl.querySelector<HTMLElement>('[data-role="hand"]');
@@ -829,7 +908,7 @@ export class NullPointerApp {
     if (!hud || !hand || !top) throw new Error('UI container missing');
 
     // Keep keyboard focus on the same card across the rebuild, or on another copy once it was played.
-    const { cardUid, cardId } = document.activeElement instanceof HTMLElement ? document.activeElement.dataset : ({} as DOMStringMap);
+    const { cardUid, cardId, focusKey } = document.activeElement instanceof HTMLElement ? document.activeElement.dataset : ({} as DOMStringMap);
 
     setChildren(hud,
       buildBoot(live, () => this.openModal('settings')),
@@ -837,7 +916,7 @@ export class NullPointerApp {
       buildRelics(live),
       buildTelemetry(live),
       buildLog(live.log));
-    setChildren(top, ...buildBoardOverlay(live));
+    setChildren(top, ...buildBoardOverlay(live, this.acting));
     setChildren(hand, buildHand(live, (card) => this.previewFor(card, live), {
       onCard: (card) => this.onCardClicked(card),
       onCancel: () => this.cancelSelection(),
@@ -849,6 +928,7 @@ export class NullPointerApp {
         ?? hand.querySelector<HTMLElement>(`[data-card-id="${CSS.escape(cardId)}"]:not(:disabled)`);
       same?.focus({ preventScroll: true });
     }
+    if (focusKey) hand.querySelector<HTMLElement>(`[data-focus-key="${CSS.escape(focusKey)}"]`)?.focus({ preventScroll: true });
 
     this.renderer.setTopInset(window.innerWidth <= 720 ? top.offsetHeight + 6 : 0);
     this.renderer.render(live, live.validTargetHexes);
@@ -1002,7 +1082,7 @@ export class NullPointerApp {
 
   private previewFor(card: DeckCard, snap: CombatSnapshot): CardPreview | null {
     const target = snap.selectedUid === card.uid ? snap.validTargetHexes[0] : undefined;
-    return this.combat.previewCard(card.uid, target);
+    return (this.shown ?? this.combat).previewCard(card.uid, target);
   }
 
   /** Cycles the effects level (kept for the debug hook and tests). */

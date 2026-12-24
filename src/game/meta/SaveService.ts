@@ -71,6 +71,7 @@ export function migrateMeta(raw: unknown): MetaState {
         : {}),
       ...(settings.tutorialDone === true ? { tutorialDone: true } : {}),
       ...(typeof settings.autoTarget === 'boolean' ? { autoTarget: settings.autoTarget } : {}),
+      ...(settings.speed === 0 || settings.speed === 1 || settings.speed === 2 ? { speed: settings.speed } : {}),
       ...(settings.lang === 'en' || settings.lang === 'de' ? { lang: settings.lang } : {}),
     },
   };

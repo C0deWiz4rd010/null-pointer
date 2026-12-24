@@ -29,8 +29,8 @@ export function buildHand(snap: CombatSnapshot, previewFor: (card: DeckCard) => 
         h('span', { class: 'kbd-hint', text: t('hand.hint', { limit }) }))),
     h('div', { class: 'hand-actions' },
       selected && h('button', { class: 'action-button', type: 'button', text: t('hand.cancel'), on: { click: actions.onCancel } }),
-      h('button', { class: 'action-button', type: 'button', text: t('hand.deck', { n: snap.deckSize }), aria: { keyshortcuts: 'D' }, on: { click: actions.onDeck } }),
-      h('button', { class: 'action-button primary', type: 'button', text: t('hand.endTurn'), disabled: !snap.canEndTurn, aria: { keyshortcuts: 'E' }, on: { click: actions.onEndTurn } })),
+      h('button', { class: 'action-button', type: 'button', text: t('hand.deck', { n: snap.deckSize }), dataset: { focusKey: 'deck' }, aria: { keyshortcuts: 'D' }, on: { click: actions.onDeck } }),
+      h('button', { class: 'action-button primary', type: 'button', text: t('hand.endTurn'), disabled: !snap.canEndTurn, dataset: { focusKey: 'end-turn' }, aria: { keyshortcuts: 'E' }, on: { click: actions.onEndTurn } })),
   );
 
   const grid = h('div', { class: 'hand-grid', role: 'group', aria: { label: t('hand.group') } });

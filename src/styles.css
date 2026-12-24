@@ -1664,6 +1664,10 @@ button { font: inherit; }
 
 .event-choice.unaffordable, .event-choice:disabled { opacity: 0.4; cursor: not-allowed; }
 
+/* While a turn plays out: the acting enemy stands out, the hand waits. */
+.intent-acting { outline: 2px solid var(--enemy); outline-offset: 1px; background: rgba(60, 6, 20, 0.95); }
+.is-playing .hand-grid { opacity: 0.6; }
+
 /* ── Ascension picker ────────────────────────────────────────────────────── */
 .ascension-picker { display: flex; align-items: center; justify-content: center; gap: 16px; margin: 4px 0 8px; }
 .ascension-label { flex: 0 1 320px; min-width: 0; text-align: center; }
