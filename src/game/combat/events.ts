@@ -1,7 +1,7 @@
 import type { FieldAddress, StatusInstance, StatusKind } from '../cards/types';
 import type { HexPos } from '../grid/HexGrid';
 import type { EnemyPlan, IntentKind } from './enemyPlans';
-import type { CombatState, DeckCard, FieldCellDef, FighterState } from './state';
+import { cloneFighter, type CombatState, type DeckCard, type FieldCellDef, type FighterState } from './state';
 
 /**
  * Everything visible that happens in a fight, in order.
@@ -35,7 +35,7 @@ export type EventBody =
   /** An enemy decided what it does next. */
   | { type: 'plan'; target: string; plan: EnemyPlan }
   /** An enemy starts its action. */
-  | { type: 'action'; target: string; label: string; kind: IntentKind; /** Meant for the player (and can miss). */ aimed: boolean }
+  | { type: 'action'; target: string; label: string; kind: IntentKind; /** Meant for the player (and can miss). */ aimed: boolean; /** It goes on to the next entry of its action list. */ advances: boolean }
   | { type: 'hit'; target: string; at: HexPos; raw: number; blocked: number; net: number; hitIndex: number; hpAfter: number; armorAfter: number }
   | { type: 'heal'; target: string; at: HexPos; amount: number; hpAfter: number }
   | { type: 'move'; target: string; how: MoveKind; /** All hexes from start to end. */ path: HexPos[] }
@@ -54,6 +54,10 @@ export type EventBody =
   /** A fighter entered (or started its turn on) a special hex. */
   | { type: 'field'; target: string; address: FieldAddress }
   | { type: 'phase'; target: string }
+  /** The countdown of an enemy changed. */
+  | { type: 'timer'; target: string; rounds: number }
+  /** Somebody appears on the board: a copy, or a dead enemy that stands up again under its old uid. */
+  | { type: 'spawn'; target: string; how: 'fork' | 'revive'; fighter: FighterState }
   | { type: 'death'; target: string; at: HexPos }
   /** The attack found nobody. */
   | { type: 'miss'; target: string }
@@ -144,11 +148,17 @@ export function applyEvent(view: EventView, event: EventBody): void {
     case 'board': view.zones = event.zones; view.walls = event.walls; break;
     case 'drops': view.drops = event.drops; break;
     case 'phase': findFighter(view, event.target).phaseTwo = true; break;
+    case 'action': if (event.advances) findFighter(view, event.target).patternStep += 1; break;
+    case 'timer': findFighter(view, event.target).timer = event.rounds; break;
+    case 'spawn': {
+      const at = view.enemies.findIndex((e) => e.uid === event.target);
+      view.enemies.splice(at === -1 ? view.enemies.length : at, 1, cloneFighter(event.fighter));
+      break;
+    }
     // Announcements without a state change of their own.
     case 'ability':
     case 'fizzle':
     case 'halted':
-    case 'action':
     case 'miss':
     case 'armorDenied':
     case 'field':

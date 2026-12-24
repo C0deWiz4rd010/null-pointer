@@ -1,5 +1,6 @@
 import type { CombatSnapshot } from '../../game/combat/CombatSystem';
 import { getEnemyInfo } from '../../game/combat/enemies';
+import { findEncounter } from '../../game/data/encounters';
 import { ACTS, type NodeType } from '../../game/run/RunPlan';
 import { enemyText } from '../../i18n/content';
 import { t, type I18nKey } from '../../i18n';
@@ -8,6 +9,14 @@ import { h } from '../dom';
 import { CHOICE_KEYS, type KeyMap, type Screen } from './types';
 
 const PLACES: Partial<Record<NodeType, string>> = { event: 'prop-event', rest: 'prop-rest', shop: 'prop-shop' };
+
+/** "2× fork.bomb, proc.leak" */
+function tally(names: readonly string[]): string {
+  return [...new Set(names)].map((name) => {
+    const n = names.filter((other) => other === name).length;
+    return n > 1 ? `${n}× ${name}` : name;
+  }).join(', ');
+}
 
 export function buildMapScreen(snap: CombatSnapshot, choose: (index: number) => void): Screen {
   const floorsPerAct = snap.maxEncounters / ACTS;
@@ -19,8 +28,10 @@ export function buildMapScreen(snap: CombatSnapshot, choose: (index: number) => 
     const info = node.enemyId ? getEnemyInfo(node.enemyId) : null;
     const title = t(`map.${node.type}` as I18nKey);
     const reward = t(`map.${node.type}Reward` as I18nKey);
+    const others = findEncounter(node.encounterId)?.members.slice(1).map((m) => m.id) ?? [];
     const detail = info
-      ? `${info.name}, ${enemyText(info.id, { archetype: info.archetype, intro: '' }).archetype}`
+      ? others.length === 0 ? `${info.name}, ${enemyText(info.id, { archetype: info.archetype, intro: '' }).archetype}`
+        : t('map.group', { leader: info.name, others: tally(others.map((id) => getEnemyInfo(id).name)) })
       : t(`map.${node.type}Sub` as I18nKey);
     return h('button', {
       class: `map-node ${node.type}`,
@@ -30,7 +41,7 @@ export function buildMapScreen(snap: CombatSnapshot, choose: (index: number) => 
     },
       h('kbd', { class: 'card-shortcut', text: CHOICE_KEYS[idx].toUpperCase(), aria: { hidden: true } }),
       h('div', { class: 'map-stage' },
-        node.minionId && figure(node.minionId, 'map-minion'),
+        ...others.slice(0, 3).map((id, i) => figure(id, `map-minion map-minion-${i + 1}`)),
         figure(node.enemyId ?? PLACES[node.type] ?? '', 'map-figure')),
       h('div', { class: 'map-node-icon' }, icon(node.type satisfies IconName)),
       h('h3', { class: 'map-node-title', text: title }),

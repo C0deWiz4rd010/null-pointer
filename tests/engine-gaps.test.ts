@@ -6,7 +6,6 @@ import { cardById } from '../src/game/cards/cardById';
 import type { HexPos } from '../src/game/grid/HexGrid';
 import { HexGrid, sameHex } from '../src/game/grid/HexGrid';
 import { PATTERN_ENEMIES } from '../src/game/combat/enemies';
-import { MINION_POOLS, generateRunPlan } from '../src/game/run/RunPlan';
 
 interface Internals {
   enemies: Array<{ hp: number; maxHp: number; cpu: number; armor: number; position: HexPos }>;
@@ -372,27 +371,6 @@ describe('hex grid edge cases', () => {
     const wall = grid.neighbors(origin);
     expect(grid.reachable(origin, 3, wall)).toEqual([]);
     expect(grid.reachable(origin, 1, [wall[0]])).toHaveLength(5);
-  });
-});
-
-describe('minion variety', () => {
-  const plan = (seed: string) => generateRunPlan(new RNG(`${seed}:plan`), PATTERN_ENEMIES);
-  const combatNodes = (seed: string) => plan(seed).flatMap((f) => f.nodes).filter((n) => n.enemyId);
-
-  test('every combat node names a minion from its act pool, deterministically', () => {
-    for (const f of plan('mv')) {
-      for (const n of f.nodes.filter((x) => x.enemyId)) expect(MINION_POOLS[f.act]).toContain(n.minionId);
-    }
-    expect(combatNodes('mv')).toEqual(combatNodes('mv'));
-    expect(new Set(combatNodes('a').concat(combatNodes('b'), combatNodes('c')).map((n) => n.minionId)).size).toBeGreaterThan(1);
-  });
-
-  test('later acts bring different minions with their own attack', () => {
-    const c = new CombatSystem({ seed: 'mv' });
-    (c as unknown as { startCombatNode(n: unknown, a: number): void }).startCombatNode({ type: 'fight', enemyId: PATTERN_ENEMIES[0].id, minionId: 'fork-bomb' }, 2);
-    const snap = c.snapshot();
-    const minion = snap.enemies[1];
-    expect(minion.name).toBe('fork.bomb');
   });
 });
 

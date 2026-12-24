@@ -45,6 +45,8 @@ const HOLD: Record<GameEvent['type'], number> = {
   shuffle: 0,
   field: 110,
   phase: 500,
+  timer: 0,
+  spawn: 380,
   death: 320,
   round: 0,
   end: 350,

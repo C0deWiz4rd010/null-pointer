@@ -8,7 +8,7 @@ import type { EventEffect } from '../data/events';
 import { RELIC_LIBRARY, type Relic, type RelicId } from '../data/relics';
 import { applyEvent, type Cause, type EventBody, type GameEvent, type MoveKind } from './events';
 import { haltedPlan, isHostile, planAction, planText, settlePlan, type Aim, type EnemyPlan } from './enemyPlans';
-import { ENEMIES, MINIONS, findMinion, type EnemyTemplate, type EnemyTier } from './enemies';
+import { ENEMIES, FORK_ROUNDS, GUARD_SHARE, MAX_FORKS, MAX_LEAKS, MINIONS, REVIVE_HP, REVIVE_ROUNDS, templateOf, type EnemyRole, type EnemyTemplate, type EnemyTier } from './enemies';
 import {
   blankStats,
   cloneCombat,
@@ -37,6 +37,7 @@ import {
 } from '../run/RunPlan';
 import { ABILITIES, DROP_DAMAGE, JOURNAL_ARMOR, MAX_DROPS, PARALLEL_SHARE, PARALLEL_STACK, ROLLBACK_MAX, VERIFIER_ROLLS, type Ability } from '../modules/moduleKits';
 import { boardById, fieldAt } from '../data/boards';
+import { ENCOUNTERS, findEncounter, type Member } from '../data/encounters';
 import { MODULES } from '../run/modules';
 import { RULES_VERSION } from '../run/rules';
 import { parseRunSave, type RunSave } from '../run/runSave';
@@ -113,6 +114,8 @@ export interface CombatSnapshot {
   act: number;
   nodeType: NodeType;
   enemyTier: EnemyTier;
+  /** Uids of the enemies that a guard next to them protects. */
+  guarded: string[];
   nextChoices: MapNode[];
   shopStock: ShopItem[];
   ascension: number;
@@ -148,13 +151,14 @@ interface EffectContext {
 }
 
 
-type CombatSetup = Pick<CombatState, 'enemyId' | 'minionId' | 'boardId' | 'enemyHpMul' | 'minionHpMul' | 'enemyDmgMul'>;
+type CombatSetup = Pick<CombatState, 'members' | 'boardId' | 'enemyHpMul' | 'minionHpMul' | 'enemyDmgMul'>;
 
 interface CombatSystemOptions {
   /** Continue from a captured state; the options that set up a run are then ignored. */
   state?: EngineState;
   ascension?: number;
   deck?: CardDefinition[];
+  /** An encounter, or a single enemy that then comes with the first minion. */
   encounterId?: string;
   seed?: string;
   playerStart?: HexPos;
@@ -263,8 +267,7 @@ export class CombatSystem {
     this.run.plan = this.buildPlan();
     this.run.deck = (options.deck ?? startingDeck()).map((c) => this.newCopy(c));
     this.combat = this.freshCombat({
-      enemyId: mainEnemy(options.encounterId).id,
-      minionId: MINIONS[0].id,
+      members: membersOf(options.encounterId),
       boardId: boardById(options.boardId).id,
       enemyHpMul: 1,
       minionHpMul: 1,
@@ -281,11 +284,7 @@ export class CombatSystem {
   private get enemy(): FighterState { return this.combat.enemies[0]; }
 
   get currentEnemyTemplate(): EnemyTemplate {
-    return mainEnemy(this.combat.enemyId);
-  }
-
-  private get currentMinion(): EnemyTemplate {
-    return findMinion(this.combat.minionId);
+    return templateOf(this.combat.members[0].id);
   }
 
   // ── State copies ───────────────────────────────────────────────────────────
@@ -359,6 +358,7 @@ export class CombatSystem {
       stepCost: this.stepCost(),
       ability: this.abilityState(),
       drops: this.combat.drops,
+      guarded: this.enemies.filter((e) => e.hp > 0 && this.guardOf(e)).map((e) => e.uid),
     };
   }
 
@@ -418,7 +418,10 @@ export class CombatSystem {
   private moveFighter(target: FighterState, how: MoveKind, path: HexPos[]): boolean {
     if (path.length < 2) return false;
     this.emit({ type: 'move', target: target.uid, how, path });
-    if (!this.isPlayer(target)) this.triggerDrops(target, path);
+    if (!this.isPlayer(target)) {
+      if (roleOf(target) === 'leak' && (how === 'step' || how === 'lunge')) this.leak(path[0]);
+      this.triggerDrops(target, path);
+    }
     return true;
   }
 
@@ -460,6 +463,16 @@ export class CombatSystem {
   private writeFields(address: FieldAddress, cells: readonly HexPos[]): void {
     const rest = this.combat.zones.filter((z) => !cells.some((cell) => sameHex(cell, z.pos)));
     this.changeBoard([...rest, ...cells.map((cell) => fieldAt(address, cell))]);
+  }
+
+  /** An enemy leaves a null field on the plain hex it walked off. */
+  private leak(from: HexPos): void {
+    if (this.getFieldAddress(from) !== null) return;
+    const isNull = (at: HexPos) => this.getFieldAddress(at) === '0x00';
+    const leaks = [...this.combat.leaks.filter(isNull), { ...from }];
+    const dry = leaks.splice(0, Math.max(0, leaks.length - MAX_LEAKS));
+    this.combat.leaks = leaks;
+    this.changeBoard([...this.combat.zones.filter((z) => !dry.some((at) => sameHex(at, z.pos))), fieldAt('0x00', from)]);
   }
 
   private isPlayer(fighter: FighterState): boolean {
@@ -669,7 +682,7 @@ export class CombatSystem {
 
     // Rebuild the floor's combat, then mark it as already won so the snapshot is coherent.
     const act = plan[save.floorIndex].act;
-    this.startCombatNode({ type: 'fight', enemyId: save.currentNode.enemyId ?? ENEMIES[0].id, minionId: save.currentNode.minionId }, act);
+    this.startCombatNode(save.currentNode, act);
     for (const e of this.enemies) e.hp = 0;
     this.combat.victoryClaimed = true;
     this.run.resumeCount = save.resumeCount + 1;
@@ -726,21 +739,21 @@ export class CombatSystem {
   }
 
   private startCombatNode(node: MapNode, act: number): void {
-    const template = mainEnemy(node.enemyId);
+    const members = membersOf(node.encounterId ?? node.enemyId);
+    const template = templateOf(members[0].id);
     const actScale = ACT_SCALE[Math.min(act, ACT_SCALE.length - 1)];
     const tierScale = TIER_SCALE[template.tier];
     const asc = ascensionModifiers(this.run.ascension);
     this.combat.enemyHpMul = actScale.hp * tierScale.hp * asc.enemyHpMul * (template.tier === 'normal' ? 1 : asc.eliteHpMul);
     this.combat.enemyDmgMul = actScale.dmg * tierScale.dmg * asc.enemyDmgMul;
     this.combat.minionHpMul = actScale.hp * asc.enemyHpMul;
-    this.combat.minionId = findMinion(node.minionId).id;
     this.combat.boardId = boardById(node.boardId).id;
-    this.reset(template.id);
+    this.combat.members = members;
+    this.reset();
   }
 
   private buildPlan(): FloorPlan[] {
-    const enemies = ENEMIES.filter((e) => e.behavior !== 'minion').map((e) => ({ id: e.id, tier: e.tier }));
-    return assignBoards(generateRunPlan(new RNG(`${this.run.seed}:plan`), enemies), new RNG(`${this.run.seed}:boards`));
+    return assignBoards(generateRunPlan(new RNG(`${this.run.seed}:plan`), ENCOUNTERS), new RNG(`${this.run.seed}:boards`));
   }
 
   /** Begin a fresh run structure (floor 0 fight) for the currently selected module. */
@@ -1206,6 +1219,7 @@ export class CombatSystem {
 
     if (this.enemies.some((e) => e.hp > 0)) {
       this.emit({ type: 'round', round: this.combat.round + 1, armorKept: this.run.moduleId === 'ext4' ? JOURNAL_ARMOR : 0 });
+      this.tickTimers();
       this.combat.abilityUses.round = 0;
       this.combat.costMode = this.combat.costMode === 'half' ? 'plusOne' : 'normal';
       this.run.stats.totalRoundsSurvived += 1;
@@ -1238,21 +1252,18 @@ export class CombatSystem {
     }
   }
 
-  /** Starts the fight over (or another one) with the current deck and relics. */
-  reset(encounterId = this.combat.enemyId): void {
-    const { minionId, boardId, enemyHpMul, minionHpMul, enemyDmgMul } = this.combat;
-    this.combat = this.freshCombat({ enemyId: mainEnemy(encounterId).id, minionId, boardId, enemyHpMul, minionHpMul, enemyDmgMul });
+  /** Starts the fight over with the current deck and relics. */
+  reset(): void {
+    const { members, boardId, enemyHpMul, minionHpMul, enemyDmgMul } = this.combat;
+    this.combat = this.freshCombat({ members, boardId, enemyHpMul, minionHpMul, enemyDmgMul });
     this.openCombat();
   }
 
   private freshCombat(setup: CombatSetup): CombatState {
     const { zones, walls } = boardById(setup.boardId);
     const player = this.createPlayer();
-    const enemies = [
-      createEnemy('e1', mainEnemy(setup.enemyId), setup.enemyHpMul, this.enemyStartOverride),
-      createEnemy('e2', findMinion(setup.minionId), setup.minionHpMul),
-    ];
-    if (walls.length > 0) placeAroundWalls(player, enemies, new HexGrid(2, walls));
+    const enemies = setup.members.map((member, i) => createEnemy(`e${i + 1}`, member, i === 0 ? setup.enemyHpMul : setup.minionHpMul, i === 0 ? this.enemyStartOverride : undefined));
+    placeOnFreeHexes(player, enemies, new HexGrid(2, walls));
     return {
       ...setup,
       player,
@@ -1266,7 +1277,6 @@ export class CombatSystem {
       selectedUid: null,
       enemySkipTurns: 0,
       enemySkipCooldown: false,
-      patternStep: 0,
       pendingTriggers: [],
       firstCardThisRound: true,
       cardsPlayedThisTurn: 0,
@@ -1275,6 +1285,7 @@ export class CombatSystem {
       plans: {},
       abilityUses: { round: 0, fight: 0 },
       drops: [],
+      leaks: [],
       costMode: 'normal',
       lastPhaseLoss: 0,
       watchdogArmed: true,
@@ -1320,7 +1331,7 @@ export class CombatSystem {
     this.ensurePlayableHand();
     this.planEnemies();
     this.pushLog('BOOT OK :: Combat initialized.');
-    this.pushLog(this.currentEnemyTemplate.intro);
+    if (this.currentEnemyTemplate.intro) this.pushLog(this.currentEnemyTemplate.intro);
   }
 
   /** The first hand always offers something to do: if need be, its last card is swapped for one that works. */
@@ -1614,8 +1625,10 @@ export class CombatSystem {
 
   /** All enemies act, then all of them move. What they do next is decided at the start of the round. */
   private runEnemyTurn(): void {
+    // Copies made on the way wait for their first round.
+    const acting = [...this.enemies];
     const each = (run: (enemy: FighterState) => void) => {
-      for (const enemy of this.enemies) {
+      for (const enemy of acting) {
         if (enemy.hp <= 0 || this.player.hp <= 0) continue;
         this.withActor(enemy, { kind: 'enemy', id: enemy.id }, () => run(enemy));
       }
@@ -1627,17 +1640,25 @@ export class CombatSystem {
     });
   }
 
-  /** Walks towards the player until the enemy stands at its favourite distance. */
+  /** Whom a guard stays with: the first living enemy that is no guard itself. */
+  private wardOf(enemy: FighterState): FighterState | null {
+    if (roleOf(enemy) !== 'guard') return null;
+    return this.enemies.find((e) => e.hp > 0 && roleOf(e) !== 'guard') ?? null;
+  }
+
+  /** Walks towards the player (a guard: towards its ward) until the enemy stands at its favourite distance. */
   private moveEnemy(enemy: FighterState): void {
-    const wanted = this.templateFor(enemy).range ?? 1;
-    const far = this.grid.distance(enemy.position, this.player.position) > wanted;
+    const goal = (this.wardOf(enemy) ?? this.player).position;
+    const wanted = templateOf(enemy.id).range ?? 1;
+    const far = this.grid.distance(enemy.position, goal) > wanted;
     const moved = far && !this.hasStatus(enemy, 'root')
-      && this.leaveOverflowIfMoved(enemy, () => this.stepFighter(enemy, 'step', this.player.position, true));
+      && this.leaveOverflowIfMoved(enemy, () => this.stepFighter(enemy, 'step', goal, true));
     if (moved) this.applyEnemyFieldEntryEffects(enemy, 'step');
     else this.leaveOverflow(enemy, 'still standing in it');
   }
 
   private planEnemies(): void {
+    let room = MAX_FORKS - this.livingForks();
     for (const enemy of this.enemies) {
       if (enemy.hp <= 0) continue;
       const pressure = Math.max(0, this.combat.round - CALM_ROUNDS);
@@ -1646,11 +1667,13 @@ export class CombatSystem {
         enemy,
         player: this.player,
         round: this.combat.round,
-        patternStep: this.combat.patternStep,
         phaseTwo: this.isPhaseTwo(enemy),
-        damage: (base, hits, locked) => Math.max(1, Math.round(base * ENEMY_DAMAGE_BASE * this.combat.enemyDmgMul * (locked ? LOCKED_DAMAGE : 1)))
+        ward: this.wardOf(enemy)?.position ?? null,
+        forkRoom: room > 0,
+        damage: (base, hits, locked) => Math.max(1, Math.round(base * ENEMY_DAMAGE_BASE * this.combat.enemyDmgMul * enemy.power * (locked ? LOCKED_DAMAGE : 1)))
           + Math.round(pressure / hits),
       });
+      if (plan.steps.some((step) => step.type === 'fork')) room -= 1;
       this.withActor(enemy, { kind: 'enemy', id: enemy.id }, () => this.emit({ type: 'plan', target: enemy.uid, plan }));
     }
   }
@@ -1659,14 +1682,51 @@ export class CombatSystem {
     return enemy.hp <= enemy.maxHp * 0.5;
   }
 
-  private templateFor(enemy: FighterState): EnemyTemplate {
-    return enemy === this.enemies[0] ? this.currentEnemyTemplate : this.currentMinion;
+  private livingForks(): number {
+    return this.enemies.filter((e) => e.hp > 0 && roleOf(e) === 'fork').length;
+  }
+
+  /** Counts down copies and returns from the dead. The fight must still be on. */
+  private tickTimers(): void {
+    for (const enemy of [...this.enemies]) {
+      if (enemy.timer === null || (enemy.hp > 0) !== (roleOf(enemy) === 'fork')) continue;
+      this.withActor(enemy, { kind: 'enemy', id: enemy.id }, () => {
+        const rounds = Math.max(0, (enemy.timer ?? 0) - 1);
+        this.emit({ type: 'timer', target: enemy.uid, rounds });
+        if (enemy.hp <= 0 && rounds === 0) this.revive(enemy);
+      });
+    }
+  }
+
+  /** The free hex next to `from`, the lower one of two that are equally close. */
+  private freeHexNear(from: HexPos): HexPos | null {
+    const taken = [this.player.position, ...this.livingEnemyHexes()];
+    const free = this.grid.cells.filter((cell) => !taken.some((t) => sameHex(t, cell)));
+    return free.reduce<HexPos | null>((best, cell) => (best && this.grid.distance(best, from) <= this.grid.distance(cell, from) ? best : cell), null);
+  }
+
+  private revive(enemy: FighterState): void {
+    const position = this.freeHexNear(enemy.position);
+    if (!position) return;
+    const hp = Math.max(1, Math.round(enemy.maxHp * REVIVE_HP));
+    this.emit({ type: 'spawn', target: enemy.uid, how: 'revive', fighter: { ...cloneFighter(enemy), hp, position, armor: 0, cpu: enemy.cpuMax, statuses: [], timer: null, extra: true } });
+    this.pushLog(`REAPED? :: ${enemy.name} stands up again with ${hp} HP.`);
+  }
+
+  /** Copies an enemy with the HP it has left. */
+  private forkEnemy(enemy: FighterState): void {
+    const position = this.livingForks() < MAX_FORKS ? this.freeHexNear(enemy.position) : null;
+    this.emit({ type: 'timer', target: enemy.uid, rounds: FORK_ROUNDS });
+    if (!position) return;
+    const uid = `e${this.enemies.length + 1}`;
+    this.emit({ type: 'spawn', target: uid, how: 'fork', fighter: { ...cloneFighter(enemy), uid, position, armor: 0, cpu: enemy.cpuMax, statuses: [], timer: FORK_ROUNDS, extra: true } });
+    this.pushLog(`FORK :: ${enemy.name} copied itself.`);
   }
 
   private checkPhase2Transition(enemy: FighterState, template: EnemyTemplate): void {
     if (this.isPhaseTwo(enemy) && !enemy.phaseTwo) {
       this.emit({ type: 'phase', target: enemy.uid });
-      this.pushLog(template.phase2Intro);
+      if (template.phase2Intro) this.pushLog(template.phase2Intro);
     }
   }
 
@@ -1714,9 +1774,8 @@ export class CombatSystem {
 
   private executePlan(enemy: FighterState): void {
     const plan = this.planFor(enemy);
-    this.emit({ type: 'action', target: enemy.uid, label: plan.label, kind: plan.kind, aimed: plan.aim !== null });
+    this.emit({ type: 'action', target: enemy.uid, label: plan.label, kind: plan.kind, aimed: plan.aim !== null, advances: plan.advancesPattern });
     this.pushLog(`${enemy.name} ${planText(plan)}.`);
-    if (plan.advancesPattern) this.combat.patternStep += 1;
     this.changeCpu(enemy, -plan.cpu);
 
     const { aim } = plan;
@@ -1742,8 +1801,9 @@ export class CombatSystem {
         case 'heal': this.heal(enemy, step.amount); break;
         case 'sweep': this.setStack(0); break;
         case 'discard': this.discardRandomCard(); break;
+        case 'fork': this.forkEnemy(enemy); break;
         case 'advance':
-          if (this.leaveOverflowIfMoved(enemy, () => this.stepFighter(enemy, 'step', this.player.position, true))) {
+          if (this.leaveOverflowIfMoved(enemy, () => this.stepFighter(enemy, 'step', (this.wardOf(enemy) ?? this.player).position, true))) {
             this.applyEnemyFieldEntryEffects(enemy, 'step');
           }
           break;
@@ -1817,7 +1877,14 @@ export class CombatSystem {
     const vulnerable = Math.ceil(amount * 0.5 * this.statusValue(target, 'vulnerable'));
     const overflow = this.getFieldAddress(target.position) === '0xFF' && this.origin.cause.kind !== 'field' ? Math.ceil(amount * (OVERFLOW_MUL - 1)) : 0;
     const mask = this.isPlayer(target) && this.hasRelic('interrupt_mask') ? 2 : 0;
-    return Math.max(0, amount + vulnerable + overflow - mask);
+    const full = Math.max(0, amount + vulnerable + overflow - mask);
+    return this.origin.cause.kind !== 'status' && this.guardOf(target) ? Math.ceil(full * GUARD_SHARE) : full;
+  }
+
+  /** The living guard next to an enemy that takes the edge off every blow; guards do not protect each other. */
+  private guardOf(target: FighterState): FighterState | null {
+    if (this.isPlayer(target) || roleOf(target) === 'guard') return null;
+    return this.enemies.find((e) => e.hp > 0 && roleOf(e) === 'guard' && this.grid.distance(e.position, target.position) === 1) ?? null;
   }
 
   private applyDamage(target: FighterState, amount: number, hitIndex = 0): void {
@@ -1844,14 +1911,17 @@ export class CombatSystem {
       } else {
         this.emit({ type: 'death', target: target.uid, at: { ...target.position } });
         this.pushLog(`PROCESS KILLED :: ${target.name} removed.`);
-        this.run.stats.enemiesDefeated += 1;
-        if (this.hasRelic('core_dump')) {
-          this.run.cycles += 4;
-          this.pushLog('CORE_DUMP :: +4 cycles salvaged.');
+        if (roleOf(target) === 'revive') this.emit({ type: 'timer', target: target.uid, rounds: REVIVE_ROUNDS });
+        if (!target.extra) {
+          this.run.stats.enemiesDefeated += 1;
+          if (this.hasRelic('core_dump')) {
+            this.run.cycles += 4;
+            this.pushLog('CORE_DUMP :: +4 cycles salvaged.');
+          }
         }
       }
     } else if (!onPlayer) {
-      this.checkPhase2Transition(target, this.templateFor(target));
+      this.checkPhase2Transition(target, templateOf(target.id));
     }
   }
 
@@ -2235,6 +2305,9 @@ export class CombatSystem {
       position: { ...this.playerStart },
       statuses: [],
       stackCount: 0,
+      power: 1,
+      patternStep: 0,
+      timer: null,
     };
   }
 
@@ -2307,12 +2380,14 @@ export function blastRadius(card: CardDefinition): number {
 }
 
 /** The registered main enemy, or the first one for unknown ids. */
-function mainEnemy(id?: string): EnemyTemplate {
-  return ENEMIES.find((e) => e.id === id) ?? ENEMIES[0];
+function membersOf(id?: string): readonly Member[] {
+  return findEncounter(id)?.members ?? [{ id: ENEMIES.find((e) => e.id === id)?.id ?? ENEMIES[0].id }, { id: MINIONS[0].id }];
 }
 
-/** Whoever would start inside a wall starts on the nearest free hex instead. */
-function placeAroundWalls(player: FighterState, enemies: FighterState[], grid: HexGrid): void {
+const roleOf = (fighter: FighterState): EnemyRole | undefined => templateOf(fighter.id).role;
+
+/** Whoever would start in a wall or on somebody else starts on the nearest free hex instead. */
+function placeOnFreeHexes(player: FighterState, enemies: FighterState[], grid: HexGrid): void {
   const taken: HexPos[] = [];
   for (const fighter of [player, ...enemies]) {
     const at = fighter.position;
@@ -2322,8 +2397,10 @@ function placeAroundWalls(player: FighterState, enemies: FighterState[], grid: H
   }
 }
 
-function createEnemy(uid: string, template: EnemyTemplate, hpMul: number, position = template.position): FighterState {
-  const hp = Math.round(template.hp * hpMul);
+function createEnemy(uid: string, member: Member, hpMul: number, start?: HexPos): FighterState {
+  const template = templateOf(member.id);
+  const hp = Math.round(template.hp * hpMul * (member.hp ?? 1));
+  const position = start ?? (member.at ? { q: member.at[0], r: member.at[1] } : template.position);
   return {
     uid,
     id: template.id,
@@ -2337,6 +2414,9 @@ function createEnemy(uid: string, template: EnemyTemplate, hpMul: number, positi
     position: { ...position },
     statuses: [],
     stackCount: 0,
+    power: member.dmg ?? 1,
+    patternStep: 0,
+    timer: template.role === 'fork' ? FORK_ROUNDS - 1 : null,
   };
 }
 

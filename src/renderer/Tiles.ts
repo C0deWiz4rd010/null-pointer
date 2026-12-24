@@ -154,7 +154,8 @@ export class Tiles {
   private drawBadge(cell: HexPos, snapshot: CombatSnapshot, layout: HexLayout, focus: TileFocus, danger: number | undefined): void {
     const id = hexKey(cell);
     const step = !snapshot.selectedUid && snapshot.stepCost > 0 && snapshot.stepTargets.some((h) => sameHex(h, cell));
-    const text = danger !== undefined ? String(danger) : step ? `${snapshot.stepCost} CPU` : '';
+    const down = snapshot.combatOutcome === 'ongoing' ? snapshot.enemies.find((e) => e.hp <= 0 && e.timer !== null && sameHex(e.position, cell)) : undefined;
+    const text = danger !== undefined ? String(danger) : step ? `${snapshot.stepCost} CPU` : down ? `\u21bb ${down.timer}` : '';
     let badge = this.plates.get(id);
     if (badge) badge.root.visible = text !== '';
     if (text === '') return;

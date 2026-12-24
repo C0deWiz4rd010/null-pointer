@@ -13,6 +13,8 @@ function fight(moduleId: string, at: { player?: HexPos; enemy?: HexPos; cards?: 
     enemyStart: at.enemy ?? { q: 0, r: 0 },
   });
   c.selectModule(moduleId);
+  (c as unknown as { combat: { members: { id: string }[] } }).combat.members = [{ id: 'cron-d' }, { id: 'proc-leak' }];
+  c.reset();
   const state = c.capture();
   if (at.cards) state.combat.hand = at.cards.map((id, i) => ({ ...cardById(id), uid: `t${i}` }));
   // The minion stays out of the way unless a test needs it.

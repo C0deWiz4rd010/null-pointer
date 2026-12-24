@@ -70,6 +70,7 @@ export const de: Record<I18nKey, string> = {
   'map.shopSub': 'Gib Zyklen für Karten, Relikte und Reparaturen aus.',
   'map.shopReward': 'Kaufen · Entfernen · Flicken',
   'map.nodeAria': '{title}: {detail}. {reward}',
+  'map.group': '{leader} und {others}',
 
   // ── Ereignisse ─────────────────────────────────────────────────────────────
   'event.footer': '{cycles} Zyklen · [A] [B] [C] zum Wählen',
@@ -235,6 +236,8 @@ export const de: Record<I18nKey, string> = {
   'hud.boardEnemies': 'Gegner: {list}.',
   'hud.boardNone': 'Keine Gegner mehr.',
   'hud.boardEnemy': '{name} auf {x},{y} mit {hp} von {max} HP ({intent})',
+  'hud.returns': 'zurück in {n}',
+  'hud.returnsAria': '{name} liegt am Boden und steht in {n} Runden wieder auf, falls dann noch ein anderer Gegner lebt.',
 
   // ── Warum etwas gesperrt ist ────────────────────────────────────────────────
   'why.over': 'der Kampf ist vorbei',
@@ -268,6 +271,13 @@ export const de: Record<I18nKey, string> = {
   'plan.aim.line': 'markierte Reihe',
   'plan.aim.cone': 'markierter Kegel',
   'plan.aim.ring': 'alle Felder um sich herum',
+  'plan.fork': 'kopiert sich',
+  'role.leak': 'Hinterlässt 0x00',
+  'role.revive': 'Kehrt zurück',
+  'role.fork': 'Kopie in {n}',
+  'role.forkNow': 'Kopiert sich jetzt',
+  'role.guard': 'Wache',
+  'role.guarded': 'Halber Schaden',
 
   // ── Hand und Karten ────────────────────────────────────────────────────────
   'hand.cancel': 'Abbrechen [Esc]',
@@ -352,6 +362,8 @@ export const de: Record<I18nKey, string> = {
   'say.soundOn': 'Ton an.',
   'say.tutorialDone': 'Tutorial beendet.',
   'say.language': 'Sprache: {lang}.',
+  'say.copied': '{name} hat sich kopiert.',
+  'say.revived': '{name} steht wieder auf.',
   'tip.hex': 'Feld {q},{r}',
   'tip.field': 'Feld {address}',
   'tip.stats': 'HP {hp}/{max}, Rüstung {armor}, CPU {cpu}/{cpuMax}.',
@@ -370,6 +382,7 @@ export const de: Record<I18nKey, string> = {
   'tip.wall': 'Niemand kann hinein. Stöße und Schusslinien enden hier.',
   'tip.next': 'Als Nächstes: {intent}',
   'tip.status': '{kind} {value}, noch {turns}',
+  'tip.returns': '{name} steht hier in {n} Runden wieder auf.',
 
   // ── Tutorial ───────────────────────────────────────────────────────────────
   'tut.count': 'TUTORIAL {n}/{total}',
@@ -450,6 +463,14 @@ export const de: Record<I18nKey, string> = {
   'gl.relic.text': 'Ein dauerhafter passiver Bonus, der den ganzen Run anhält.',
   'gl.field.title': 'Feldzone',
   'gl.field.text': 'Besondere Felder (0x0D, 0x0A, 0x80, 0x00, 0xFF, 0x7F) mit eigenen Regeln. 0x0D, 0x0A, 0x00 und die 4 Schaden von 0xFF wirken einmal pro Runde, 0x7F einmal pro Kampf. Zeig oder tippe auf dem Brett auf eins, um seine Regel zu lesen.',
+  'gl.leak.title': 'Speicherleck',
+  'gl.leak.text': 'Hinterlässt auf jedem leeren Feld, das es verlässt, ein 0x00-Feld, höchstens drei. Deine erste dort gespielte Karte pro Runde verpufft; ein hineingestoßener Gegner verliert alle CPU.',
+  'gl.revive.title': 'Untot',
+  'gl.revive.text': 'Steht zwei Runden nach seinem Fall mit halben HP wieder auf, solange noch ein anderer Gegner lebt. Eine zweite Belohnung gibt es nicht.',
+  'gl.fork.title': 'Kopiert sich',
+  'gl.fork.text': 'Setzt alle drei Runden eine Kopie mit seinen aktuellen HP neben sich, bis drei leben. Verletze es vorher, dann sind auch die Kopien schwach. Kopien bringen keine Belohnung.',
+  'gl.guard.title': 'Wache',
+  'gl.guard.text': 'Gegner direkt neben einer Wache erleiden durch Treffer nur halben Schaden. Stoße oder ziehe einen davon weg, locke die Wache heraus oder besiege sie zuerst. Brennen wirkt weiter voll.',
   'kw.shieldbreak': '\\bschildbruch\\b',
   'kw.vulnerable': '\\bverwundbar\\w*',
   'kw.burn': '\\bbrenn\\w*',

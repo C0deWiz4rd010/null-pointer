@@ -72,6 +72,7 @@ export const en = {
   'map.shopSub': 'Spend cycles on cards, relics and repairs.',
   'map.shopReward': 'Buy · purge · patch',
   'map.nodeAria': '{title}: {detail}. {reward}',
+  'map.group': '{leader} and {others}',
 
   // ── Events ─────────────────────────────────────────────────────────────────
   'event.footer': '{cycles} cycles · [A] [B] [C] to choose',
@@ -237,6 +238,8 @@ export const en = {
   'hud.boardEnemies': 'Enemies: {list}.',
   'hud.boardNone': 'No enemies left.',
   'hud.boardEnemy': '{name} at {x},{y} with {hp} of {max} HP ({intent})',
+  'hud.returns': 'back in {n}',
+  'hud.returnsAria': '{name} is down and stands up again in {n} rounds if another enemy is still alive.',
 
   // ── Why something is locked ─────────────────────────────────────────────────
   'why.over': 'the fight is over',
@@ -270,6 +273,13 @@ export const en = {
   'plan.aim.line': 'marked row',
   'plan.aim.cone': 'marked cone',
   'plan.aim.ring': 'every hex around it',
+  'plan.fork': 'copies itself',
+  'role.leak': 'Leaks 0x00',
+  'role.revive': 'Comes back',
+  'role.fork': 'Copy in {n}',
+  'role.forkNow': 'Copies itself now',
+  'role.guard': 'Guard',
+  'role.guarded': 'Half damage',
 
   // ── Hand and cards ─────────────────────────────────────────────────────────
   'hand.cancel': 'Cancel [Esc]',
@@ -354,6 +364,8 @@ export const en = {
   'say.soundOn': 'Sound on.',
   'say.tutorialDone': 'Tutorial finished.',
   'say.language': 'Language: {lang}.',
+  'say.copied': '{name} copied itself.',
+  'say.revived': '{name} stands up again.',
   'tip.hex': 'Hex {q},{r}',
   'tip.field': 'Field {address}',
   'tip.stats': 'HP {hp}/{max}, armor {armor}, CPU {cpu}/{cpuMax}.',
@@ -372,6 +384,7 @@ export const en = {
   'tip.wall': 'Nobody can enter. Shoves and lines of fire stop here.',
   'tip.next': 'Next: {intent}',
   'tip.status': '{kind} {value}, {turns} left',
+  'tip.returns': '{name} stands up again here in {n} rounds.',
 
   // ── Tutorial ───────────────────────────────────────────────────────────────
   'tut.count': 'TUTORIAL {n}/{total}',
@@ -452,6 +465,14 @@ export const en = {
   'gl.relic.text': 'A permanent passive bonus that lasts for the whole run.',
   'gl.field.title': 'Field zone',
   'gl.field.text': 'Special hexes (0x0D, 0x0A, 0x80, 0x00, 0xFF, 0x7F) with their own rules. 0x0D, 0x0A, 0x00 and the 4 damage of 0xFF work once per round, 0x7F once per fight. Point at or tap one on the board to read its rule.',
+  'gl.leak.title': 'Leaks memory',
+  'gl.leak.text': 'Leaves a 0x00 field on every plain hex it walks off, three at most. Your first card played there each round fizzles; an enemy shoved in loses all CPU.',
+  'gl.revive.title': 'Undead',
+  'gl.revive.text': 'Stands up again with half its HP two rounds after it falls, as long as another enemy is alive. It brings no second reward.',
+  'gl.fork.title': 'Copies itself',
+  'gl.fork.text': 'Every three rounds it puts a copy with its current HP next to itself, until three are alive. Hurt it first and the copies are weak. Copies bring no reward.',
+  'gl.guard.title': 'Guard',
+  'gl.guard.text': 'Enemies on the hexes next to a guard take only half damage from every blow. Shove or pull one of them away, lure the guard out, or take it down first. Burn is not affected.',
   // Regular expressions (as strings) that find each keyword in card text. Order matters: longer phrases first.
   'kw.shieldbreak': '\\bshield[ -]?break\\b',
   'kw.vulnerable': '\\bvulnerable\\b',

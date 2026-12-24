@@ -35,6 +35,12 @@ export interface EnemyAction {
   shape?: AttackShape;
 }
 
+/**
+ * What a small enemy does besides its attack. `leak`: leaves 0x00 behind where it walks; `revive`:
+ * stands up again while others fight on; `fork`: copies itself; `guard`: halves blows on its neighbours.
+ */
+export type EnemyRole = 'leak' | 'revive' | 'fork' | 'guard';
+
 export interface EnemyTemplate {
   id: string;
   name: string;
@@ -52,8 +58,9 @@ export interface EnemyTemplate {
   pattern?: EnemyAction[];
   /** Pattern used once the enemy drops to 50% HP. */
   pattern2?: EnemyAction[];
-  /** Attack parameters of a minion (the small enemy that accompanies every fight). */
+  /** Attack parameters of a minion (the small enemies). */
   minion?: MinionSpec;
+  role?: EnemyRole;
 }
 
 export interface MinionSpec {
@@ -67,6 +74,17 @@ export interface MinionSpec {
   status?: { kind: StatusKind; value: number; duration: number };
   shape?: AttackShape;
 }
+
+/** Null fields a fight can have because of `leak`; the oldest one goes first. */
+export const MAX_LEAKS = 3;
+/** Rounds until a `revive` stands up again, with this share of its HP. */
+export const REVIVE_ROUNDS = 2;
+export const REVIVE_HP = 0.5;
+/** Rounds between two copies of a `fork`, and how many of its kind can live at once. */
+export const FORK_ROUNDS = 3;
+export const MAX_FORKS = 3;
+/** Share of a blow that still gets through to a neighbour of a `guard`. */
+export const GUARD_SHARE = 0.5;
 
 /** Minions. The first entry is the default (used outside runs and in tests). */
 export const MINIONS: EnemyTemplate[] = [
@@ -82,6 +100,7 @@ export const MINIONS: EnemyTemplate[] = [
     intro: '',
     phase2Intro: '',
     minion: { dmg: 4, dmgP2: 7, cpu: 2, verb: 'leak' },
+    role: 'leak',
   },
   {
     id: 'zombie-proc',
@@ -95,6 +114,7 @@ export const MINIONS: EnemyTemplate[] = [
     intro: '',
     phase2Intro: '',
     minion: { dmg: 3, dmgP2: 5, cpu: 2, verb: 'haunt', status: { kind: 'burn', value: 1, duration: 2 } },
+    role: 'revive',
   },
   {
     id: 'fork-bomb',
@@ -108,11 +128,31 @@ export const MINIONS: EnemyTemplate[] = [
     intro: '',
     phase2Intro: '',
     minion: { dmg: 6, dmgP2: 9, cpu: 3, verb: 'detonate', shape: 'ring' },
+    role: 'fork',
+  },
+  {
+    id: 'watchdog-d',
+    name: 'watchdog.d',
+    archetype: 'process guard',
+    hp: 40,
+    cpu: 4,
+    position: { q: -1, r: -1 },
+    behavior: 'minion',
+    tier: 'normal',
+    intro: '',
+    phase2Intro: '',
+    minion: { dmg: 4, dmgP2: 6, cpu: 2, verb: 'bite' },
+    role: 'guard',
   },
 ];
 
 export function findMinion(id: string | undefined): EnemyTemplate {
   return MINIONS.find((m) => m.id === id) ?? MINIONS[0];
+}
+
+/** Every kind of enemy, small ones included. Unknown ids fall back to the first minion. */
+export function templateOf(id: string): EnemyTemplate {
+  return ENEMIES.find((e) => e.id === id) ?? findMinion(id);
 }
 
 /** Enemies that follow a list of actions. */
@@ -333,7 +373,7 @@ export const SCRIPTED_ENEMIES: EnemyTemplate[] = [
   },
 ];
 
-/** Every main enemy. The order matters: run plans pick by index, so reordering changes all seeds. */
+/** Every main enemy. */
 export const ENEMIES: EnemyTemplate[] = [...SCRIPTED_ENEMIES, ...PATTERN_ENEMIES];
 
 export interface EnemyInfo {
@@ -345,6 +385,6 @@ export interface EnemyInfo {
 
 /** Display info for a registered enemy id (used by the map screen). */
 export function getEnemyInfo(id: string): EnemyInfo {
-  const e = ENEMIES.find((en) => en.id === id);
+  const e = [...ENEMIES, ...MINIONS].find((en) => en.id === id);
   return { id, name: e?.name ?? id, archetype: e?.archetype ?? 'unknown process', tier: e?.tier ?? 'normal' };
 }

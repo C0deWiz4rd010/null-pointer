@@ -22,6 +22,7 @@ import {
   type RunRecord,
 } from '../game/meta/Meta';
 import { SaveService, browserStorage } from '../game/meta/SaveService';
+import { templateOf } from '../game/combat/enemies';
 import { DROP_DAMAGE } from '../game/modules/moduleKits';
 import { sameHex, type HexPos } from '../game/grid/HexGrid';
 import { detectLang, getLang, setLang, t, type Lang } from '../i18n';
@@ -30,7 +31,7 @@ import { PixiRenderer } from '../renderer/PixiRenderer';
 import { Announcer, captureFocusIndex, focusFirst, makeDialog, restoreFocusIndex, trapTab, rememberFocus, restoreFocus, type FocusMemory } from './a11y';
 import { canTransition, isInRun, type AppState } from './appState';
 import { buildHand, fitCards } from './components/hand';
-import { buildBoardOverlay, buildBoot, buildLog, buildStats, describeBoard, fighterArchetype, intentText } from './components/hud';
+import { buildBoardOverlay, buildBoot, buildLog, buildStats, describeBoard, fighterArchetype, intentText, returning } from './components/hud';
 import { reasonText, statusName } from './engineText';
 import { flashNotice, showCombatIntro, showRoundBanner } from './components/toasts';
 import { h, setChildren } from './dom';
@@ -771,8 +772,12 @@ export class NullPointerApp {
       title = e.name;
       lines.push(`${fighterArchetype(e)}. ${t('tip.stats', { hp: e.hp, max: e.maxHp, armor: e.armor, cpu: e.cpu, cpuMax: e.cpuMax })}`);
       lines.push(t('tip.next', { intent: intentText(snap, e.uid) }));
+      const { role } = templateOf(e.id);
+      if (snap.guarded.includes(e.uid)) lines.push(t('role.guarded'));
+      if (role) lines.push(t(`gl.${role}.text`));
       for (const s of e.statuses) lines.push(t('tip.status', { kind: statusName(s.kind), value: s.value, turns: s.duration }));
     }
+    for (const down of returning(snap).filter((en) => sameHex(en.position, hex))) lines.push(t('tip.returns', { name: down.name, n: down.timer ?? 0 }));
     const field = snap.fieldCells.find((fc) => sameHex(fc.pos, hex));
     if (snap.drops.some((drop) => sameHex(drop, hex))) lines.push(t('tip.drop', { n: DROP_DAMAGE }));
     if (snap.grid.isWall(hex)) {
@@ -1145,6 +1150,10 @@ export class NullPointerApp {
       if (prev > 0 && enemy.hp === 0) {
         soundSystem.play(enemy.uid === snap.enemy.uid && snap.enemyTier !== 'normal' ? 'bossDeath' : 'enemyDeath');
         this.announcer.say(t('say.destroyed', { name: enemy.name }));
+      }
+      if (this.prevEnemyHps.has(enemy.uid) ? prev <= 0 && enemy.hp > 0 : enemy.extra) {
+        soundSystem.play('phaseTwo');
+        this.announcer.say(t(this.prevEnemyHps.has(enemy.uid) ? 'say.revived' : 'say.copied', { name: enemy.name }));
       }
       this.prevEnemyHps.set(enemy.uid, enemy.hp);
     }

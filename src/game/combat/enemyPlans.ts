@@ -1,6 +1,6 @@
 import type { StatusKind } from '../cards/types';
 import { hexCone, hexLine, sameHex, type HexGrid, type HexPos } from '../grid/HexGrid';
-import { ENEMIES, findMinion, type AttackShape, type EnemyAction, type EnemyTemplate } from './enemies';
+import { findMinion, templateOf, type AttackShape, type EnemyAction, type EnemyTemplate } from './enemies';
 import type { FighterState } from './state';
 
 /** Coarse category of a plan, used by icons, sounds and the telegraph on the board. */
@@ -19,6 +19,8 @@ export type PlanStep =
     perStack?: number;
   }
   | { type: 'status'; status: StatusKind; value: number; duration: number }
+  /** Puts a copy of itself on the next free hex. */
+  | { type: 'fork' }
   /** `denied`: the enemy has shield break and will not get it. */
   | { type: 'armor'; amount: number; denied: boolean }
   | { type: 'heal'; amount: number }
@@ -62,8 +64,11 @@ export interface PlanContext {
   player: FighterState;
   /** The round at whose end the enemy acts. */
   round: number;
-  patternStep: number;
   phaseTwo: boolean;
+  /** Whom a `guard` stays with; null if nobody is left. */
+  ward: HexPos | null;
+  /** May a `fork` copy itself? */
+  forkRoom: boolean;
   /** Final damage per hit for a number from the templates. */
   damage: (base: number, hits: number, locked: boolean) => number;
 }
@@ -80,7 +85,7 @@ export function planKind(steps: readonly PlanStep[]): IntentKind {
   const types = new Set(steps.map((s) => s.type));
   if (types.has('attack')) return 'attack';
   if (types.has('status') || types.has('sweep') || types.has('discard')) return 'debuff';
-  if (types.has('armor') || types.has('heal')) return 'defend';
+  if (types.has('armor') || types.has('heal') || types.has('fork')) return 'defend';
   return types.has('advance') ? 'move' : 'idle';
 }
 
@@ -187,7 +192,7 @@ function patternSteps(ctx: PlanContext, action: EnemyAction): PlanStep[] {
 function planPattern(ctx: PlanContext, template: EnemyTemplate): EnemyPlan {
   const actions = (ctx.phaseTwo && template.pattern2) || template.pattern || [];
   if (actions.length === 0) return plan(ctx, 'IDLE', []);
-  const action = actions[ctx.patternStep % actions.length];
+  const action = actions[ctx.enemy.patternStep % actions.length];
   const steps = patternSteps(ctx, action);
   let aim: Aim | null = null;
   if (steps.some(isHostile)) {
@@ -198,18 +203,20 @@ function planPattern(ctx: PlanContext, template: EnemyTemplate): EnemyPlan {
   return plan(ctx, action.label, steps, { aim, cpu: action.cpu ?? 0, advancesPattern: true });
 }
 
+/** Armor of a guard that has nobody to bite. */
+const GUARD_ARMOR = 4;
+
 function planMinion(ctx: PlanContext, template: EnemyTemplate): EnemyPlan {
   const spec = (template.minion ?? findMinion(undefined).minion)!;
+  if (template.role === 'fork' && ctx.enemy.timer === 0 && ctx.forkRoom) return plan(ctx, 'FORK', [{ type: 'fork' }]);
+  // A guard first runs back to whom it protects.
+  if (ctx.ward && ctx.grid.distance(ctx.enemy.position, ctx.ward) > 1) return plan(ctx, 'HEEL', [{ type: 'advance' }]);
   const aim = spec.shape ? locked(ctx, spec.shape) : chase(1);
-  if (!reaches(ctx, aim, 1)) return approach(ctx);
+  if (!reaches(ctx, aim, 1)) return ctx.ward ? plan(ctx, 'STAND_GUARD', [armor(GUARD_ARMOR)]) : approach(ctx);
   return plan(ctx, spec.verb.toUpperCase(), [
     { type: 'attack', damage: ctx.damage(ctx.phaseTwo ? spec.dmgP2 : spec.dmg, 1, spec.shape !== undefined), hits: 1 },
     ...(spec.status ? [status(spec.status.kind, spec.status.value, spec.status.duration)] : []),
   ], { cpu: spec.cpu, aim });
-}
-
-export function templateOf(id: string): EnemyTemplate {
-  return ENEMIES.find((e) => e.id === id) ?? findMinion(id);
 }
 
 /** Decides what an enemy does. Pure: no random numbers, no changes to the state. */
@@ -258,6 +265,7 @@ function stepText(step: PlanStep): string {
     case 'sweep': return 'clear stack';
     case 'discard': return 'discard 1 card';
     case 'advance': return 'close distance';
+    case 'fork': return 'copy itself';
   }
 }
 
