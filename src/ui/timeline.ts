@@ -1,4 +1,5 @@
 import type { GameEvent } from '../game/combat/events';
+import type { EngineState } from '../game/combat/state';
 
 /**
  * Spreads the events of one command over time. The engine is long done when a timeline plays;
@@ -163,4 +164,13 @@ export class Playback {
     this.hooks = null;
     hooks?.onDone();
   }
+}
+
+/**
+ * Did an action show the player anything new, or use up a random number? Then it cannot be taken
+ * back: undo must never be a way to look at the draw pile.
+ */
+export function revealsAnything(events: readonly GameEvent[], before: EngineState, after: EngineState): boolean {
+  return events.some((e) => e.type === 'shuffle' || e.type === 'end' || (e.type === 'cards' && e.from === 'draw'))
+    || JSON.stringify([before.rng, before.metaRng]) !== JSON.stringify([after.rng, after.metaRng]);
 }

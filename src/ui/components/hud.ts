@@ -164,11 +164,12 @@ export function buildBoardOverlay(snap: CombatSnapshot, acting: string | null = 
   if (snap.cardsPlayedThisTurn >= 2) {
     out.push(h('div', { class: 'combo-badge', dataset: { gloss: 'chain' } }, h('span', { class: 'label', text: t('hud.chain') }), h('strong', { text: `×${snap.cardsPlayedThisTurn}` })));
   }
-  for (const { uid, kind, text } of snap.intents) {
+  for (const { uid, kind, text, aim, lands, total } of snap.intents) {
     const enemy = snap.enemies.find((e) => e.uid === uid);
     const name = enemy?.name ?? t('hud.enemy');
-    out.push(h('div', { class: `intent intent-${kind}${enemy?.phaseTwo ? ' intent-p2' : ''}${uid === acting ? ' intent-acting' : ''}`, dataset: { gloss: 'intent' }, tabIndex: 0, aria: { label: t('hud.intentAria', { name, kind: t(`hud.kind.${kind}` as I18nKey), text }) } },
-      h('span', { class: 'label', text: name }),
+    const result = !aim ? '' : !lands ? t('hud.misses') : total > 0 ? t('hud.hits', { n: total }) : t('hud.lands');
+    out.push(h('div', { class: `intent intent-${kind}${aim && !lands ? ' intent-missing' : ''}${enemy?.phaseTwo ? ' intent-p2' : ''}${uid === acting ? ' intent-acting' : ''}`, dataset: { gloss: 'intent' }, tabIndex: 0, aria: { label: t('hud.intentAria', { name, kind: t(`hud.kind.${kind}` as I18nKey), text: result ? `${text}. ${result}` : text }) } },
+      h('span', { class: 'label', text: name }, result && h('span', { class: 'intent-result', text: result })),
       h('strong', null, h('span', { class: 'intent-icon', text: INTENT_ICON[kind], aria: { hidden: true } }), ` ${text}`)));
   }
   return out;

@@ -1,7 +1,7 @@
 import { t, type I18nKey } from '../i18n';
 import { h, setChildren } from './dom';
 
-export type TutorialEvent = 'cardSelected' | 'cardPlayed' | 'turnEnded';
+export type TutorialEvent = 'cardSelected' | 'cardPlayed' | 'stepped' | 'turnEnded';
 
 export interface TutorialStep {
   /** Text lives in the i18n dictionaries under `tut.<id>.title` and `tut.<id>.body`. */
@@ -17,6 +17,7 @@ export const TUTORIAL_STEPS: readonly TutorialStep[] = [
   { id: 'board', anchor: '.board-shell' },
   { id: 'stats', anchor: '[data-role="hud"] .stat-card' },
   { id: 'intent', anchor: '.overlay-top' },
+  { id: 'step', anchor: '.board-shell', advanceOn: 'stepped' },
   { id: 'hand', anchor: '.hand-grid' },
   { id: 'target', anchor: '.hand-grid', advanceOn: 'cardSelected' },
   { id: 'play', anchor: '.board-shell', advanceOn: 'cardPlayed' },

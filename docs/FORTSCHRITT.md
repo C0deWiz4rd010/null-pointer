@@ -30,6 +30,8 @@ und welche Entscheidungen unterwegs gefallen sind.
 | E Ereignisstrom | erledigt |
 | F Aktionsplan | erledigt |
 | G Abspielreihenfolge | erledigt |
+| H Kampfsystem | erledigt, bis auf Speichern mitten im Kampf |
+| J–L, T, U Grafik | vorgezogen (Wunsch des Auftraggebers), in Arbeit |
 
 ## A – Ausgangslage
 
@@ -116,6 +118,31 @@ unverändert, dort wird ohnehin neu eingestellt.
 - Strahl und Ausfallschritt starten beim echten Angreifer, der handelnde Gegner ist markiert.
 - Gegenprüfung: 11 Funde, alle behoben. Der wichtigste: Klicks gingen verloren, wenn ein Takt den gedrückten Knopf neu aufbaute.
 - Dabei gefunden: Das wachsende Protokoll schob die Kartenhand auf dem Desktop um bis zu 214 px nach unten. Behoben.
+
+## H – Kampfsystem (Regelversion 2)
+
+- Ein Schritt pro Runde ist frei, jeder weitere kostet 2 CPU. Klick auf ein grünes Nachbarfeld oder Pfeiltasten und Enter.
+- Gegner planen zu Rundenbeginn; der Plan bleibt fest. Verfolgende springen ein Feld nach, festgelegte Angriffe treffen
+  markierte Felder (1,5-facher Schaden, auch andere Gegner). Erst handeln alle, dann gehen alle.
+- Stoßen geht geradeaus, jeder blockierte Schritt macht 4 Schaden (höchstens 8) auf beiden Seiten.
+- `0xFF`: ±50 % Schaden, 4 Schaden beim Verlassen oder am Zugende. `0x00`: erste Karte der Runde verpufft kostenlos.
+- Vorschau: rote Felder mit Zahl, „Du verlierst 8 HP“ am Zugende-Knopf, Warnung bei tödlichem Zug. Alle Zahlen stammen aus
+  einem echten Probelauf der Engine auf einer Kopie, sie können also nicht von den Regeln abweichen.
+- Rückgängig mit `U` oder `Strg+Z`, bis etwas Neues sichtbar wird (Karten gezogen, Zufall benutzt, Zug beendet).
+- Durch Tests gefunden: Ein Verfolger traf ein Feld weiter, als er ankündigte. Behoben.
+
+Bot-Messung (40 Läufe je Modul), alter Bot gegen Positions-Bot:
+
+| Modul | alter Bot | Positions-Bot | ausgewichen |
+|---|---|---|---|
+| netfilter | 15,0 % | 95,0 % | 55 % |
+| ext4 | 7,5 % | 100,0 % | 53 % |
+| nvidia | 7,5 % | 77,5 % | 52 % |
+| wireguard | 10,0 % | 90,0 % | 63 % |
+| bpf | 10,0 % | 95,0 % | 59 % |
+
+Das Tor aus Schritt I ist damit rechnerisch erfüllt (15 Punkte Vorsprung verlangt, rund 80 gemessen). Ob es Spaß macht,
+müssen Menschen beurteilen.
 
 ## Offen für den Auftraggeber
 

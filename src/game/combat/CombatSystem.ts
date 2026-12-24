@@ -439,9 +439,9 @@ export class CombatSystem {
     trial.withActor(trial.player, { kind: 'card', id: card.id }, () => trial.resolveCard(card, hex, copy));
 
     const out: CardPreview = { damage: 0, armor: 0, heal: 0, selfDamage: 0, fizzles: false, hits: [], push: null };
-    for (const event of trial.takeEvents()) {
+    const events = trial.takeEvents();
+    for (const event of events) {
       if (event.type === 'fizzle') out.fizzles = true;
-      if (event.type === 'move' && event.how === 'push' && !out.push) out.push = { uid: event.target, path: event.path };
       const byCard = event.cause.kind === 'card';
       if (event.type === 'hit' && (byCard || event.cause.id === 'collision')) {
         if (event.target === this.player.uid) out.selfDamage += event.net;
@@ -458,6 +458,7 @@ export class CombatSystem {
       if (byCard && event.type === 'armor' && event.target === this.player.uid) out.armor += event.delta;
     }
     out.damage = Math.max(0, ...out.hits.map((x) => x.raw));
+    out.push = pushOf(events);
     return out;
   }
 
@@ -2048,7 +2049,16 @@ export interface CardPreview {
   /** Every enemy the card hits, collisions included. `net` is after armor. */
   hits: Array<{ uid: string; raw: number; net: number; kills: boolean }>;
   /** Where the first pushed enemy ends up. */
-  push: { uid: string; path: HexPos[] } | null;
+  push: { path: HexPos[]; blocked: boolean } | null;
+}
+
+/** The way of the first enemy that was shoved, and whether something stopped it. */
+function pushOf(events: readonly GameEvent[]): CardPreview['push'] {
+  const move = events.find((e) => e.type === 'move' && e.how === 'push');
+  const crash = events.find((e) => e.type === 'hit' && e.cause.id === 'collision');
+  const blocked = crash?.type === 'hit' && (!move || (move.type === 'move' && move.target === crash.target));
+  if (move?.type === 'move') return { path: move.path, blocked };
+  return crash?.type === 'hit' ? { path: [crash.at], blocked } : null;
 }
 
 /** What ending the turn right now would do to the player. */

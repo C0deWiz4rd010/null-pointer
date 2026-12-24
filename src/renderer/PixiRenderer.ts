@@ -3,6 +3,7 @@ import type { FxLevel } from '../core/fx';
 import type { CombatSnapshot } from '../game/combat/CombatSystem';
 import type { IntentKind } from '../game/combat/enemyPlans';
 import { sameHex, type HexPos } from '../game/grid/HexGrid';
+import { dangerMap, type BoardAim } from './boardAim';
 import { createCrtFilter } from './crt';
 import { crtUnwarp } from './crtMath';
 import {
@@ -19,6 +20,7 @@ import {
   computeLayout,
   formatCell,
   hexKey,
+  hatchLines,
   hexPoints,
   pixelToHex,
   type HexLayout,
@@ -89,6 +91,8 @@ const entityKey = (f: { uid: string; id: string }): string => `${f.uid}:${f.id}`
 interface Threat {
   fromId: string;
   kind: IntentKind;
+  /** False if the attack would miss where the player stands now. */
+  lands: boolean;
 }
 
 interface FloatingTextEntry {
@@ -119,6 +123,7 @@ export class PixiRenderer {
   private readonly tileLayer = new Container();
   private readonly glowLayer = new Container();
   private readonly telegraphGfx = new Graphics();
+  private readonly aimGfx = new Graphics();
   private readonly entityLayer = new Container();
   private readonly fxLayer = new Container();
   private readonly floatingLayer = new Container();
@@ -144,6 +149,8 @@ export class PixiRenderer {
   private validTargets: HexPos[] = [];
   private hover: HexPos | null = null;
   private threats: Threat[] = [];
+  private danger = new Map<string, number>();
+  private aim: BoardAim | null = null;
   private hexClickCallback: ((pos: HexPos) => void) | null = null;
   private hexHoverCallback: ((pos: HexPos | null, clientX: number, clientY: number) => void) | null = null;
   private textScale = 1;
@@ -162,7 +169,7 @@ export class PixiRenderer {
     canvas.style.display = 'block';
 
     this.app.stage.addChild(this.world);
-    this.world.addChild(this.ambientLayer, this.tileLayer, this.glowLayer, this.telegraphGfx, this.entityLayer, this.fxLayer, this.floatingLayer);
+    this.world.addChild(this.ambientLayer, this.tileLayer, this.glowLayer, this.telegraphGfx, this.entityLayer, this.aimGfx, this.fxLayer, this.floatingLayer);
 
     this.resizeTo(host.clientWidth || 900, host.clientHeight || 560);
     this.applyFxLevel();
@@ -187,7 +194,8 @@ export class PixiRenderer {
       if (same) return;
       this.hover = hex;
       this.hexHoverCallback?.(hex, e.clientX, e.clientY);
-      canvas.style.cursor = hex && this.validTargets.some((h) => sameHex(h, hex)) ? 'pointer' : 'default';
+      const usable = [...this.validTargets, ...(this.snapshot?.stepTargets ?? [])];
+      canvas.style.cursor = hex && usable.some((h) => sameHex(h, hex)) ? 'pointer' : 'default';
       if (this.snapshot) this.syncTiles(this.snapshot);
     });
     canvas.addEventListener('pointerleave', (e) => {
@@ -205,6 +213,46 @@ export class PixiRenderer {
   /** Called when the hovered hex changes (null when the pointer leaves the board). */
   onHexHover(callback: ((pos: HexPos | null, clientX: number, clientY: number) => void) | null): void {
     this.hexHoverCallback = callback;
+  }
+
+  /** Centre of a hex in client coordinates (for tooltips). */
+  hexToClient(hex: HexPos): Point {
+    const box = (this.app.view as HTMLCanvasElement).getBoundingClientRect();
+    const p = axialToPixel(hex, this.layout);
+    return { x: box.left + p.x, y: box.top + p.y };
+  }
+
+  /** Moves the highlight without a pointer (keyboard cursor). */
+  setHover(hex: HexPos | null): void {
+    this.hover = hex;
+    if (this.snapshot) this.syncTiles(this.snapshot);
+  }
+
+  /** Shows what the hovered hex would do; null removes it. */
+  showAim(aim: BoardAim | null): void {
+    this.aim = aim;
+    this.drawAim();
+    if (this.snapshot) this.syncTiles(this.snapshot);
+  }
+
+  private drawAim(): void {
+    const g = this.aimGfx.clear();
+    const path = this.aim?.push?.path;
+    if (!path) return;
+    const points = path.map((pos) => axialToPixel(pos, this.layout));
+    const { radius } = this.layout;
+    const start = points[0];
+    const end = points[points.length - 1];
+    if (points.length > 1) {
+      const angle = Math.atan2(end.y - start.y, end.x - start.x);
+      const wing = (turn: number) => [end.x - Math.cos(angle + turn) * radius * 0.35, end.y - Math.sin(angle + turn) * radius * 0.35] as const;
+      g.lineStyle(4, 0xffffff, 0.9).moveTo(start.x, start.y).lineTo(end.x, end.y);
+      g.moveTo(...wing(0.6)).lineTo(end.x, end.y).lineTo(...wing(-0.6));
+    }
+    if (this.aim?.push?.blocked) {
+      const s = radius * 0.22;
+      g.lineStyle(5, 0xff5533, 1).moveTo(end.x - s, end.y - s).lineTo(end.x + s, end.y + s).moveTo(end.x + s, end.y - s).lineTo(end.x - s, end.y + s);
+    }
   }
 
   /** Reserves space at the top of the canvas (HTML boxes that overlap the board on small screens). */
@@ -342,6 +390,7 @@ export class PixiRenderer {
     if (this.width === 0) return;
     this.snapshot = snapshot;
     this.validTargets = validTargetHexes;
+    this.danger = dangerMap(snapshot.intents);
     this.syncTiles(snapshot);
     this.syncEntities(snapshot);
     this.syncThreats(snapshot);
@@ -349,49 +398,48 @@ export class PixiRenderer {
 
   private tileState(snapshot: CombatSnapshot, cell: HexPos): {
     key: string; bg: number; border: number; borderAlpha: number; borderWidth: number;
-    label: string; labelColor: number; hint: string; hintColor: number; pulsing: boolean;
+    label: string; labelColor: number; hint: string; hintColor: number; pulsing: boolean; danger: number | undefined;
   } {
-    const selectedCard = snapshot.selectedUid ? snapshot.hand.find((c) => c.uid === snapshot.selectedUid) ?? null : null;
-    const aoeRange = selectedCard?.target === 'aoe' ? selectedCard.range ?? { min: 0, max: 2 } : null;
 
     const isEnemyCell = snapshot.enemies.some((en) => en.hp > 0 && sameHex(cell, en.position));
     const isValidTarget = this.validTargets.some((h) => sameHex(h, cell));
     const isPlayerCell = sameHex(cell, snapshot.player.position);
     const fieldCell = snapshot.fieldCells.find((fc) => sameHex(fc.pos, cell));
     const isHover = this.hover !== null && sameHex(this.hover, cell);
-    const isAoeEnemyTarget = aoeRange !== null && isEnemyCell
-      ? this.validTargets.some((anchor) => {
-          const dist = snapshot.grid.distance(anchor, cell);
-          return dist >= aoeRange.min && dist <= aoeRange.max;
-        })
-      : false;
+    const inBlast = this.aim?.cells.some((h) => sameHex(h, cell)) ?? false;
+    const isStep = !snapshot.selectedUid && snapshot.stepTargets.some((h) => sameHex(h, cell));
+    const danger = this.danger.get(hexKey(cell));
 
     let bg = DEFAULT_TILE_BG;
-    if (isAoeEnemyTarget) bg = 0x3a0a2b;
+    if (inBlast) bg = 0x3a0a2b;
     else if (isEnemyCell) bg = 0x2a0818;
     else if (isPlayerCell) bg = 0x062214;
     else if (fieldCell) bg = fieldBgColor(fieldCell.address);
+    if (danger !== undefined && !inBlast) bg = 0x2a0a10;
     if (isValidTarget && isHover) bg = 0x2a2a08;
+    if (isStep && isHover) bg = 0x0c3a22;
 
     let border = DEFAULT_TILE_BORDER;
     let borderAlpha = 0.18;
     let borderWidth = 1.5;
     if (isValidTarget) { border = 0xffff00; borderAlpha = isHover ? 1 : 0.9; borderWidth = isHover ? 4 : 3; }
-    else if (isAoeEnemyTarget) { border = 0xff00ff; borderAlpha = 0.8; borderWidth = 3; }
+    else if (inBlast) { border = 0xff00ff; borderAlpha = 0.8; borderWidth = 3; }
+    else if (isStep) { border = 0x00ff88; borderAlpha = isHover ? 1 : 0.6; borderWidth = isHover ? 4 : 2; }
+    else if (danger !== undefined) { border = 0xff3355; borderAlpha = 0.9; borderWidth = 2.5; }
     else if (isPlayerCell) { border = 0x00ff88; borderAlpha = 0.5; borderWidth = 2; }
     else if (isEnemyCell) { border = 0xff4466; borderAlpha = 0.5; borderWidth = 2; }
     else if (fieldCell) { border = fieldAccentColor(fieldCell.address); borderAlpha = 0.55; borderWidth = 2; }
-    else if (isHover) { borderAlpha = 0.4; }
+    else if (isHover) { borderAlpha = 0.9; borderWidth = 2.5; }
 
     const label = fieldCell ? fieldCell.address : formatCell(cell);
     const labelColor = fieldCell ? fieldAccentColor(fieldCell.address) : 0x4ab8a0;
     let hint = '';
     let hintColor = 0xffff00;
-    if (isAoeEnemyTarget) { hint = 'IN BLAST'; hintColor = 0xff00ff; }
-    else if (isValidTarget && fieldCell) { hint = 'TARGET'; hintColor = 0xffff00; }
+    if (danger !== undefined) { hint = `-${danger}`; hintColor = 0xffb3bc; }
+    else if (isStep && snapshot.stepCost > 0) { hint = `${snapshot.stepCost} CPU`; hintColor = 0x00ff88; }
 
-    const key = [bg, border, borderAlpha, borderWidth, label, labelColor, hint, this.layoutVersion].join('|');
-    return { key, bg, border, borderAlpha, borderWidth, label, labelColor, hint, hintColor, pulsing: isValidTarget || isAoeEnemyTarget };
+    const key = [bg, border, borderAlpha, borderWidth, label, labelColor, hint, danger ?? '', this.layoutVersion].join('|');
+    return { key, bg, border, borderAlpha, borderWidth, label, labelColor, hint, hintColor, pulsing: isValidTarget, danger };
   }
 
   private syncTiles(snapshot: CombatSnapshot): void {
@@ -418,6 +466,10 @@ export class PixiRenderer {
         .endFill()
         .lineStyle(1, state.border, state.borderAlpha * 0.35)
         .drawPolygon(hexPoints(origin, radius * 0.84));
+      if (state.danger !== undefined) {
+        view.gfx.lineStyle(2, 0xff3355, 0.38);
+        for (const [x0, y0, x1, y1] of hatchLines(origin, radius * 0.92, Math.max(7, radius * 0.2))) view.gfx.moveTo(x0, y0).lineTo(x1, y1);
+      }
 
       view.label.text = state.label;
       view.label.style.fill = state.labelColor;
@@ -425,8 +477,8 @@ export class PixiRenderer {
       view.hint.text = state.hint;
       view.hint.visible = state.hint !== '';
       view.hint.style.fill = state.hintColor;
-      view.hint.style.fontSize = Math.max(9, Math.min(12, radius * 0.17)) * this.textScale;
-      view.hint.position.set(0, radius * 0.4);
+      view.hint.style.fontSize = Math.max(11, Math.min(20, radius * 0.27)) * this.textScale;
+      view.hint.position.set(0, radius * -0.66); // above the figure, its HP bar is below
     }
   }
 
@@ -434,7 +486,7 @@ export class PixiRenderer {
     const gfx = new Graphics();
     const label = new Text('', { fontFamily: FONT_UI, fontSize: 12, fill: 0x4ab8a0 });
     label.anchor.set(0.5);
-    const hint = new Text('', { fontFamily: FONT_UI, fontSize: 9, fill: 0xffff00 });
+    const hint = new Text('', { fontFamily: FONT_UI, fontSize: 9, fontWeight: '700', fill: 0xffff00, stroke: 0x05070d, strokeThickness: 4 });
     hint.anchor.set(0.5);
     gfx.addChild(label, hint);
     this.tileLayer.addChild(gfx);
@@ -596,9 +648,10 @@ export class PixiRenderer {
 
   private syncThreats(snapshot: CombatSnapshot): void {
     this.threats = [];
-    for (const { uid, kind } of snapshot.intents) {
+    for (const { uid, kind, aim, lands } of snapshot.intents) {
       const enemy = snapshot.enemies.find((e) => e.uid === uid);
-      if (enemy && (kind === 'attack' || kind === 'debuff')) this.threats.push({ fromId: entityKey(enemy), kind });
+      // Fixed attacks are drawn on their hexes; only a chasing enemy points at the player.
+      if (enemy && aim?.mode === 'chase') this.threats.push({ fromId: entityKey(enemy), kind, lands });
     }
   }
 
@@ -789,7 +842,7 @@ export class PixiRenderer {
     for (const threat of this.threats) {
       const from = this.entities.get(threat.fromId);
       if (!from) continue;
-      const color = THREAT_COLOR[threat.kind] ?? 0xff3355;
+      const color = threat.lands ? THREAT_COLOR[threat.kind] ?? 0xff3355 : 0x6f8a94;
       const dx = player.x - from.x;
       const dy = player.y - from.y;
       const len = Math.hypot(dx, dy);
@@ -802,13 +855,14 @@ export class PixiRenderer {
       const dash = 9;
       const gap = 7;
       const offset = animated ? (this.time * 34) % (dash + gap) : 0;
-      g.lineStyle(2, color, 0.55);
+      g.lineStyle(threat.lands ? 3 : 1.5, color, threat.lands ? 0.75 : 0.4);
       for (let d = start - offset; d < end; d += dash + gap) {
         const a = Math.max(start, d);
         const b = Math.min(end, d + dash);
         if (b <= a) continue;
         g.moveTo(from.x + ux * a, from.y + uy * a).lineTo(from.x + ux * b, from.y + uy * b);
       }
+      if (!threat.lands) continue;
       // Pulsing marker on the threatened hex.
       const wobble = animated ? Math.sin(this.time * 5) * 0.06 : 0;
       g.lineStyle(2.5, color, 0.7).drawCircle(player.x, player.y, r * (0.62 + wobble));

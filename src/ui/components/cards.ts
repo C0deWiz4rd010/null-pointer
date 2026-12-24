@@ -53,6 +53,8 @@ function previewChips(preview: CardPreview | null | undefined): Child[] {
   const chips: Child[] = [];
   const chip = (cls: string, label: string, tip: string) =>
     chips.push(h('span', { class: `preview-chip ${cls}`, dataset: { tipTitle: t('card.previewTitle'), tip }, text: label }));
+  if (preview.fizzles) chip('self', t('card.pvFizzle'), t('card.pvFizzleTip'));
+  if (preview.hits.some((hit) => hit.kills)) chip('dmg', t('card.pvKill'), t('card.pvKillTip'));
   if (preview.damage > 0) chip('dmg', `${t('card.pvDmg')} ${preview.damage}`, t('card.pvDmgTip'));
   if (preview.armor > 0) chip('arm', `${t('card.pvArm')} +${preview.armor}`, t('card.pvArmTip'));
   if (preview.heal > 0) chip('heal', `${t('card.pvHp')} +${preview.heal}`, t('card.pvHpTip'));
