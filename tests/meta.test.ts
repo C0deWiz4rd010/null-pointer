@@ -278,7 +278,7 @@ describe('new modules', () => {
   test('wireguard grants armor when you apply a status to an enemy', () => {
     const c = new CombatSystem({ seed: 'wg', playerStart: { q: 0, r: 1 }, enemyStart: { q: 0, r: 0 } });
     c.selectModule('wireguard');
-    c.reset(c.snapshot().enemy.id);
+    c.reset();
     const hand = c.snapshot().hand.find((h) => h.effects.some((e) => e.type === 'applyStatus' && e.target !== 'self'));
     if (!hand) return; // opening hand without a status card for this seed
     const before = c.snapshot().player.armor;
@@ -291,7 +291,7 @@ describe('new modules', () => {
     const run = (module: string) => {
       const c = new CombatSystem({ seed: 'bpf', playerStart: { q: 0, r: 1 }, enemyStart: { q: 0, r: 0 } });
       c.selectModule(module);
-      c.reset(c.snapshot().enemy.id);
+      c.reset();
       const mov = c.snapshot().hand.find((h) => h.id === 'OP-001');
       if (!mov) return null;
       const before = c.snapshot().enemy.hp;

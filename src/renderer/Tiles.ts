@@ -19,6 +19,8 @@ interface TileView {
   front: Graphics;
   key: string;
   pulsing: boolean;
+  /** The plate broke away; its fall began at this moment (null: before it was first drawn). */
+  gone: { since: number | null } | null;
 }
 
 interface Badge {
@@ -39,6 +41,9 @@ export interface TileFocus {
 /** Tint of what cannot be chosen while something is aimed. */
 export const DIMMED = 0x857a99;
 
+/** Seconds a plate takes to fall. */
+const FALL_S = 0.6;
+
 export const GLOW: Record<string, number> = { '0xFF': COLOR.danger, '0x80': COLOR.amber, '0x0A': COLOR.mint };
 
 /** The plates of the board with everything that is painted on them. */
@@ -51,14 +56,21 @@ export class Tiles {
   readonly badges = new Container();
   private readonly views = new Map<string, TileView>();
   private readonly plates = new Map<string, Badge>();
+  private time = 0;
 
   sync(snapshot: CombatSnapshot, layout: HexLayout, focus: TileFocus): void {
-    const danger = dangerMap(snapshot.intents);
+    const danger = dangerMap(snapshot.intents, snapshot.falling, snapshot.fallDamage);
     for (const cell of [...snapshot.grid.cells, ...snapshot.grid.walls]) {
       const id = hexKey(cell);
       const view = this.views.get(id) ?? this.create(cell);
       const field = snapshot.fieldCells.find((fc) => sameHex(fc.pos, cell));
       const p = axialToPixel(cell, layout);
+      const hole = snapshot.holes.some((h) => sameHex(h, cell));
+      if (!hole || !view.gone) view.gone = hole ? { since: view.key === '' ? null : this.time } : null;
+      if (!hole) {
+        view.root.visible = true;
+        view.root.alpha = view.root.scale.x = view.root.scale.y = 1;
+      } else if (view.gone?.since === null) view.root.visible = false;
       view.root.position.set(p.x, p.y);
       view.front.position.set(p.x, p.y);
       const texture = artTexture(`tile-${snapshot.grid.isWall(cell) ? 'wall' : field?.address ?? Math.abs(cell.q * 5 + cell.r * 3) % 3}`);
@@ -73,8 +85,26 @@ export class Tiles {
     }
   }
 
+  /** Ends every fall at once. */
+  settle(): void {
+    for (const { root, gone } of this.views.values()) {
+      if (!gone) continue;
+      gone.since = null;
+      root.visible = false;
+    }
+  }
+
   /** Breathing light and pulsing targets. */
   animate(time: number, lively: boolean): void {
+    this.time = time;
+    for (const { root, gone } of this.views.values()) {
+      if (!gone || !root.visible) continue;
+      const t = lively && gone.since !== null ? (time - gone.since) / FALL_S : 1;
+      root.visible = t < 1;
+      if (t >= 1) gone.since = null;
+      root.alpha = 1 - t * t;
+      root.scale.set(1 - 0.45 * t * t);
+    }
     for (const { glow, marks, front, pulsing } of this.views.values()) {
       glow.alpha = lively ? 0.75 + Math.sin(time * 2.2 + glow.x) * 0.25 : 0.8;
       marks.alpha = front.alpha = pulsing && lively ? 0.82 + Math.sin(time * 6) * 0.18 : 1;
@@ -95,7 +125,7 @@ export class Tiles {
     root.addChild(body, glow, rule, marks);
     this.floor.addChild(root);
     const front = this.fronts.addChild(new Graphics());
-    const view: TileView = { cell, root, body, glow, rule, marks, front, key: '', pulsing: false };
+    const view: TileView = { cell, root, body, glow, rule, marks, front, key: '', pulsing: false, gone: null };
     this.views.set(hexKey(cell), view);
     return view;
   }
@@ -109,7 +139,8 @@ export class Tiles {
     // While something is aimed, the plates that cannot be chosen step back.
     const dim = focus.validTargets.length > 0 && !target;
     view.pulsing = target && !hover;
-    const key = [target, hover, blast, step, danger, field, radius, pictured, dim].join('|');
+    const falling = snapshot.falling !== null && sameHex(snapshot.falling, cell);
+    const key = [target, hover, blast, step, danger, field, radius, pictured, dim, falling].join('|');
     if (key === view.key) return;
     view.key = key;
 
@@ -131,6 +162,18 @@ export class Tiles {
       marks.lineStyle(Math.max(3, radius * 0.09), COLOR.danger, 0.75);
       for (const [x0, y0, x1, y1] of hatchLines(o, radius * 0.8, Math.max(9, radius * 0.27))) marks.moveTo(x0, y0).lineTo(x1, y1);
       marks.lineStyle(line * 1.4, COLOR.danger, 1).drawPolygon(hexPoints(o, rim)).lineStyle();
+    }
+    if (falling) {
+      // Cracks from the middle to the corners.
+      const corners = hexPoints(o, rim);
+      for (const [width, colour] of [[line * 3, COLOR.ground], [line, COLOR.amber]]) {
+        marks.lineStyle(width, colour, 1);
+        for (let i = 0; i < 12; i += 2) {
+          const [x, y] = [corners[i], corners[i + 1]];
+          marks.moveTo(x, y).lineTo(x * 0.6 - y * 0.12, y * 0.6 + x * 0.07).lineTo(x * 0.34 + y * 0.1, y * 0.34 - x * 0.06);
+        }
+        marks.drawPolygon(corners).lineStyle();
+      }
     }
     if (blast) marks.beginFill(COLOR.goldLight, 0.4).lineStyle(line * 1.4, COLOR.goldLight, 1).drawPolygon(hexPoints(o, rim)).endFill().lineStyle();
     if (target) {
@@ -154,7 +197,8 @@ export class Tiles {
   private drawBadge(cell: HexPos, snapshot: CombatSnapshot, layout: HexLayout, focus: TileFocus, danger: number | undefined): void {
     const id = hexKey(cell);
     const step = !snapshot.selectedUid && snapshot.stepCost > 0 && snapshot.stepTargets.some((h) => sameHex(h, cell));
-    const text = danger !== undefined ? String(danger) : step ? `${snapshot.stepCost} CPU` : '';
+    const down = snapshot.combatOutcome === 'ongoing' ? snapshot.enemies.find((e) => e.hp <= 0 && e.timer !== null && sameHex(e.position, cell)) : undefined;
+    const text = danger !== undefined ? String(danger) : step ? `${snapshot.stepCost} CPU` : down ? `\u21bb ${down.timer}` : '';
     let badge = this.plates.get(id);
     if (badge) badge.root.visible = text !== '';
     if (text === '') return;

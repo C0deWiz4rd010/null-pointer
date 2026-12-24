@@ -11,9 +11,9 @@ export interface BoardAim {
 
 const key = (pos: HexPos) => `${pos.q},${pos.r}`;
 
-/** Total damage announced for every marked hex. Only attacks on fixed hexes mark any. */
-export function dangerMap(intents: CombatSnapshot['intents']): Map<string, number> {
-  const danger = new Map<string, number>();
+/** Total damage announced for every marked hex: by attacks on fixed hexes, and by the one that breaks away. */
+export function dangerMap(intents: CombatSnapshot['intents'], falling: HexPos | null = null, fallDamage = 0): Map<string, number> {
+  const danger = new Map<string, number>(falling ? [[key(falling), fallDamage]] : []);
   for (const { aim, damageAt } of intents) {
     if (aim?.mode !== 'locked') continue;
     aim.cells.forEach((cell, i) => danger.set(key(cell), (danger.get(key(cell)) ?? 0) + (damageAt[i] ?? 0)));

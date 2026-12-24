@@ -1,6 +1,7 @@
 import type { RngState } from '../../core/RNG';
 import type { CardDefinition, FieldAddress, StatusInstance } from '../cards/types';
 import { BOARDS, type FieldCellDef } from '../data/boards';
+import type { Member } from '../data/encounters';
 import type { Relic } from '../data/relics';
 import type { HexPos } from '../grid/HexGrid';
 import type { FloorPlan, MapNode } from '../run/RunPlan';
@@ -35,6 +36,14 @@ export interface FighterState {
   statuses: StatusInstance[];
   stackCount: number;
   phaseTwo?: boolean;
+  /** Multiplies the damage of an enemy. */
+  power: number;
+  /** Position in the action list of an enemy. */
+  patternStep: number;
+  /** Rounds until something happens: a `fork` copies itself, a dead `revive` stands up. */
+  timer: number | null;
+  /** A copy, or back from the dead: beating it (again) brings no reward. */
+  extra?: boolean;
 }
 
 // ── Cards ─────────────────────────────────────────────────────────────────────
@@ -87,19 +96,23 @@ export type CostMode = 'normal' | 'half' | 'plusOne';
 
 /** Everything that starts over with each fight. */
 export interface CombatState {
-  enemyId: string;
-  minionId: string;
+  /** Who fights here, the leader first. */
+  members: readonly Member[];
   boardId: string;
   enemyHpMul: number;
   minionHpMul: number;
   enemyDmgMul: number;
   player: FighterState;
-  /** The main enemy first, then its minions. The dead stay in the list with 0 HP. */
+  /** The leader first. The dead stay in the list with 0 HP, copies are added at the end. */
   enemies: FighterState[];
   /** The special hexes of this board. */
   zones: readonly FieldCellDef[];
   /** Hexes nobody can enter; they also stop shoves and lines of fire. */
   walls: readonly HexPos[];
+  /** The part of `walls` where the board broke away. */
+  holes: readonly HexPos[];
+  /** This hex breaks away at the end of the round. */
+  falling: HexPos | null;
   round: number;
   drawPile: DeckCard[];
   discardPile: DeckCard[];
@@ -108,8 +121,6 @@ export interface CombatState {
   enemySkipTurns: number;
   /** True right after a skipped enemy turn: the next skip attempt fizzles (no permanent lock-out). */
   enemySkipCooldown: boolean;
-  /** Position in the main enemy's action list. */
-  patternStep: number;
   /** Newest first. */
   pendingTriggers: DamageTrigger[];
   firstCardThisRound: boolean;
@@ -124,6 +135,8 @@ export interface CombatState {
   abilityUses: { round: number; fight: number };
   /** DROP rules on the board, oldest first (`netfilter.ko`). */
   drops: HexPos[];
+  /** Null fields that a `leak` left behind, oldest first. */
+  leaks: HexPos[];
   costMode: CostMode;
   /** HP the player lost in the last enemy phase. */
   lastPhaseLoss: number;
@@ -178,6 +191,7 @@ export function cloneCombat(combat: CombatState): CombatState {
     plans: { ...combat.plans },
     abilityUses: { ...combat.abilityUses },
     drops: [...combat.drops],
+    leaks: [...combat.leaks],
     log: [...combat.log],
   };
 }

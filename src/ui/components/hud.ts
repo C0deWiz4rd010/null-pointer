@@ -1,12 +1,13 @@
 import { MODULES } from '../../game/run/modules';
-import { getEnemyInfo } from '../../game/combat/enemies';
+import { getEnemyInfo, templateOf, type EnemyRole } from '../../game/combat/enemies';
+import { sameHex } from '../../game/grid/HexGrid';
 import { isHostile } from '../../game/combat/enemyPlans';
 import type { CombatSnapshot } from '../../game/combat/CombatSystem';
 import type { StatusKind } from '../../game/cards/types';
 import { ACTS } from '../../game/run/RunPlan';
 import { enemyText, fieldDescription, moduleText, relicDescription } from '../../i18n/content';
 import { t, type I18nKey } from '../../i18n';
-import { figure, icon, relicPicture } from '../art/pictures';
+import { figure, icon, relicPicture, type IconName } from '../art/pictures';
 import { h } from '../dom';
 import { STATUS_GLOSS, describePlan, statusName } from '../engineText';
 
@@ -66,9 +67,25 @@ function healthBar(fighter: Fighter, tone: 'player' | 'enemy'): HTMLElement {
     h('div', { class: `bar-fill ${tone}${percent < 25 ? ' low-hp' : ''}`, style: { width: `${percent}%` } }));
 }
 
+const ROLE_ICON: Record<EnemyRole, IconName> = { leak: 'floor', revive: 'undo', fork: 'summon', guard: 'defend', service: 'settings' };
+
+/** What a small enemy does besides its attack, and whether a guard protects this one. */
+function roleChips(enemy: Fighter, guarded: number, forks: boolean): HTMLElement[] {
+  const { role } = templateOf(enemy.id);
+  const fork = forks ? t('role.forkNow') : enemy.timer ? t('role.fork', { n: enemy.timer }) : t('role.forkWaits');
+  // Phones show the short form.
+  const chip = (gloss: EnemyRole, text: string, short = '', tone = 'role') => h('span', { class: `status-chip status-${tone}`, tabIndex: 0, dataset: { gloss }, aria: { label: text } },
+    icon(ROLE_ICON[gloss]), h('span', { class: 'chip-long', text }), h('span', { class: 'chip-short', text: short }));
+  return [
+    ...(guarded ? [chip(enemy.id === 'systemd' ? 'service' : 'guard', t('role.guarded', { n: guarded }), `-${guarded} %`, 'guarded')] : []),
+    ...(role ? [chip(role, role === 'fork' ? fork : t(`role.${role}`), role === 'fork' ? (forks ? '!' : String(enemy.timer || '')) : '')] : []),
+  ];
+}
+
 /** Everything that is attached to a fighter: armor, stack, statuses, and the CPU of an enemy if it matters. */
-function attachments(fighter: Fighter, showCpu = false): HTMLElement | null {
+function attachments(fighter: Fighter, showCpu = false, first: HTMLElement[] = []): HTMLElement | null {
   const chips = [
+    ...first,
     showCpu && h('span', { class: 'status-chip status-cpu', tabIndex: 0, dataset: { gloss: 'drain' } }, icon('cpu'), t('hud.cpu', { cpu: fighter.cpu, max: fighter.cpuMax })),
     fighter.armor > 0 && h('span', { class: 'status-chip status-armor', tabIndex: 0, dataset: { gloss: 'armor' } }, icon('armor'), `${t('hud.armor')} ${fighter.armor}`),
     fighter.stackCount > 0 && h('span', { class: 'status-chip status-stack', tabIndex: 0, dataset: { gloss: 'stack' } }, icon('stack'), `${t('hud.stack')} ${fighter.stackCount}`),
@@ -110,7 +127,7 @@ export function buildLog(lines: string[]): HTMLElement {
 }
 
 /** One enemy with what it announces. `draining`: a card in hand takes CPU away, so the player needs to see it. */
-function enemyPanel(enemy: Fighter, intent: CombatSnapshot['intents'][number] | undefined, acting: boolean, draining: boolean): HTMLElement {
+function enemyPanel(enemy: Fighter, intent: CombatSnapshot['intents'][number] | undefined, acting: boolean, draining: boolean, guarded: number): HTMLElement {
   const { kind = 'idle', aim = null, lands = false, total = 0, net = 0 } = intent ?? {};
   const text = intent ? describePlan(intent) : '…';
   // Phones leave out the name of the action where its effect follows.
@@ -126,13 +143,25 @@ function enemyPanel(enemy: Fighter, intent: CombatSnapshot['intents'][number] | 
       h('div', { class: 'intent-head' }, h('h3', { class: 'fighter-name', text: enemy.name }), enemy.phaseTwo && h('span', { class: 'phase-two-badge', dataset: { gloss: 'phase2' }, text: t('hud.phase2') }), h('span', { class: 'intent-hp', text: `${enemy.hp}/${enemy.maxHp}` })),
       healthBar(enemy, 'enemy'),
       h('div', { class: 'intent-plan' }, icon(kind, 'intent-icon'), h('span', { class: 'intent-text' }, named && h('span', { class: 'intent-label', text: `${named}: ` }), named ? text.slice(named.length + 2) : text), result && h('strong', { class: 'intent-result', text: result }))),
-    attachments(enemy, draining || enemy.cpu < enemy.cpuMax));
+    attachments(enemy, draining || enemy.cpu < enemy.cpuMax, roleChips(enemy, guarded, Boolean(intent?.steps.some((s) => s.type === 'fork')))));
 }
 
-/** One panel per living enemy. */
+/** Enemies on the ground that will stand up again. */
+export const returning = (snap: CombatSnapshot): Fighter[] => (snap.combatOutcome === 'ongoing' ? snap.enemies.filter((e) => e.hp <= 0 && e.timer !== null) : []);
+
+function returningPanel(enemy: Fighter): HTMLElement {
+  return h('article', { class: 'intent intent-idle intent-down', tabIndex: 0, dataset: { gloss: templateOf(enemy.id).role ?? 'revive' }, aria: { label: t('hud.returnsAria', { name: enemy.name, n: enemy.timer ?? 0 }) } },
+    figure(enemy.id, 'portrait'),
+    h('div', { class: 'intent-head' }, h('h3', { class: 'fighter-name', text: enemy.name }), h('span', { class: 'intent-hp', text: t('hud.returns', { n: enemy.timer ?? 0 }) })));
+}
+
+/** One panel per enemy that lives or will stand up again. */
 export function buildBoardOverlay(snap: CombatSnapshot, acting: string | null = null): HTMLElement[] {
   const draining = snap.hand.some((card) => card.effects.some((e) => e.type === 'enemyCpuLoss'));
-  return snap.enemies.filter((e) => e.hp > 0).map((e) => enemyPanel(e, snap.intents.find((i) => i.uid === e.uid), e.uid === acting, draining));
+  return [
+    ...snap.enemies.filter((e) => e.hp > 0).map((e) => enemyPanel(e, snap.intents.find((i) => i.uid === e.uid), e.uid === acting, draining, snap.guarded[e.uid] ?? 0)),
+    ...returning(snap).map(returningPanel),
+  ];
 }
 
 /** The announced action of one enemy. */
@@ -141,13 +170,23 @@ export function intentText(snap: CombatSnapshot, uid: string): string {
   return intent ? describePlan(intent) : '…';
 }
 
+/** Which hex breaks away, and whether the player stands on it; empty if none does. */
+export function fallingText({ falling, player }: CombatSnapshot): string {
+  if (!falling) return '';
+  const text = t('say.falling', { x: falling.q, y: falling.r });
+  return sameHex(falling, player.position) ? `${text} ${t('say.fallingHere')}` : text;
+}
+
 /** Plain-language summary of the board for screen readers (the canvas has no text of its own). */
 export function describeBoard(snap: CombatSnapshot): string {
   const enemies = snap.enemies
     .filter((e) => e.hp > 0)
     .map((e) => t('hud.boardEnemy', { name: e.phaseTwo ? `${e.name} (${t('hud.phase2')})` : e.name, x: e.position.q, y: e.position.r, hp: e.hp, max: e.maxHp, intent: intentText(snap, e.uid) }));
   return t('hud.boardIntro', { x: snap.player.position.q, y: snap.player.position.r, hp: snap.player.hp, max: snap.player.maxHp, armor: snap.player.armor })
-    + (enemies.length > 0 ? t('hud.boardEnemies', { list: enemies.join('; ') }) : t('hud.boardNone'));
+    + (enemies.length > 0 ? t('hud.boardEnemies', { list: enemies.join('; ') }) : t('hud.boardNone'))
+    + returning(snap).map((e) => ` ${t('hud.boardReturns', { name: e.name, x: e.position.q, y: e.position.r, n: e.timer ?? 0 })}`).join('')
+    + (snap.holes.length > 0 ? ` ${t('hud.boardHoles', { list: snap.holes.map((hole) => `${hole.q},${hole.r}`).join('; ') })}` : '')
+    + (snap.falling ? ` ${fallingText(snap)}` : '');
 }
 
 /** Enemy display info for tooltips on the board. */

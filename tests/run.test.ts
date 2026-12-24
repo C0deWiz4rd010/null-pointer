@@ -3,20 +3,13 @@ import { RNG } from '../src/core/RNG';
 import { CombatSystem } from '../src/game/combat/CombatSystem';
 import { cardById } from '../src/game/cards/cardById';
 import { PATTERN_ENEMIES } from '../src/game/combat/enemies';
+import { ENCOUNTERS } from '../src/game/data/encounters';
 import { ACTS, FLOORS_PER_ACT, TOTAL_FLOORS, generateRunPlan } from '../src/game/run/RunPlan';
-
-const REGISTRY = [
-  { id: 'cron-d', tier: 'normal' as const },
-  { id: 'heap-warden', tier: 'normal' as const },
-  ...PATTERN_ENEMIES.map((e) => ({ id: e.id, tier: e.tier })),
-  { id: 'gc-daemon', tier: 'boss' as const },
-  { id: 'kernel-panic', tier: 'boss' as const },
-];
 
 describe('run plan', () => {
   test('has 3 acts, a fixed opening fight and a boss at the end of each act', () => {
     for (let i = 0; i < 30; i += 1) {
-      const plan = generateRunPlan(new RNG(`plan-${i}`), REGISTRY);
+      const plan = generateRunPlan(new RNG(`plan-${i}`), ENCOUNTERS);
       expect(plan).toHaveLength(TOTAL_FLOORS);
       expect(plan[0].nodes).toEqual([expect.objectContaining({ type: 'fight' })]);
       for (let act = 0; act < ACTS; act += 1) {
@@ -29,7 +22,7 @@ describe('run plan', () => {
 
   test('every choice floor offers a combat node and the pre-boss floor offers recovery', () => {
     for (let i = 0; i < 60; i += 1) {
-      const plan = generateRunPlan(new RNG(`plan-${i}`), REGISTRY);
+      const plan = generateRunPlan(new RNG(`plan-${i}`), ENCOUNTERS);
       for (const floor of plan) {
         if (floor.nodes[0].type === 'boss') continue;
         expect(floor.nodes.some((n) => n.type === 'fight' || n.type === 'elite')).toBe(true);
@@ -42,10 +35,10 @@ describe('run plan', () => {
   });
 
   test('is deterministic per seed and every enemy id exists', () => {
-    const a = generateRunPlan(new RNG('same'), REGISTRY);
-    const b = generateRunPlan(new RNG('same'), REGISTRY);
+    const a = generateRunPlan(new RNG('same'), ENCOUNTERS);
+    const b = generateRunPlan(new RNG('same'), ENCOUNTERS);
     expect(a).toEqual(b);
-    const ids = new Set(REGISTRY.map((e) => e.id));
+    const ids = new Set(ENCOUNTERS.map((e) => e.members[0].id));
     for (const floor of a) for (const n of floor.nodes) if (n.enemyId) expect(ids.has(n.enemyId)).toBe(true);
   });
 });

@@ -3,8 +3,11 @@ import type { HexPos } from '../grid/HexGrid';
 
 export type EnemyTier = 'normal' | 'elite' | 'boss';
 
-/** Marked hexes of an attack: the player's hex, that plus its neighbours, a row, a cone, or all hexes around the enemy. */
-export type AttackShape = 'hex' | 'blast' | 'line' | 'cone' | 'ring';
+/**
+ * Marked hexes of an attack: the player's hex, that plus its neighbours, a line from the enemy, a cone,
+ * all hexes around the enemy, or one or two whole rows of the board through the player.
+ */
+export type AttackShape = 'hex' | 'blast' | 'line' | 'cone' | 'ring' | 'row' | 'cross';
 
 export type EnemyBehavior = 'scheduler' | 'sentinel' | 'collector' | 'panicker' | 'minion' | 'pattern';
 
@@ -35,6 +38,13 @@ export interface EnemyAction {
   shape?: AttackShape;
 }
 
+/**
+ * What a small enemy does besides its attack. `leak`: leaves 0x00 behind where it walks; `revive`:
+ * stands up again while others fight on; `fork`: copies itself; `guard`: halves blows on its neighbours; `service`:
+ * every living one takes a part of the blows on `systemd`, which restarts them in phase two.
+ */
+export type EnemyRole = 'leak' | 'revive' | 'fork' | 'guard' | 'service';
+
 export interface EnemyTemplate {
   id: string;
   name: string;
@@ -52,8 +62,9 @@ export interface EnemyTemplate {
   pattern?: EnemyAction[];
   /** Pattern used once the enemy drops to 50% HP. */
   pattern2?: EnemyAction[];
-  /** Attack parameters of a minion (the small enemy that accompanies every fight). */
+  /** Attack parameters of a minion (the small enemies). */
   minion?: MinionSpec;
+  role?: EnemyRole;
 }
 
 export interface MinionSpec {
@@ -68,6 +79,23 @@ export interface MinionSpec {
   shape?: AttackShape;
 }
 
+/** Null fields a fight can have because of `leak`; the oldest one goes first. */
+export const MAX_LEAKS = 3;
+/** Rounds until a `revive` stands up again, with this share of its HP. */
+export const REVIVE_ROUNDS = 2;
+export const REVIVE_HP = 0.5;
+/** Rounds between two copies of a `fork`, and how many of its kind can live at once. */
+export const FORK_ROUNDS = 3;
+export const MAX_FORKS = 3;
+/** Share of a blow that still gets through to a neighbour of a `guard`. */
+export const GUARD_SHARE = 0.5;
+/** What each living unit takes off a blow on `systemd`, and the rounds one restart takes in phase two. */
+export const SERVICE_SHARE = 0.25;
+export const RESTART_ROUNDS = 3;
+/** `kernel.panic` in phase two: one hex at the edge breaks away each round until this many are left. */
+export const LAST_HEXES = 9;
+export const FALL_DAMAGE = 10;
+
 /** Minions. The first entry is the default (used outside runs and in tests). */
 export const MINIONS: EnemyTemplate[] = [
   {
@@ -79,9 +107,10 @@ export const MINIONS: EnemyTemplate[] = [
     position: { q: -1, r: -1 },
     behavior: 'minion',
     tier: 'normal',
-    intro: '',
+    intro: 'proc.leak detected :: memory drips where it dies.',
     phase2Intro: '',
     minion: { dmg: 4, dmgP2: 7, cpu: 2, verb: 'leak' },
+    role: 'leak',
   },
   {
     id: 'zombie-proc',
@@ -92,9 +121,10 @@ export const MINIONS: EnemyTemplate[] = [
     position: { q: -1, r: -1 },
     behavior: 'minion',
     tier: 'normal',
-    intro: '',
+    intro: 'zombie.proc detected :: nobody ever reaped it.',
     phase2Intro: '',
     minion: { dmg: 3, dmgP2: 5, cpu: 2, verb: 'haunt', status: { kind: 'burn', value: 1, duration: 2 } },
+    role: 'revive',
   },
   {
     id: 'fork-bomb',
@@ -105,14 +135,48 @@ export const MINIONS: EnemyTemplate[] = [
     position: { q: -1, r: -1 },
     behavior: 'minion',
     tier: 'normal',
-    intro: '',
+    intro: 'fork.bomb detected :: it is about to be more than one.',
     phase2Intro: '',
     minion: { dmg: 6, dmgP2: 9, cpu: 3, verb: 'detonate', shape: 'ring' },
+    role: 'fork',
+  },
+  {
+    id: 'watchdog-d',
+    name: 'watchdog.d',
+    archetype: 'process guard',
+    hp: 40,
+    cpu: 4,
+    position: { q: -1, r: -1 },
+    behavior: 'minion',
+    tier: 'normal',
+    intro: '',
+    phase2Intro: '',
+    minion: { dmg: 4, dmgP2: 6, cpu: 2, verb: 'bite' },
+    role: 'guard',
+  },
+  {
+    id: 'service',
+    name: '*.service',
+    archetype: 'supervised unit',
+    hp: 24,
+    cpu: 3,
+    position: { q: -1, r: -1 },
+    behavior: 'minion',
+    tier: 'normal',
+    intro: '',
+    phase2Intro: '',
+    minion: { dmg: 3, dmgP2: 4, cpu: 2, verb: 'exec' },
+    role: 'service',
   },
 ];
 
 export function findMinion(id: string | undefined): EnemyTemplate {
   return MINIONS.find((m) => m.id === id) ?? MINIONS[0];
+}
+
+/** Every kind of enemy, small ones included. Unknown ids fall back to the first minion. */
+export function templateOf(id: string): EnemyTemplate {
+  return ENEMIES.find((e) => e.id === id) ?? findMinion(id);
 }
 
 /** Enemies that follow a list of actions. */
@@ -262,7 +326,7 @@ export const PATTERN_ENEMIES: EnemyTemplate[] = [
     tier: 'boss',
     range: 2,
     intro: 'systemd PID 1 :: it manages every process. Including you.',
-    phase2Intro: 'PHASE 2 :: systemd enters rescue.target — all units hostile!',
+    phase2Intro: 'PHASE 2 :: systemd enters rescue.target — failed units restart!',
     pattern: [
       { kind: 'attack', label: 'START_UNIT', dmg: 8, cpu: 3 },
       { kind: 'armor', label: 'TARGET_REACHED', armor: 10 },
@@ -316,7 +380,7 @@ export const SCRIPTED_ENEMIES: EnemyTemplate[] = [
     tier: 'boss',
     act: 2,
     intro: 'gc.daemon online :: sweeping all allocated stack memory.',
-    phase2Intro: 'PHASE 2 :: gc.daemon frenzied — corrupting your hand!',
+    phase2Intro: 'PHASE 2 :: gc.daemon frenzied — two rows per sweep!',
   },
   {
     id: 'kernel-panic',
@@ -329,11 +393,11 @@ export const SCRIPTED_ENEMIES: EnemyTemplate[] = [
     tier: 'boss',
     act: 2,
     intro: 'kernel.panic triggered :: BSOD sequence initiated. FINAL BOSS.',
-    phase2Intro: 'PHASE 2 :: kernel.panic BERSERK — damage escalation doubled!',
+    phase2Intro: 'PHASE 2 :: kernel.panic BERSERK — the board falls apart!',
   },
 ];
 
-/** Every main enemy. The order matters: run plans pick by index, so reordering changes all seeds. */
+/** Every main enemy. */
 export const ENEMIES: EnemyTemplate[] = [...SCRIPTED_ENEMIES, ...PATTERN_ENEMIES];
 
 export interface EnemyInfo {
@@ -345,6 +409,6 @@ export interface EnemyInfo {
 
 /** Display info for a registered enemy id (used by the map screen). */
 export function getEnemyInfo(id: string): EnemyInfo {
-  const e = ENEMIES.find((en) => en.id === id);
+  const e = [...ENEMIES, ...MINIONS].find((en) => en.id === id);
   return { id, name: e?.name ?? id, archetype: e?.archetype ?? 'unknown process', tier: e?.tier ?? 'normal' };
 }

@@ -34,6 +34,8 @@ und welche Entscheidungen unterwegs gefallen sind.
 | J–L, R, T, U Grafik | erledigt, vorgezogen auf Wunsch des Auftraggebers („sieht so generisch aus“) |
 | M Modulfähigkeiten | erledigt |
 | N Bretter | erledigt |
+| O Gegnergruppen | erledigt |
+| P Bosse | erledigt |
 
 ## A – Ausgangslage
 
@@ -196,6 +198,43 @@ doppelt. Eine Gegenprüfung bestätigte alle bis auf einen, der im Spiel nicht e
 - **Bedienhilfen:** Protokoll mit `L`, sichtbarer Fokus auf hellen Flächen, gesprochene Preise und Reichweiten, „Effekte aus“ schaltet
   auch die Oberfläche still.
 - Bewusst so gelassen: Die HP in den Tafeln fallen mit dem Ereignis, nicht erst beim Einschlag (rund 0,15 s Unterschied).
+
+## O – Gegnergruppen
+
+- 17 feste Begegnungen in `src/game/data/encounters.ts` (12 normale, 2 Elite, 3 Bosse) mit einem bis vier Gegnern. Die Karte zeigt die ganze Gruppe.
+- Vier Rollen: `proc.leak` hinterlässt `0x00`-Felder (höchstens 3), `zombie.proc` kehrt nach 2 Runden mit halben HP zurück,
+  `fork.bomb` kopiert sich alle 3 Runden (höchstens 3), `watchdog.d` halbiert Treffer auf seine Nachbarn.
+- Countdown und Rolle stehen in der Tafel des Gegners, die Rückkehr auch auf dem Brett.
+- Auf dem Handy werden die Tafeln ab drei Gegnern einzeilig, sonst bliebe zu wenig Platz für das Brett.
+
+## P – Bosse
+
+- `gc.daemon` markiert die ganze Reihe durch den Spieler (Phase 2: zwei) und leert auch die Spezialfelder darauf.
+- `systemd` bringt zwei `.service`-Einheiten mit: je lebender Einheit 25 % weniger Schaden, in Phase 2 alle 3 Runden ein Neustart.
+- `kernel.panic` lässt in Phase 2 jede Runde ein angekündigtes Randfeld wegbrechen (10 Schaden), bis 9 Felder übrig sind.
+  Das Brett bleibt dabei immer zusammenhängend.
+- Die Aktionslisten der Gegner sind ab hier eingefroren.
+- Bot (12 Läufe je Modul, also grob): netfilter, ext4, nvidia und bpf je 83 %, wireguard 100 %. Zu leicht, siehe Q.
+
+## Prüfung von O und P
+
+Vier unabhängige Prüfer (Engine, Vorhersage, Run und Speichern, Oberfläche) meldeten Funde, alle wurden gegengeprüft, bestätigt
+und behoben. Die wichtigsten: Ein in der Gegnerphase gewonnener Bosskampf konnte noch als Niederlage enden, eine Mauer konnte das
+Brett teilen, tote `fork.bomb` wurden als „kehrt zurück“ angezeigt, und mit sechs Gegnern lag das Brett auf kleinen Handys unter der Hand.
+
+Der rote CI-Lauf auf `f4b871f` ließ sich auf einer gebremsten CPU nachstellen: Zwei Browsertests hingen vom Tempo der Maschine ab.
+Sie messen jetzt in der Seite selbst.
+
+## Pause nach P, so geht es weiter
+
+Als Nächstes kommt Q (Balance), noch nichts davon ist umgesetzt. Vorgesehen sind:
+
+- CPU senken (Start: netfilter und ext4 6, nvidia und bpf 7, wireguard 5) und mit dem Bot nachstellen. Burn halbiert sich je Tick,
+  `LOOP` verbraucht 1 Stack, Überlauf trifft auch Nachbarn, 3 bis 5 Entzug schwächt jeden Gegner.
+- Stärkerer Nahkampf, Reichweite 1: `MOV`, `PUSH`, `XCHG`, `LOCK`, `DOUBLE_FREE`, `SMASH_STACK`, `BUFFER_OVERFLOW`, `PRIVILEGE_ESC`.
+- Echter Fernkampf, Reichweite 2 bis 4: `CALL`, `JNZ`, `tcpdump`, `SIGSTOP`, `HEARTBLEED`, `FORMAT_STR`.
+
+Danach S (Effekte je Karte) und V bis Z.
 
 ## Offen für den Auftraggeber
 

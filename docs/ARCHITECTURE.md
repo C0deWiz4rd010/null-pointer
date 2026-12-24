@@ -124,6 +124,7 @@ navigations network-first (falling back to the cached shell), and everything els
 | A relic | Add to `RELIC_LIBRARY` and its id to `RelicId`, implement the hook in `CombatSystem`, add a picture (`ui/art/relics.ts`), a DE text and a test in `tests/relics.test.ts`. |
 | An event | Add to `data/events.ts` (use `requiresCycles` for costs), DE text in `contentDe.ts` (`events`). |
 | An enemy | Add an `EnemyTemplate` to `PATTERN_ENEMIES`, a figure in `art/figures/` (then `node art/render.mjs <id>`), DE text in `contentDe.ts` (`enemies`). The intent-vs-damage test covers it automatically. |
+| An encounter | Add it to `ENCOUNTERS` in `src/game/data/encounters.ts` (tier, acts, members with optional `hp`, `dmg` and start hex). `tests/encounters.test.ts` covers it automatically. |
 | A module | Add to `MODULES`, a starting deck in `CardLibrary.ts` (`MODULE_DECKS`), DE text. Run the balance test. |
 | A language | Add `xx.ts` with all `I18nKey`s, register it in `i18n/index.ts` and `LANGS`, add content translations. |
 

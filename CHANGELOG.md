@@ -2,7 +2,7 @@
 
 ## [Unreleased]
 
-- Three minion types (proc.leak, zombie.proc, fork.bomb), chosen per fight from an act-dependent pool.
+- Four minion types with a role of their own: proc.leak, zombie.proc, fork.bomb and watchdog.d.
 - Draft reroll for cycles (25, +15 per reroll; key `R`).
 - Fix: the 0x7F DEL field also removes the played card from the discard pile.
 - CI runs on Node 22.
@@ -31,6 +31,10 @@
 - The fight has a layout for every window shape, phones held sideways included. By touch, the first tap on a hex shows what
   would happen and the second one does it.
 - Blocked hits, misses and statuses are shown on the board; plans and lock reasons are translated; `L` opens the log.
+- **Enemy groups:** 17 set encounters with one to four enemies. proc.leak leaves NULL fields behind, zombie.proc comes back,
+  fork.bomb copies itself and the new watchdog.d halves blows on its neighbours.
+- **Bosses change the board:** gc.daemon empties whole rows, systemd is supported by units and restarts them, and
+  kernel.panic lets the edge of the board break away.
 - MIT license file.
 
 ## [0.2.0] — 2026-10-23

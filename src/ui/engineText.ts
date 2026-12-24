@@ -47,7 +47,7 @@ export function describePlan({ label, steps, aim, starved }: EnemyPlan): string 
   const empty = EMPTY[label] ?? (starved ? 'plan.fizzles' : null);
   if (steps.length === 0) return empty ? `${label}: ${t(empty)}` : label;
   return [
-    `${label}: ${steps.map(stepText).join(' + ')}`,
+    `${label}: ${steps.map((s) => (label === 'HEEL' && s.type === 'advance' ? t('plan.heel') : stepText(s))).join(' + ')}`,
     aim && (aim.mode === 'chase' ? t('plan.chase', { n: aim.range + 1 }) : t(`plan.aim.${aim.shape}`)),
     starved && t('plan.starved'),
   ].filter(Boolean).join(' · ');

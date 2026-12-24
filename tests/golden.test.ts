@@ -35,7 +35,7 @@ function fingerprint(s: CombatSnapshot): string {
     fighter(s.player), s.enemies.map((e) => [e.name, ...fighter(e)]),
     s.hand.map((c) => c.id), s.drawPileCount, s.discardPileCount,
     s.deckContents.map((c) => c.id), s.relics.map((r) => r.id),
-    s.nextChoices.map((n) => [n.type, n.enemyId ?? '', n.minionId ?? '']),
+    s.nextChoices.map((n) => [n.type, n.enemyId ?? '', n.encounterId ?? '']),
     [s.runStats.totalDamageDealt, s.runStats.totalDamageTaken, s.runStats.totalCardsPlayed, s.runStats.enemiesDefeated],
   ];
   return createHash('sha256').update(JSON.stringify(state)).digest('hex').slice(0, 6);

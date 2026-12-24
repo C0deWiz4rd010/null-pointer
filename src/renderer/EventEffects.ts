@@ -29,7 +29,8 @@ export class EventEffects {
   private readonly moves = new Map<string, HexPos>();
   private time = 0;
   private flashedAt = -1;
-  private lastBlow = { id: '', at: -1 };
+  /** When somebody last struck somebody, by "attacker>target". */
+  private readonly blows = new Map<string, number>();
   level: FxLevel = 'full';
   textScale = 1;
 
@@ -137,7 +138,7 @@ export class EventEffects {
       this.effects.ring(this.foot(target), colour, this.layout.radius, 0.6);
       this.effects.pop(`${target.uid}/${event.status}`, this.beside(target, STATUS_X[event.status], 0.1), { tag: event.status, icon: event.status, colour, size: this.size(0.6) });
     };
-    if (this.lastBlow.id === `${event.actor}>${target.uid}` && this.time - this.lastBlow.at < SAME_BLOW_S) this.figures.whenHit(target, land);
+    if (this.time - (this.blows.get(`${event.actor}>${target.uid}`) ?? -SAME_BLOW_S) < SAME_BLOW_S) this.figures.whenHit(target, land);
     else this.deliver(event, target, colour, land);
   }
 
@@ -145,7 +146,7 @@ export class EventEffects {
   private deliver({ actor, cause }: GameEvent, target: FigureView, colour: number, land: () => void): void {
     const attacker = actor !== null && actor !== target.uid && (cause.kind === 'card' || cause.kind === 'enemy') ? this.figures.find(actor) : undefined;
     if (!attacker) { land(); return; }
-    this.lastBlow = { id: `${attacker.uid}>${target.uid}`, at: this.time };
+    this.blows.set(`${attacker.uid}>${target.uid}`, this.time);
     const [from, to] = [this.where(attacker), this.where(target)];
     this.figures.lunge(attacker, axialToPixel(to, this.layout));
     const release = this.figures.hold(target);
@@ -170,7 +171,13 @@ export class EventEffects {
     });
   }
 
-  private board({ zones, walls }: GameEventOf<'board'>): void {
+  private board({ zones, walls, holes }: GameEventOf<'board'>): void {
+    for (const hole of holes.filter((h) => !this.snapshot?.holes.some((old) => sameHex(old, h)))) {
+      const at = axialToPixel(hole, this.layout);
+      this.effects.burst(at, COLOR.amber, 18, 160);
+      this.effects.ring(at, COLOR.danger, this.layout.radius, 0.9);
+      this.effects.shake(5);
+    }
     const { grid, fieldCells } = this.snapshot as CombatSnapshot;
     const address = (cell: HexPos, list: typeof fieldCells) => list.find((zone) => sameHex(zone.pos, cell))?.address;
     this.changed([...grid.cells, ...grid.walls].filter((cell) => address(cell, zones) !== address(cell, fieldCells)

@@ -6,6 +6,7 @@ import { PATTERN_ENEMIES } from '../src/game/combat/enemies';
 import { RELIC_LIBRARY } from '../src/game/data/relics';
 import type { HexPos } from '../src/game/grid/HexGrid';
 import { RNG } from '../src/core/RNG';
+import { ENCOUNTERS } from '../src/game/data/encounters';
 import { TOTAL_FLOORS, generateRunPlan } from '../src/game/run/RunPlan';
 
 interface Internals {
@@ -278,11 +279,9 @@ describe('deck size', () => {
 });
 
 describe('route', () => {
-  const enemies = [{ id: 'n1', tier: 'normal' as const }, { id: 'n2', tier: 'normal' as const }, { id: 'e1', tier: 'elite' as const }];
-
   test('no shop on the second floor, where nobody can afford anything', () => {
     for (let i = 0; i < 400; i += 1) {
-      const plan = generateRunPlan(new RNG(`route-${i}`), enemies);
+      const plan = generateRunPlan(new RNG(`route-${i}`), ENCOUNTERS);
       expect(plan).toHaveLength(TOTAL_FLOORS);
       const types = plan[1].nodes.map((n) => n.type);
       expect(types).not.toContain('shop');

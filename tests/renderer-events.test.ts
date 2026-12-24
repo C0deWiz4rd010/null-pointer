@@ -322,3 +322,37 @@ describe('plates', () => {
     expect(plate(tiles, snapshot, other).body.tint).toBe(COLOR.white);
   });
 });
+
+describe('blows of an area card', () => {
+  test('statuses that follow the blows on several enemies fire no second volley', () => {
+    const s = stage();
+    s.draw();
+    const bolts = vi.spyOn(s.effects, 'bolt');
+    const lunges = vi.spyOn(s.figures, 'lunge');
+    const by = [s.snapshot.player.uid, { kind: 'card', id: 'OP-020' }] as const;
+    const targets = s.snapshot.enemies;
+    for (const e of targets) s.show({ type: 'hit', target: e.uid, at: e.position, raw: 4, blocked: 0, net: 4, hitIndex: 0, hpAfter: e.hp - 4, armorAfter: 0 }, ...by);
+    const fired = [bolts.mock.calls.length, lunges.mock.calls.length];
+    s.wait(200);
+    for (const e of targets) s.show({ type: 'status', target: e.uid, status: 'burn', value: 2, duration: 2 }, ...by);
+    expect([bolts.mock.calls.length, lunges.mock.calls.length]).toEqual(fired);
+    expect(fired[1]).toBe(targets.length);
+  });
+});
+
+describe('long press', () => {
+  test('the context menu that Android opens on a hold is no right click', () => {
+    const el = document.createElement('canvas');
+    onLongPress(el, () => true);
+    const rightClick = vi.fn();
+    el.addEventListener('contextmenu', rightClick);
+    const press = (pointerType: string) => {
+      el.dispatchEvent(Object.assign(new Event('pointerdown'), { pointerType, isPrimary: true, clientX: 1, clientY: 1 }));
+      el.dispatchEvent(new Event('contextmenu', { cancelable: true }));
+    };
+    press('touch');
+    expect(rightClick).not.toHaveBeenCalled();
+    press('mouse');
+    expect(rightClick).toHaveBeenCalledTimes(1);
+  });
+});

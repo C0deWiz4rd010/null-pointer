@@ -4,6 +4,7 @@ import { CARD_LIBRARY } from '../src/game/cards/CardLibrary';
 import { cardById } from '../src/game/cards/cardById';
 import { CombatSystem } from '../src/game/combat/CombatSystem';
 import { ENEMIES } from '../src/game/combat/enemies';
+import { ENCOUNTERS } from '../src/game/data/encounters';
 import { BOARDS } from '../src/game/data/boards';
 import { HexGrid, hexLine, sameHex, type HexPos } from '../src/game/grid/HexGrid';
 import { assignBoards, generateRunPlan } from '../src/game/run/RunPlan';
@@ -73,9 +74,8 @@ describe('boards', () => {
   });
 
   test('a run opens on the first board and shows all others before one comes back', () => {
-    const enemies = ENEMIES.filter((e) => e.behavior !== 'minion').map((e) => ({ id: e.id, tier: e.tier }));
     for (const seed of ['a', 'b', 'c']) {
-      const plain = generateRunPlan(new RNG(seed), enemies);
+      const plain = generateRunPlan(new RNG(seed), ENCOUNTERS);
       const plan = assignBoards(plain, new RNG(`${seed}:boards`));
       const ids = plan.flatMap((f) => f.nodes).filter((n) => n.enemyId).map((n) => n.boardId);
       expect(ids[0]).toBe('page-zero');

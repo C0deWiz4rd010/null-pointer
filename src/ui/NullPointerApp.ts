@@ -22,6 +22,7 @@ import {
   type RunRecord,
 } from '../game/meta/Meta';
 import { SaveService, browserStorage } from '../game/meta/SaveService';
+import { templateOf } from '../game/combat/enemies';
 import { DROP_DAMAGE } from '../game/modules/moduleKits';
 import { sameHex, type HexPos } from '../game/grid/HexGrid';
 import { detectLang, getLang, setLang, t, type Lang } from '../i18n';
@@ -30,7 +31,7 @@ import { PixiRenderer } from '../renderer/PixiRenderer';
 import { Announcer, captureFocusIndex, focusFirst, makeDialog, restoreFocusIndex, trapTab, rememberFocus, restoreFocus, type FocusMemory } from './a11y';
 import { canTransition, isInRun, type AppState } from './appState';
 import { buildHand, fitCards } from './components/hand';
-import { buildBoardOverlay, buildBoot, buildLog, buildStats, describeBoard, fighterArchetype, intentText } from './components/hud';
+import { buildBoardOverlay, buildBoot, buildLog, buildStats, describeBoard, fallingText, fighterArchetype, intentText, returning } from './components/hud';
 import { reasonText, statusName } from './engineText';
 import { flashNotice, showCombatIntro, showRoundBanner } from './components/toasts';
 import { h, setChildren } from './dom';
@@ -134,6 +135,7 @@ export class NullPointerApp {
   private booted: Promise<void> = Promise.resolve();
   /** Space the panels of this fight take at the top of an upright phone; it only grows, so the board stays put. */
   private topInset = 0;
+  private panelCount = 0;
   /** What the hand was built from; most steps of an enemy phase do not change it. */
   private handKey = '';
 
@@ -260,6 +262,8 @@ export class NullPointerApp {
 
   /** A click on a module: unlock it, or start a run. Both ask first if something would be lost. */
   private pickModule(mod: ModuleDefinition): void {
+    // Clicks during loading queue up; the first one counts.
+    if (this.appState !== 'module-select') return;
     if (!isModuleUnlocked(this.meta, mod.id)) {
       const cost = mod.unlockCost ?? 0;
       if (this.meta.bounty < cost) { this.tryUnlockModule(mod); return; }
@@ -306,6 +310,7 @@ export class NullPointerApp {
   }
 
   private continueRun(): void {
+    if (this.appState !== 'module-select') return;
     const run = this.save.loadRun();
     if (!run || !this.combat.restoreRun(run)) {
       this.save.clearRun();
@@ -428,6 +433,7 @@ export class NullPointerApp {
       this.playCard(card);
       return;
     }
+    if (this.touch) this.clearAim();
     this.aimingAbility = false;
     const wasSelected = snap.selectedUid === card.uid;
     this.combat.selectCard(card.uid);
@@ -461,6 +467,7 @@ export class NullPointerApp {
     }
     if (!ability.aim) { this.runAbility(); return; }
     if (this.aimingAbility) { this.cancelSelection(); return; }
+    if (this.touch) this.clearAim();
     if (selectedUid) this.combat.selectCard(selectedUid);
     this.aimingAbility = true;
     soundSystem.play('cardSelect');
@@ -538,6 +545,7 @@ export class NullPointerApp {
     const release = () => { setTimeout(() => this.playback.release(), 0); };
     document.addEventListener('keydown', (e) => {
       this.swallowNext = false;
+      this.touch = false;
       if (['Shift', 'Control', 'Alt', 'Meta', 'Tab'].includes(e.key) || /^F\d+$/.test(e.key) || e.ctrlKey || e.altKey || e.metaKey) return;
       if (!skip(e) && e.key === ' ') this.playback.hold(); // Space clicks a button when it is released
     }, { capture: true });
@@ -585,11 +593,12 @@ export class NullPointerApp {
     this.playCard(card, hex);
   }
 
-  /** Touch has no hovering: the first tap shows what a card would do on a hex, the second does it. */
+  /** Touch has no hovering: the first tap shows what a card or a step would do on a hex, the second does it. Attacks show it on the card already. */
   private previewsFirst(snap: CombatSnapshot, hex: HexPos): boolean {
     const card = snap.hand.find((c) => c.uid === snap.selectedUid);
-    const targets = this.aimingAbility ? snap.ability.targets : snap.validTargetHexes;
-    if (!this.touch || (!card && !this.aimingAbility) || card?.target === 'enemy') return false;
+    const targets = this.aimingAbility ? snap.ability.targets : card ? snap.validTargetHexes : snap.stepTargets;
+    // The damage is on the card, unless guards and the like make it differ from enemy to enemy.
+    if (!this.touch || (card?.target === 'enemy' && new Set(targets.map((h2) => this.combat.previewCard(card.uid, h2)?.damage)).size <= 1)) return false;
     if (!targets.some((h2) => sameHex(h2, hex)) || (this.tappedHex && sameHex(this.tappedHex, hex))) return false;
     this.tappedHex = hex;
     this.aimedHex = hex;
@@ -771,13 +780,19 @@ export class NullPointerApp {
       title = e.name;
       lines.push(`${fighterArchetype(e)}. ${t('tip.stats', { hp: e.hp, max: e.maxHp, armor: e.armor, cpu: e.cpu, cpuMax: e.cpuMax })}`);
       lines.push(t('tip.next', { intent: intentText(snap, e.uid) }));
+      const { role } = templateOf(e.id);
+      if (snap.guarded[e.uid]) lines.push(t('role.guarded', { n: snap.guarded[e.uid] }));
+      if (role) lines.push(t(`gl.${role}.text`));
       for (const s of e.statuses) lines.push(t('tip.status', { kind: statusName(s.kind), value: s.value, turns: s.duration }));
     }
+    for (const down of returning(snap).filter((en) => sameHex(en.position, hex))) lines.push(t('tip.returns', { name: down.name, n: down.timer ?? 0 }));
     const field = snap.fieldCells.find((fc) => sameHex(fc.pos, hex));
     if (snap.drops.some((drop) => sameHex(drop, hex))) lines.push(t('tip.drop', { n: DROP_DAMAGE }));
+    if (snap.falling && sameHex(snap.falling, hex)) lines.push(t('tip.falling', { n: snap.fallDamage }));
     if (snap.grid.isWall(hex)) {
-      title = t('tip.wallTitle');
-      lines.push(t('tip.wall'));
+      const hole = snap.holes.some((h2) => sameHex(h2, hex));
+      title = t(hole ? 'tip.holeTitle' : 'tip.wallTitle');
+      lines.push(t(hole ? 'tip.hole' : 'tip.wall'));
     }
     if (field) {
       if (lines.length === action.length) title = t('tip.field', { address: field.address });
@@ -1136,7 +1151,7 @@ export class NullPointerApp {
       this.prevRound = snap.round;
       showRoundBanner(this.shell, snap.round);
       soundSystem.play('roundStart');
-      this.announcer.say(t('say.round', { n: snap.round, intents: snap.intents.map((i) => intentText(snap, i.uid)).join('. ') }));
+      this.announcer.say(t('say.round', { n: snap.round, intents: [...snap.intents.map((i) => intentText(snap, i.uid)), ...(snap.falling ? [fallingText(snap)] : [])].join('. ') }));
     }
 
     // Deaths
@@ -1145,6 +1160,10 @@ export class NullPointerApp {
       if (prev > 0 && enemy.hp === 0) {
         soundSystem.play(enemy.uid === snap.enemy.uid && snap.enemyTier !== 'normal' ? 'bossDeath' : 'enemyDeath');
         this.announcer.say(t('say.destroyed', { name: enemy.name }));
+      }
+      if (this.prevEnemyHps.has(enemy.uid) ? prev <= 0 && enemy.hp > 0 : enemy.extra) {
+        soundSystem.play('phaseTwo');
+        this.announcer.say(t(this.prevEnemyHps.has(enemy.uid) ? 'say.revived' : 'say.copied', { name: enemy.name }));
       }
       this.prevEnemyHps.set(enemy.uid, enemy.hp);
     }
@@ -1204,7 +1223,13 @@ export class NullPointerApp {
       buildBoot(live, () => this.openModal('settings')),
       buildStats(live),
       buildLog(live.log));
-    setChildren(top, ...buildBoardOverlay(live, this.acting));
+    const panels = buildBoardOverlay(live, this.acting);
+    top.classList.toggle('is-crowded', panels.length > 2);
+    top.classList.toggle('is-packed', panels.length > 3);
+    top.classList.toggle('is-full', panels.length > 4);
+    if (panels.length !== this.panelCount) this.topInset = 0;
+    this.panelCount = panels.length;
+    setChildren(top, ...panels);
     this.renderHand(live, hand);
     if (focus) restoreFocus(focus);
 

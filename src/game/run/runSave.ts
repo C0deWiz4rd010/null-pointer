@@ -1,6 +1,7 @@
 import { cardById } from '../cards/cardById';
 import type { RunStats } from '../combat/state';
 import { RELIC_LIBRARY } from '../data/relics';
+import { findEncounter } from '../data/encounters';
 import { BOARDS } from '../data/boards';
 import { MODULES } from './modules';
 import { RULES_VERSION } from './rules';
@@ -54,7 +55,7 @@ function parseNode(raw: unknown): MapNode | null {
   if (!type) return null;
   const node: MapNode = { type };
   if (typeof raw.enemyId === 'string') node.enemyId = raw.enemyId;
-  if (typeof raw.minionId === 'string') node.minionId = raw.minionId;
+  if (findEncounter(raw.encounterId as string | undefined)) node.encounterId = raw.encounterId as string;
   if (BOARDS.some((b) => b.id === raw.boardId)) node.boardId = raw.boardId as string;
   return node;
 }

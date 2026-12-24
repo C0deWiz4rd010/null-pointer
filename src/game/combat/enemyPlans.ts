@@ -1,6 +1,6 @@
 import type { StatusKind } from '../cards/types';
-import { hexCone, hexLine, sameHex, type HexGrid, type HexPos } from '../grid/HexGrid';
-import { ENEMIES, findMinion, type AttackShape, type EnemyAction, type EnemyTemplate } from './enemies';
+import { hexCone, hexLine, hexRows, sameHex, type HexGrid, type HexPos } from '../grid/HexGrid';
+import { findMinion, templateOf, type AttackShape, type EnemyAction, type EnemyTemplate } from './enemies';
 import type { FighterState } from './state';
 
 /** Coarse category of a plan, used by icons, sounds and the telegraph on the board. */
@@ -19,6 +19,10 @@ export type PlanStep =
     perStack?: number;
   }
   | { type: 'status'; status: StatusKind; value: number; duration: number }
+  /** Special hexes on the marked ones vanish, whoever stands there. */
+  | { type: 'wipe' }
+  /** Puts a copy of itself on the next free hex. */
+  | { type: 'fork' }
   /** `denied`: the enemy has shield break and will not get it. */
   | { type: 'armor'; amount: number; denied: boolean }
   | { type: 'heal'; amount: number }
@@ -62,8 +66,11 @@ export interface PlanContext {
   player: FighterState;
   /** The round at whose end the enemy acts. */
   round: number;
-  patternStep: number;
   phaseTwo: boolean;
+  /** Whom a `guard` stays with; null if nobody is left. */
+  ward: HexPos | null;
+  /** May a `fork` copy itself? */
+  forkRoom: boolean;
   /** Final damage per hit for a number from the templates. */
   damage: (base: number, hits: number, locked: boolean) => number;
 }
@@ -80,7 +87,7 @@ export function planKind(steps: readonly PlanStep[]): IntentKind {
   const types = new Set(steps.map((s) => s.type));
   if (types.has('attack')) return 'attack';
   if (types.has('status') || types.has('sweep') || types.has('discard')) return 'debuff';
-  if (types.has('armor') || types.has('heal')) return 'defend';
+  if (types.has('armor') || types.has('heal') || types.has('fork')) return 'defend';
   return types.has('advance') ? 'move' : 'idle';
 }
 
@@ -103,6 +110,8 @@ export function shapeCells(grid: HexGrid, shape: AttackShape, from: HexPos, to: 
     case 'blast': return [{ ...to }, ...grid.neighbors(to)];
     case 'ring': return grid.neighbors(from);
     case 'line': return hexLine(from, to, (cell) => grid.isInside(cell));
+    case 'row': return hexRows(grid, from, to, 1);
+    case 'cross': return hexRows(grid, from, to, 2);
     case 'cone': return hexCone(from, to).filter((cell) => grid.isInside(cell));
   }
 }
@@ -144,17 +153,18 @@ function planSentinel(ctx: PlanContext): EnemyPlan {
   ], { cpu: 3, aim: locked(ctx, 'cone') });
 }
 
-/** gc.daemon: sweeps the row the player stands in, hardest for stack entries that lie around. */
+/** gc.daemon: marks the whole row the player stands in (two in phase two) and empties it. Entries on the stack make it worse. */
 function planCollector(ctx: PlanContext): EnemyPlan {
   const { phaseTwo: p2 } = ctx;
-  if (distance(ctx) > 3) return approach(ctx);
   if (ctx.player.stackCount > 0 || ctx.round % 2 === 0) {
     return plan(ctx, 'GC_SWEEP', [
       { type: 'sweep' },
       { type: 'attack', damage: ctx.damage(p2 ? 9 : 7, 1, true), hits: 1, perStack: 1 },
+      { type: 'wipe' },
       ...(p2 ? [{ type: 'discard' } as const] : []),
-    ], { cpu: 5, aim: locked(ctx, 'line') });
+    ], { cpu: 5, aim: locked(ctx, p2 ? 'cross' : 'row') });
   }
+  if (distance(ctx) > 3) return approach(ctx);
   return plan(ctx, 'CORRUPT', [{ type: 'attack', damage: ctx.damage(4, 1, false), hits: 1 }, status('burn', p2 ? 3 : 2, 2)], { cpu: 2, aim: chase(2) });
 }
 
@@ -187,7 +197,7 @@ function patternSteps(ctx: PlanContext, action: EnemyAction): PlanStep[] {
 function planPattern(ctx: PlanContext, template: EnemyTemplate): EnemyPlan {
   const actions = (ctx.phaseTwo && template.pattern2) || template.pattern || [];
   if (actions.length === 0) return plan(ctx, 'IDLE', []);
-  const action = actions[ctx.patternStep % actions.length];
+  const action = actions[ctx.enemy.patternStep % actions.length];
   const steps = patternSteps(ctx, action);
   let aim: Aim | null = null;
   if (steps.some(isHostile)) {
@@ -198,18 +208,20 @@ function planPattern(ctx: PlanContext, template: EnemyTemplate): EnemyPlan {
   return plan(ctx, action.label, steps, { aim, cpu: action.cpu ?? 0, advancesPattern: true });
 }
 
+/** Armor of a guard that has nobody to bite. */
+const GUARD_ARMOR = 4;
+
 function planMinion(ctx: PlanContext, template: EnemyTemplate): EnemyPlan {
   const spec = (template.minion ?? findMinion(undefined).minion)!;
+  if (template.role === 'fork' && ctx.enemy.timer === 0 && ctx.forkRoom) return plan(ctx, 'FORK', [{ type: 'fork' }]);
+  // A guard first runs back to whom it protects.
+  if (ctx.ward && ctx.grid.distance(ctx.enemy.position, ctx.ward) > 1) return plan(ctx, 'HEEL', [{ type: 'advance' }]);
   const aim = spec.shape ? locked(ctx, spec.shape) : chase(1);
-  if (!reaches(ctx, aim, 1)) return approach(ctx);
+  if (!reaches(ctx, aim, 1)) return ctx.ward ? plan(ctx, 'STAND_GUARD', [armor(GUARD_ARMOR)]) : approach(ctx);
   return plan(ctx, spec.verb.toUpperCase(), [
     { type: 'attack', damage: ctx.damage(ctx.phaseTwo ? spec.dmgP2 : spec.dmg, 1, spec.shape !== undefined), hits: 1 },
     ...(spec.status ? [status(spec.status.kind, spec.status.value, spec.status.duration)] : []),
   ], { cpu: spec.cpu, aim });
-}
-
-export function templateOf(id: string): EnemyTemplate {
-  return ENEMIES.find((e) => e.id === id) ?? findMinion(id);
 }
 
 /** Decides what an enemy does. Pure: no random numbers, no changes to the state. */
@@ -229,7 +241,7 @@ export function planAction(ctx: PlanContext): EnemyPlan {
 export function settlePlan(fixed: EnemyPlan, enemy: FighterState, player: FighterState, damageMul = 1): EnemyPlan {
   if (has(enemy, 'root') && fixed.steps.some((s) => s.type === 'advance')) return { ...fixed, label: 'ROOTED', steps: [] };
   const starved = fixed.cpu > enemy.cpu;
-  const steps = fixed.steps.filter((s) => !starved || s.type === 'attack' || !isHostile(s)).map((s): PlanStep => {
+  const steps = fixed.steps.filter((s) => !starved || s.type === 'attack' || (!isHostile(s) && s.type !== 'wipe')).map((s): PlanStep => {
     if (s.type === 'armor') return { ...s, denied: has(enemy, 'shieldBreak') };
     if (s.type !== 'attack') return s;
     let damage = s.damage + (s.perStack ?? 0) * player.stackCount;
@@ -258,6 +270,8 @@ function stepText(step: PlanStep): string {
     case 'sweep': return 'clear stack';
     case 'discard': return 'discard 1 card';
     case 'advance': return 'close distance';
+    case 'fork': return 'copy itself';
+    case 'wipe': return 'free fields';
   }
 }
 
@@ -265,7 +279,7 @@ const EMPTY_TEXT: Record<string, string> = { ROOTED: 'advance denied', HALTED: '
 
 /** The announcement in the terminal language, e.g. "EXEC :: 8 damage @ chase 2 [PHASE 2]". */
 export function planText(plan: EnemyPlan): string {
-  const what = plan.steps.map(stepText).join(' + ') || EMPTY_TEXT[plan.label] || (plan.starved ? 'fizzles (drained)' : '');
+  const what = plan.steps.map((s) => (plan.label === 'HEEL' && s.type === 'advance' ? 'return to ward' : stepText(s))).join(' + ') || EMPTY_TEXT[plan.label] || (plan.starved ? 'fizzles (drained)' : '');
   let where = '';
   if (plan.aim && plan.steps.length > 0) where = plan.aim.mode === 'chase' ? ` @ chase ${plan.aim.range + 1}` : ` @ ${plan.aim.shape}`;
   const tags = `${plan.starved && plan.steps.length > 0 ? ' [STARVED]' : ''}${plan.phaseTwo ? ' [PHASE 2]' : ''}`;

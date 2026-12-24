@@ -11,7 +11,7 @@ const SAMPLES = '96';
 const FIGURES = [
   'netfilter', 'ext4', 'nvidia', 'wireguard', 'bpf',
   'cron-d', 'heap-warden', 'ssh-agent', 'dockerd', 'ksoftirqd', 'rcu-gp',
-  'proc-leak', 'zombie-proc', 'fork-bomb',
+  'proc-leak', 'zombie-proc', 'fork-bomb', 'watchdog-d', 'service',
   'oom-killer', 'mcelog', 'systemd', 'gc-daemon', 'kernel-panic',
   'prop-shop', 'prop-rest', 'prop-event', 'prop-victory',
 ];

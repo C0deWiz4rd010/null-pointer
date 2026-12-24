@@ -51,7 +51,7 @@ describe('events', () => {
         c.seen.forEach((e) => { if (e.cause.kind === 'rule' && e.cause.id !== 'repair') ruleNames.add(e.cause.id); });
       }
     }
-    expect(ruleNames).toEqual(new Set(['turn', 'end', 'collision']));
+    expect(ruleNames).toEqual(new Set(['turn', 'end', 'collision', 'fall']));
     for (const t of ['card', 'hit', 'heal', 'move', 'armor', 'cpu', 'status', 'statuses', 'cards', 'shuffle', 'field', 'phase', 'death', 'round', 'enemyPhase', 'action', 'end', 'stack', 'plan', 'miss']) {
       expect([...types], t).toContain(t);
     }
