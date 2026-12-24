@@ -1,5 +1,5 @@
 import type { CardDefinition } from '../cards/types';
-import { CombatSystem, MODULES } from '../combat/CombatSystem';
+import { CombatSystem, MODULES, type CombatSnapshot } from '../combat/CombatSystem';
 import { sameHex } from '../grid/HexGrid';
 
 export interface RunResult {
@@ -25,6 +25,9 @@ export interface ModuleSummary {
 
 const MAX_ROUNDS = 40;
 
+/** Sees the state right before every end of turn and after every fight. */
+export type TurnObserver = (snapshot: CombatSnapshot) => void;
+
 function cardValue(card: CardDefinition): number {
   let v = 0;
   for (const e of card.effects) {
@@ -39,7 +42,7 @@ function cardValue(card: CardDefinition): number {
 }
 
 /** Plays one combat greedily. Returns the combat outcome. */
-export function playCombat(combat: CombatSystem): void {
+export function playCombat(combat: CombatSystem, onTurn?: TurnObserver): void {
   for (let guard = 0; guard < MAX_ROUNDS; guard += 1) {
     if (combat.snapshot().combatOutcome !== 'ongoing') return;
 
@@ -86,7 +89,9 @@ export function playCombat(combat: CombatSystem): void {
         }
       }
     }
-    if (combat.snapshot().combatOutcome !== 'ongoing') return;
+    const end = combat.snapshot();
+    if (end.combatOutcome !== 'ongoing') return;
+    onTurn?.(end);
     combat.endTurn();
   }
 }
@@ -127,15 +132,19 @@ function chooseNode(combat: CombatSystem): number {
   return elite >= 0 ? elite : 0;
 }
 
-export function simulateRun(moduleId: string, seed: string): RunResult {
-  const combat = new CombatSystem({ seed });
+export function simulateRun(moduleId: string, seed: string, onTurn?: TurnObserver): RunResult {
+  // Same order as the app, so a seed plays out the same way in both.
+  const combat = new CombatSystem();
+  combat.setSeed(seed);
+  combat.setAscension(0);
   combat.selectModule(moduleId);
   const result: RunResult = { moduleId, seed, won: false, cleared: 0, rounds: [], hpLost: [] };
 
   for (let guard = 0; guard < 40; guard += 1) {
     const startHp = combat.snapshot().player.hp;
-    playCombat(combat);
+    playCombat(combat, onTurn);
     const end = combat.snapshot();
+    onTurn?.(end);
     result.hpLost.push(startHp - end.player.hp);
     if (end.combatOutcome !== 'victory') return result;
     result.cleared += 1;
