@@ -2,6 +2,7 @@ import { META_VERSION, defaultMeta, type MetaState } from './Meta';
 import { sanitizeAudio } from '../../audio/audioSettings';
 import { isFxLevel } from '../../core/fx';
 import type { RunSave } from '../combat/CombatSystem';
+import { parseRunSave } from '../run/runSave';
 
 /** The subset of the Web Storage API the game needs (lets tests inject a fake). */
 export interface StorageLike {
@@ -99,9 +100,7 @@ export class SaveService {
   loadRun(): RunSave | null {
     try {
       const text = this.storage?.getItem(RUN_KEY);
-      if (!text) return null;
-      const raw: unknown = JSON.parse(text);
-      return isObject(raw) && raw.v === 1 ? (raw as unknown as RunSave) : null;
+      return text ? parseRunSave(JSON.parse(text)) : null;
     } catch {
       return null;
     }

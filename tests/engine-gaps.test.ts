@@ -60,7 +60,8 @@ describe('field zones', () => {
 
   test('0x7F DEL permanently deletes the card that was just played', () => {
     const play = (playerStart: HexPos) => {
-      const c = new CombatSystem({ seed: 'f', deck: five('OP-001'), playerStart, enemyStart: { q: -1, r: 0 } });
+      const deck = Array.from({ length: 7 }, () => cardById('OP-001'));
+      const c = new CombatSystem({ seed: 'f', deck, playerStart, enemyStart: { q: -1, r: 0 } });
       const before = c.snapshot().deckSize;
       c.playCard('OP-001', bossHex(c));
       return before - c.snapshot().deckSize;
@@ -410,7 +411,7 @@ describe('minion variety', () => {
 
 describe('DEL field', () => {
   test('the deleted card is also gone from the discard pile', () => {
-    const c = new CombatSystem({ seed: 'del', deck: five('OP-001'), playerStart: fieldPos('0x7F'), enemyStart: { q: 0, r: 1 } });
+    const c = new CombatSystem({ seed: 'del', deck: Array.from({ length: 7 }, () => cardById('OP-001')), playerStart: fieldPos('0x7F'), enemyStart: { q: 0, r: 1 } });
     const before = c.snapshot();
     c.playCard('OP-001', bossHex(c));
     const after = c.snapshot();

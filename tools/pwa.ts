@@ -1,14 +1,21 @@
 import { createHash } from 'node:crypto';
-import { readdirSync, statSync, writeFileSync } from 'node:fs';
+import { readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import type { Plugin } from 'vite';
 
 /** Files that must never be precached (the worker itself, source maps). */
 const EXCLUDED = /(^|\/)sw\.js$|\.map$/;
 
-/** Stable short id of a build: the same files give the same version, any change gives a new one. */
-export function buildVersion(files: readonly string[]): string {
-  return createHash('sha256').update([...files].sort().join('\n')).digest('hex').slice(0, 10);
+/**
+ * Stable short id of a build, from file names and contents. Names alone are not enough: files from
+ * `public/` and index.html keep their name when they change.
+ */
+export function buildVersion(files: ReadonlyArray<{ path: string; content: string | Uint8Array }>): string {
+  const hash = createHash('sha256');
+  for (const file of [...files].sort((a, b) => (a.path < b.path ? -1 : 1))) {
+    hash.update(`${file.path}\0`).update(createHash('sha256').update(file.content).digest());
+  }
+  return hash.digest('hex').slice(0, 10);
 }
 
 /**
@@ -107,7 +114,7 @@ export function serviceWorkerPlugin(): Plugin {
       const withShell = files.includes('index.html') ? files : [...files, 'index.html'];
       // "./" resolves to the shell as well, so the bare URL works offline.
       const precache = [...withShell, './'];
-      writeFileSync(join(outDir, 'sw.js'), buildServiceWorkerSource(precache, buildVersion(files)));
+      writeFileSync(join(outDir, 'sw.js'), buildServiceWorkerSource(precache, buildVersion(files.map((path) => ({ path, content: readFileSync(join(outDir, path)) })))));
     },
   };
 }

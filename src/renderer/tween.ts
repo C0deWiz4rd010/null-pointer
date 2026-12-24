@@ -58,7 +58,13 @@ export class TweenPool {
     }
   }
 
-  clear(): void {
+  /** Jumps every tween to its end and runs its cleanup, so nothing half-finished stays on screen. */
+  finishAll(): void {
+    const pending = this.tweens;
     this.tweens = [];
+    for (const tw of pending) {
+      tw.update(tw.ease ? tw.ease(1) : 1);
+      tw.onDone?.();
+    }
   }
 }

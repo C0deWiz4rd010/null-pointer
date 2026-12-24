@@ -33,7 +33,7 @@ import { buildDraftScreen } from './screens/draft';
 import { buildEventScreen } from './screens/event';
 import { buildGameOver, buildVictory, type EndView } from './screens/endScreens';
 import { buildMapScreen } from './screens/map';
-import { buildDeckViewer, buildHelp, buildSettings } from './screens/modals';
+import { buildConfirm, buildDeckViewer, buildHelp, buildSettings, type ConfirmView } from './screens/modals';
 import { buildModuleSelect } from './screens/moduleSelect';
 import { buildRestScreen } from './screens/rest';
 import { buildShopScreen } from './screens/shop';
@@ -66,6 +66,7 @@ export class NullPointerApp {
   private appState: AppState = 'module-select';
   private modal: ModalKind | null = null;
   private modalReturnFocus: HTMLElement | null = null;
+  private confirmView: ConfirmView | null = null;
   private screenKeys: KeyMap = {};
   private screenId = '';
 
@@ -198,11 +199,30 @@ export class NullPointerApp {
     this.prevPlayerHp = this.combat.snapshot().player.hp;
   }
 
-  private startRun(mod: ModuleDefinition): void {
+  /** A click on a module: unlock it, or start a run. Both ask first if something would be lost. */
+  private pickModule(mod: ModuleDefinition): void {
     if (!isModuleUnlocked(this.meta, mod.id)) {
-      this.tryUnlockModule(mod);
+      const cost = mod.unlockCost ?? 0;
+      if (this.meta.bounty < cost) { this.tryUnlockModule(mod); return; }
+      this.askConfirm({
+        title: t('confirm.unlockTitle', { name: mod.name }),
+        body: t('confirm.unlockBody', { cost, bounty: this.meta.bounty }),
+        confirmLabel: t('confirm.unlockYes'),
+        onConfirm: () => this.tryUnlockModule(mod),
+      });
       return;
     }
+    const saved = this.save.loadRun();
+    if (!saved) { this.startRun(mod); return; }
+    this.askConfirm({
+      title: t('confirm.newRunTitle'),
+      body: t('confirm.newRunBody', { floor: saved.floorIndex + 1 }),
+      confirmLabel: t('confirm.newRunYes'),
+      onConfirm: () => this.startRun(mod),
+    });
+  }
+
+  private startRun(mod: ModuleDefinition): void {
     const seed = this.resolveSeed();
     this.runDaily = dailyDateOfSeed(seed);
     this.runRecorded = false;
@@ -610,7 +630,9 @@ export class NullPointerApp {
     this.tooltip.hide();
 
     let panel: HTMLElement;
-    if (kind === 'help') {
+    if (kind === 'confirm' && this.confirmView) {
+      panel = buildConfirm(this.confirmView, () => this.closeModal());
+    } else if (kind === 'help') {
       panel = buildHelp(() => this.closeModal());
     } else if (kind === 'deck') {
       panel = buildDeckViewer(this.combat.snapshot(), () => this.closeModal());
@@ -644,9 +666,15 @@ export class NullPointerApp {
     focusFirst(this.modalOverlay);
   }
 
+  private askConfirm(view: ConfirmView): void {
+    this.confirmView = view;
+    this.openModal('confirm');
+  }
+
   private closeModal(): void {
     if (!this.modal) return;
     this.modal = null;
+    this.confirmView = null;
     this.modalOverlay.classList.add('hidden');
     setChildren(this.modalOverlay);
     this.syncInert();
@@ -677,6 +705,9 @@ export class NullPointerApp {
       || target instanceof HTMLTextAreaElement
       || target instanceof HTMLSelectElement;
 
+    // A held Enter would click its way through every screen that opens under it.
+    if (e.repeat && !typing && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); return; }
+
     const activeOverlay = this.modal
       ? this.modalOverlay
       : this.appState === 'module-select'
@@ -690,7 +721,7 @@ export class NullPointerApp {
       screenKeys: new Set(Object.keys(this.screenKeys)),
       hasSelection: this.combat.snapshot().selectedCardId !== null,
     };
-    const action = resolveKey({ key: e.key, ctrl: e.ctrlKey, alt: e.altKey, meta: e.metaKey, typing }, ctx);
+    const action = resolveKey({ key: e.key, ctrl: e.ctrlKey, alt: e.altKey, meta: e.metaKey, repeat: e.repeat, typing }, ctx);
     if (action.type === 'none') return;
     e.preventDefault();
 
@@ -918,7 +949,7 @@ export class NullPointerApp {
       today: todayKey(),
       challengeSeed: this.challengeSeed,
     }, {
-      pick: (mod) => this.startRun(mod),
+      pick: (mod) => this.pickModule(mod),
       continueRun: () => this.continueRun(),
       changeAscension: (d) => {
         this.ascensionLevel = Math.max(0, Math.min(this.meta.maxAscension, this.ascensionLevel + d));

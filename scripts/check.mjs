@@ -10,7 +10,7 @@ function run(name, command) {
   const started = Date.now();
   return new Promise((resolve) => {
     let output = '';
-    const child = spawn(command, { shell: true, env: { ...process.env, FORCE_COLOR: '0', NO_COLOR: '1' } });
+    const child = spawn(command, { shell: true, env: { ...process.env, NO_COLOR: '1', NODE_NO_WARNINGS: '1' } });
     child.stdout.on('data', (d) => { output += d; });
     child.stderr.on('data', (d) => { output += d; });
     child.on('close', (code) => {

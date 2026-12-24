@@ -114,6 +114,18 @@ describe('tweening', () => {
     expect(pool.size).toBe(0);
   });
 
+  test('finishAll ends every tween properly instead of dropping it', () => {
+    const pool = new TweenPool();
+    let value = 0;
+    let done = 0;
+    pool.add(100, (t) => { value = t; }, () => { done += 1; });
+    pool.tick(30);
+    pool.finishAll();
+    expect(value).toBe(1);
+    expect(done).toBe(1);
+    expect(pool.size).toBe(0);
+  });
+
   test('zero-length tweens complete immediately', () => {
     const pool = new TweenPool();
     let value = 0;

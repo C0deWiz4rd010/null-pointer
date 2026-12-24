@@ -54,6 +54,25 @@ export function buildHelp(close: () => void): HTMLElement {
     h('button', { class: 'action-button', type: 'button', text: t('help.close'), on: { click: close } }));
 }
 
+// ── Confirmation ──────────────────────────────────────────────────────────────
+
+export interface ConfirmView {
+  title: string;
+  body: string;
+  confirmLabel: string;
+  onConfirm: () => void;
+}
+
+/** Asks before something irreversible. Cancel has the focus, so a stray Enter changes nothing. */
+export function buildConfirm(view: ConfirmView, close: () => void): HTMLElement {
+  return h('div', { class: 'confirm-panel' },
+    h('h2', { class: 'deck-viewer-title', id: 'modal-title', text: view.title }),
+    h('p', { class: 'confirm-body', text: view.body }),
+    h('div', { class: 'confirm-actions' },
+      h('button', { class: 'action-button', type: 'button', text: t('common.cancel'), dataset: { autofocus: '1' }, on: { click: close } }),
+      h('button', { class: 'action-button danger', type: 'button', text: view.confirmLabel, on: { click: () => { close(); view.onConfirm(); } } })));
+}
+
 // ── Settings ──────────────────────────────────────────────────────────────────
 
 export interface SettingsView {

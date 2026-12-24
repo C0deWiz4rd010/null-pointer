@@ -149,6 +149,107 @@ test('settings: language switch is instant, persistent and keeps focus inside th
   expect(errors).toEqual([]);
 });
 
+/** Compares stacking levels: background content is inert, so clicks and visibility checks miss a hidden dialog. */
+const isOnTop = (page: Page, selector: string) => page.evaluate((sel) => {
+  const layer = (el: Element | null) => Number(el ? getComputedStyle(el).zIndex : 0) || 0;
+  const el = document.querySelector(sel);
+  return layer(el) > Math.max(layer(document.querySelector('.module-select-overlay')), layer(document.querySelector('.outcome-overlay')));
+}, selector);
+
+test('dialogs open above the start screen', async ({ page }) => {
+  await page.goto('./');
+  await expect(page.locator('.module-card')).toHaveCount(5);
+  for (const key of ['o', '?']) {
+    await page.keyboard.press(key);
+    await expect(page.locator('.modal-overlay')).toBeVisible();
+    expect(await isOnTop(page, '.modal-overlay')).toBe(true);
+    expect(await isOnTop(page, '.tooltip')).toBe(true);
+    const sideways = await page.$eval('.modal-overlay > *', (el) => el.scrollWidth - el.clientWidth);
+    expect(sideways).toBeLessThanOrEqual(0);
+    await page.keyboard.press('Escape');
+  }
+});
+
+test('nothing scrolls sideways on phones, even with large German text', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'only meaningful on the touch project');
+  await page.setViewportSize({ width: 360, height: 740 });
+  await page.addInitScript(() => localStorage.setItem('null_pointer.meta', JSON.stringify({ settings: { lang: 'de', textScale: 1.5, tutorialDone: true } })));
+  await page.goto('./');
+  await expect(page.locator('.module-card')).toHaveCount(5);
+  const sideways = (selector: string) => page.$eval(selector, (el) => el.scrollWidth - el.clientWidth);
+  expect(await sideways('.module-select-screen')).toBeLessThanOrEqual(0);
+  for (const key of ['o', '?']) {
+    await page.keyboard.press(key);
+    expect(await sideways('.modal-overlay > *'), key).toBeLessThanOrEqual(0);
+    await page.keyboard.press('Escape');
+  }
+});
+
+test('a held Enter does not click through the next screens', async ({ page }) => {
+  await startRun(page);
+  await page.locator('.tutorial-actions .action-button:not(.primary)').click();
+  await page.evaluate(() => {
+    const np = (window as unknown as { __np: { combat: { enemies: Array<{ hp: number }>; endTurn: () => void }; render: () => void } }).__np;
+    np.combat.enemies.forEach((e) => { e.hp = 0; });
+    np.combat.endTurn();
+    np.render();
+  });
+  await page.locator('.draft-card').first().focus();
+  for (let i = 0; i < 4; i += 1) await page.keyboard.down('Enter'); // repeats after the first
+  await page.keyboard.up('Enter');
+  await expect(page.locator('.map-screen')).toBeVisible();
+});
+
+test('a new run over a saved one asks first', async ({ page }) => {
+  await startRun(page);
+  await page.locator('.tutorial-actions .action-button:not(.primary)').click();
+  await page.evaluate(() => {
+    const np = (window as unknown as { __np: { combat: { enemies: Array<{ hp: number }>; endTurn: () => void }; render: () => void } }).__np;
+    np.combat.enemies.forEach((e) => { e.hp = 0; });
+    np.combat.endTurn();
+    np.render();
+  });
+  await page.keyboard.press('1');
+  await expect(page.locator('.map-screen')).toBeVisible();
+  await page.reload();
+
+  await page.locator('.module-card').first().click();
+  const dialog = page.locator('.confirm-panel');
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press('Enter'); // focus is on Cancel
+  await expect(dialog).toHaveCount(0);
+  await expect(page.locator('.continue-run')).toBeVisible();
+
+  await page.locator('.module-card').first().click();
+  await dialog.locator('.danger').click();
+  await expect(page.locator('.hand-grid .card')).toHaveCount(5);
+});
+
+test('route nodes stay readable on small screens', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'only meaningful on the touch project');
+  await startRun(page);
+  await page.locator('.tutorial-actions .action-button:not(.primary)').click();
+  await page.evaluate(() => {
+    const np = (window as unknown as { __np: { combat: { enemies: Array<{ hp: number }>; endTurn: () => void }; render: () => void } }).__np;
+    np.combat.enemies.forEach((e) => { e.hp = 0; });
+    np.combat.endTurn();
+    np.render();
+  });
+  await page.keyboard.press('1');
+  const widths = await page.$$eval('.map-node', (els) => els.map((e) => e.getBoundingClientRect().width / window.innerWidth));
+  expect(widths.length).toBeGreaterThan(1);
+  for (const w of widths) expect(w).toBeGreaterThan(0.7);
+});
+
+test('figures grow to full size on their own after they appear', async ({ page }) => {
+  await startRun(page);
+  const scales = () => page.evaluate(() => {
+    const np = (window as unknown as { __np: { renderer: { entities: Map<string, { container: { scale: { x: number } } }> } } }).__np;
+    return [...np.renderer.entities.values()].map((v) => v.container.scale.x);
+  });
+  await expect.poll(scales).toEqual([1, 1, 1]);
+});
+
 test('challenge links pre-fill the seed and clean the address bar', async ({ page }) => {
   await page.goto('./?seed=friend-seed-42');
   await expect(page.locator('.challenge-banner')).toContainText('friend-seed-42');

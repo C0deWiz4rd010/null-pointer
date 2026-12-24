@@ -115,6 +115,13 @@ export function generateRunPlan(rng: RNG, enemies: readonly EnemyRef[]): FloorPl
         if (!types.some((t) => t === 'fight' || t === 'elite')) types[0] = 'fight';
       }
 
+      // Nobody can afford a shop after a single fight. Swapping it afterwards (instead of using
+      // weight 0) keeps every other floor of a seed unchanged.
+      if (act === 0 && actFloor === 1) {
+        const at = types.indexOf('shop');
+        if (at !== -1) types[at] = types.includes('rest') ? 'event' : 'rest';
+      }
+
       plan.push({
         act,
         actFloor,

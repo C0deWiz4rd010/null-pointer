@@ -76,9 +76,12 @@ const FILES = ['index.html', 'assets/index-abc.js', 'assets/pixi-def.js', 'asset
 
 describe('service worker generation', () => {
   test('the version is stable for the same files and changes when they change', () => {
-    expect(buildVersion(['a', 'b'])).toBe(buildVersion(['b', 'a']));
-    expect(buildVersion(['a', 'b'])).not.toBe(buildVersion(['a', 'c']));
-    expect(buildVersion(['a'])).toMatch(/^[0-9a-f]{10}$/);
+    const a = { path: 'a', content: '1' };
+    const b = { path: 'b', content: '2' };
+    expect(buildVersion([a, b])).toBe(buildVersion([b, a]));
+    expect(buildVersion([a, b])).not.toBe(buildVersion([a, { path: 'c', content: '2' }]));
+    expect(buildVersion([a, b])).not.toBe(buildVersion([a, { path: 'b', content: '3' }]));
+    expect(buildVersion([a])).toMatch(/^[0-9a-f]{10}$/);
   });
 
   test('the generated source is valid JavaScript and skips maps and itself', () => {
