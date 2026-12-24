@@ -216,6 +216,26 @@ doppelt. Eine Gegenprüfung bestätigte alle bis auf einen, der im Spiel nicht e
 - Die Aktionslisten der Gegner sind ab hier eingefroren.
 - Bot (12 Läufe je Modul, also grob): netfilter, ext4, nvidia und bpf je 83 %, wireguard 100 %. Zu leicht, siehe Q.
 
+## Prüfung von O und P
+
+Vier unabhängige Prüfer (Engine, Vorhersage, Run und Speichern, Oberfläche) meldeten Funde, alle wurden gegengeprüft, bestätigt
+und behoben. Die wichtigsten: Ein in der Gegnerphase gewonnener Bosskampf konnte noch als Niederlage enden, eine Mauer konnte das
+Brett teilen, tote `fork.bomb` wurden als „kehrt zurück“ angezeigt, und mit sechs Gegnern lag das Brett auf kleinen Handys unter der Hand.
+
+Der rote CI-Lauf auf `f4b871f` ließ sich auf einer gebremsten CPU nachstellen: Zwei Browsertests hingen vom Tempo der Maschine ab.
+Sie messen jetzt in der Seite selbst.
+
+## Pause nach P, so geht es weiter
+
+Als Nächstes kommt Q (Balance), noch nichts davon ist umgesetzt. Vorgesehen sind:
+
+- CPU senken (Start: netfilter und ext4 6, nvidia und bpf 7, wireguard 5) und mit dem Bot nachstellen. Burn halbiert sich je Tick,
+  `LOOP` verbraucht 1 Stack, Überlauf trifft auch Nachbarn, 3 bis 5 Entzug schwächt jeden Gegner.
+- Stärkerer Nahkampf, Reichweite 1: `MOV`, `PUSH`, `XCHG`, `LOCK`, `DOUBLE_FREE`, `SMASH_STACK`, `BUFFER_OVERFLOW`, `PRIVILEGE_ESC`.
+- Echter Fernkampf, Reichweite 2 bis 4: `CALL`, `JNZ`, `tcpdump`, `SIGSTOP`, `HEARTBLEED`, `FORMAT_STR`.
+
+Danach S (Effekte je Karte) und V bis Z.
+
 ## Offen für den Auftraggeber
 
 - Veröffentlichung: `main` ist noch v0.1.0. Ein Release als v0.2.1 ist jederzeit möglich.
