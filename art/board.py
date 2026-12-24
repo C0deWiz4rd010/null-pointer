@@ -4,11 +4,16 @@ import random
 
 from kit import *
 
+# Large flat faces are matt: a coat would mirror the lamps as bright squares.
+for _name in ('black', 'mask', 'mask_dark', 'blue', 'patina_dark', 'yellow', 'steel_dark', 'red_dark'):
+    _colour, _metal, _rough, _coat, _glow = LOOKS[_name]
+    LOOKS['face_' + _name] = (_colour, 0, 0.6, 0, 0)
+
 THICK = 0.2
 TOP = THICK
 
 
-def pad(top='mask', rim='gold', inner=True):
+def pad(top='face_mask', rim='gold', inner=True):
     """The body of every tile: a black carrier, a gold contact ring and the coloured face."""
     prism(hexagon(0.96), THICK - 0.05, (0, 0, 0), 'black', 0.03)
     prism(hexagon(0.93), 0.05, (0, 0, THICK - 0.055), rim, 0.02)
@@ -45,7 +50,7 @@ def plain(variant):
 
 def carriage_return():
     """0x0D throws everyone back: a bumper ring with a return arrow."""
-    pad('blue')
+    pad('face_blue')
     torus(0.52, 0.055, (0, 0.04, TOP + 0.05), 'silk')
     for x, y, a in around(6, 0.52):
         cyl(0.07, 0.12, (x, y + 0.04, TOP + 0.05), 'steel', 0.02)
@@ -56,7 +61,7 @@ def carriage_return():
 
 def line_feed():
     """0x0A carries you on: a conveyor with chevrons."""
-    pad('patina_dark')
+    pad('face_patina_dark')
     box((0.72, 0.86, 0.05), (0, 0.06, TOP + 0.02), 'black', 0.02)
     for i in range(3):
         y = 0.36 - i * 0.27
@@ -68,7 +73,7 @@ def line_feed():
 
 def high_bit():
     """0x80 doubles: a copper coil between two terminals."""
-    pad('yellow')
+    pad('face_yellow')
     cyl(0.4, 0.05, (0, 0.06, TOP + 0.02), 'black', 0.02)
     for i in range(4):
         torus(0.31 - i * 0.012, 0.042, (0, 0.06, TOP + 0.07 + i * 0.07), 'copper')
@@ -80,16 +85,16 @@ def high_bit():
 def null_pointer():
     """0x00 is a hole in memory."""
     prism(hexagon(0.96), THICK - 0.05, (0, 0, 0), 'black', 0.03)
-    ring = prism(hexagon(0.93), 0.07, (0, 0, THICK - 0.055), 'steel_dark', 0.02)
+    ring = prism(hexagon(0.93), 0.07, (0, 0, THICK - 0.055), 'face_steel_dark', 0.02)
     hole = cyl(0.62, 1, (0, 0.04, 0), 'black', 0, sides=64)
     hole.hide_render = True
     for o in [x for x in bpy.data.objects if x is not hole and x.type == 'MESH']:
         cut = o.modifiers.new('hole', 'BOOLEAN')
         cut.object = hole
     ring.modifiers.move(1, 0)
-    # The shaft: rings that get darker on the way down.
+    # The shaft is painted: every step is darker and shifted, as if it were deeper.
     for i, look in enumerate(['mask_light', 'mask', 'mask_dark', 'void', 'void']):
-        cyl(0.63 - i * 0.095, 0.03, (0, 0.04 - i * 0.012, TOP - 0.045 - i * 0.03), look, 0, sides=64)
+        cyl(0.63 - i * 0.095, 0.03, (0, 0.04 - i * 0.03, TOP - 0.06 + i * 0.004), look, 0, sides=64)
     for i in range(6):
         a = math.radians(60 * i - 30)
         bolt((0.8 * math.cos(a), 0.8 * math.sin(a), TOP + 0.02), 'steel', 0.05)
@@ -116,7 +121,7 @@ def overflow():
 
 def delete():
     """0x7F shreds: two rollers with teeth behind a slot."""
-    pad('red_dark')
+    pad('face_red_dark')
     box((1.02, 0.56, 0.06), (0, 0.1, TOP), 'black', 0.03)
     for y, shift in ((0.22, 0), (0.0, 0.07)):
         cyl(0.07, 0.94, (0, y, TOP + 0.03), 'steel_dark', 0, rot=(0, 90, 0))
@@ -139,7 +144,7 @@ TILES = {
 def chip(at, size, legs, name, rot=0):
     g = group(at, (0, 0, rot))
     w, d = size
-    box((w, d, 0.24), (0, 0, 0.17), 'black', 0.03, parent=g)
+    box((w, d, 0.24), (0, 0, 0.17), 'face_black', 0.03, parent=g)
     cyl(0.07, 0.01, (-w / 2 + 0.18, -d / 2 + 0.18, 0.292), 'steel_dark', 0, parent=g)
     text(name, min(w, d) * 0.17, (0, 0, 0.292), 'bone', depth=0.002, parent=g)
     for i in range(legs):
@@ -175,7 +180,7 @@ def heatsink(at, size, fins):
 
 def background():
     random.seed(20)
-    box((40, 40, 0.2), (0, 0, -0.35), 'mask_dark', 0)
+    box((40, 40, 0.2), (0, 0, -0.35), 'face_mask_dark', 0)
     # A frame around the 19 hexes, sunk into the board.
     frame = [(4.98 * math.cos(math.radians(60 * i)), 4.98 * math.sin(math.radians(60 * i))) for i in range(6)]
     prism([(x * 1.09, y * 1.09) for x, y in frame], 0.1, (0, 0, -0.27), 'gold', 0.03)
@@ -184,8 +189,8 @@ def background():
     z = -0.245
     # Traces leave the frame in bundles and turn by 45 degrees, like on a real board.
     for side in (-1, 1):
-        for bundle in range(7):
-            y0 = -5.2 + bundle * 1.75
+        for bundle in range(5):
+            y0 = -3.7 + bundle * 1.6
             bend = random.uniform(1.0, 2.6)
             drop = random.choice([-1, 1]) * random.uniform(0.6, 1.8)
             for k in range(random.randint(3, 6)):
@@ -193,8 +198,8 @@ def background():
                 start = 5.2
                 tube([(side * 2, y, z), (side * (start + bend + k * 0.066 * (1 if drop < 0 else -1)), y, z), (side * (start + bend + abs(drop)), y + drop, z), (side * 19, y + drop, z)], 0.03, random.choice(['mask', 'mask', 'mask_light']), smooth=False)
     for side in (-1, 1):
-        for bundle in range(6):
-            x0 = -6.5 + bundle * 2.4
+        for bundle in range(3):
+            x0 = -2.5 + bundle * 1.9
             for k in range(random.randint(3, 5)):
                 x = x0 + k * 0.16
                 tube([(x, side * 2, z), (x, side * 7.2, z), (x + 1.2 * side, side * 8.4, z), (x + 1.2 * side, side * 19, z)], 0.03, random.choice(['mask', 'mask_light']), smooth=False)
@@ -228,11 +233,11 @@ def background():
 def build(name):
     if name == 'board':
         background()
-        lights(0.5, gloss=False)
-        area((-11, 5, 12), (-2, 0, 0), 5, 4200, '#ffdca8', gloss=False)
-        area((13, -7, 9), (3, 0, 0), 8, 1300, '#9a7dff', gloss=False)
+        lights(0.5)
+        area((-11, 6, 11), (-3, 1, 0), 4, 4300, '#ffd9a0')
+        area((13, -7, 9), (3, 0, 0), 8, 1500, '#9a7dff')
         camera(27, 15.5, (0, 0.3, 0), px=84)
         return
     TILES[name]()
-    lights(gloss=False)
+    lights()
     camera(1.9, 2.1, (0, 0.06, 0.1))

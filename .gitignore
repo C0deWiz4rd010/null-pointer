@@ -39,3 +39,6 @@ playwright-report/
 
 # Captured with npm run screens
 screenshots/
+
+# Blender scripts
+__pycache__/

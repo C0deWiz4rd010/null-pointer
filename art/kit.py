@@ -61,7 +61,7 @@ LOOKS = {
     'glow_mint': ('#7dffd2', 0, 0.4, 0, 5),
     'glow_red': ('#ff4a22', 0, 0.4, 0, 6),
     'glow_amber': ('#ffb13a', 0, 0.4, 0, 5),
-    'ember': ('#ff6a12', 0, 0.5, 0, 2.2),
+    'ember': ('#ff4a08', 0, 0.5, 0, 1.3),
     'glow_blue': ('#5aa8ff', 0, 0.4, 0, 5),
     'glow_white': ('#fff2d8', 0, 0.4, 0, 4),
 }
