@@ -1,11 +1,14 @@
 import { Application, Container, Graphics, Sprite, Texture } from 'pixi.js';
 import type { FxLevel } from '../core/fx';
 import type { CombatSnapshot } from '../game/combat/CombatSystem';
+import type { GameEvent } from '../game/combat/events';
 import { sameHex, type HexPos } from '../game/grid/HexGrid';
 import type { BoardAim } from './boardAim';
 import { Effects } from './Effects';
+import { EventEffects } from './EventEffects';
 import { Figures } from './Figures';
 import { TILT, axialToPixel, computeLayout, pixelToHex, NO_INSETS, type HexLayout, type Insets, type Point } from './hexGeometry';
+import { onLongPress } from './longPress';
 import { FRAME, artTexture, loadTextures } from './textures';
 import { COLOR, FONT } from './theme';
 import { Tiles } from './Tiles';
@@ -29,22 +32,25 @@ export class PixiRenderer {
   private readonly tweens = new TweenPool();
   private readonly effects = new Effects(this.tweens, this.world);
   private readonly figures = new Figures(this.tweens, this.effects);
+  private readonly events = new EventEffects(this.tweens, this.figures, this.effects);
   /** The figures on the board, by uid and kind. */
   readonly entities = this.figures.views;
 
-  private layout: HexLayout = { centerX: 0, centerY: 0, radius: 0 };
+  private layout: HexLayout = { centerX: 0, centerY: 0, radius: 0, top: 0 };
   private width = 0;
   private height = 0;
   private insets: Insets = NO_INSETS;
   private fx: FxLevel = 'full';
   private time = 0;
   private textScale = 1;
+  private active = true;
 
   private snapshot: CombatSnapshot | null = null;
   private validTargets: readonly HexPos[] = [];
   private hover: HexPos | null = null;
   private aim: BoardAim | null = null;
   private hexClickCallback: ((pos: HexPos) => void) | null = null;
+  private hexHoldCallback: ((pos: HexPos, clientX: number, clientY: number) => void) | null = null;
   private hexHoverCallback: ((pos: HexPos | null, clientX: number, clientY: number) => void) | null = null;
 
   // ── Setup ──────────────────────────────────────────────────────────────────
@@ -60,7 +66,8 @@ export class PixiRenderer {
     this.app.stage.addChild(this.world);
     this.world.addChild(
       this.board, this.vignette, this.tiles.floor, this.tracks, this.figures.shadows, this.figures.layer,
-      this.effects.dust, this.aimGfx, this.figures.plates, this.tiles.badges, this.effects.layer,
+      this.effects.dust, this.tiles.fronts, this.aimGfx, this.figures.plates, this.tiles.badges, this.figures.bubbles,
+      this.effects.layer, this.effects.labels,
     );
 
     this.resizeTo(host.clientWidth || 900, host.clientHeight || 560);
@@ -82,11 +89,22 @@ export class PixiRenderer {
   }
 
   private listen(canvas: HTMLCanvasElement): void {
+    // First, so that it can swallow the click after a long press.
+    onLongPress(canvas, (x, y, sliding) => {
+      const hex = this.hexAt(x, y, canvas);
+      if (!hex || !this.hexHoldCallback) return false;
+      if (sliding && this.hover && sameHex(hex, this.hover)) return true;
+      this.setHover(hex);
+      this.hexHoldCallback(hex, x, y);
+      return true;
+    });
     canvas.addEventListener('click', (e) => {
       const hex = this.hexAt(e.clientX, e.clientY, canvas);
       if (hex) this.hexClickCallback?.(hex);
     });
+    // A finger cannot hover: it taps or rests.
     canvas.addEventListener('pointermove', (e) => {
+      if (e.pointerType === 'touch') return;
       const hex = this.hexAt(e.clientX, e.clientY, canvas);
       const same = hex === null ? this.hover === null : this.hover !== null && sameHex(hex, this.hover);
       if (same) return;
@@ -96,7 +114,7 @@ export class PixiRenderer {
       this.syncTiles();
     });
     canvas.addEventListener('pointerleave', (e) => {
-      if (this.hover === null) return;
+      if (this.hover === null || e.pointerType === 'touch') return;
       this.hover = null;
       this.hexHoverCallback?.(null, e.clientX, e.clientY);
       this.syncTiles();
@@ -110,6 +128,11 @@ export class PixiRenderer {
   /** Called when the hovered hex changes (null when the pointer leaves the board). */
   onHexHover(callback: ((pos: HexPos | null, clientX: number, clientY: number) => void) | null): void {
     this.hexHoverCallback = callback;
+  }
+
+  /** Called when a finger rests on a hex, and for every hex it then slides to. The click on release is swallowed. */
+  onHexHold(callback: ((pos: HexPos, clientX: number, clientY: number) => void) | null): void {
+    this.hexHoldCallback = callback;
   }
 
   /** Centre of a hex in client coordinates (for tooltips). */
@@ -132,9 +155,9 @@ export class PixiRenderer {
     this.syncTiles();
   }
 
-  /** Space at the edges of the canvas that the page covers. */
+  /** Space at the edges of the canvas that the page covers. Panels that breathe by a few pixels do not move the board. */
   setInsets(next: Insets): void {
-    const same = (Object.keys(next) as Array<keyof Insets>).every((side) => Math.abs(next[side] - this.insets[side]) < 1);
+    const same = (Object.keys(next) as Array<keyof Insets>).every((side) => Math.abs(next[side] - this.insets[side]) < 4);
     if (same) return;
     this.insets = next;
     this.relayout();
@@ -145,6 +168,7 @@ export class PixiRenderer {
     const next = Math.min(1.5, Math.max(0.85, scale));
     if (next === this.textScale) return;
     this.textScale = next;
+    this.events.textScale = next;
     this.figures.setTextScale(next);
     this.redraw();
   }
@@ -153,10 +177,42 @@ export class PixiRenderer {
     this.fx = level;
     this.effects.setLevel(level);
     this.figures.setLevel(level);
-    if (level !== 'off') return;
+    this.events.level = level;
+    if (level === 'off') this.settle();
+  }
+
+  /** Ends everything that moves at its final place. */
+  private settle(): void {
     this.tweens.finishAll();
     this.effects.clear();
     this.figures.snap();
+  }
+
+  /** Takes the figures of the last fight off the board; the next ones arrive as new. */
+  resetFight(): void {
+    this.tweens.finishAll();
+    this.effects.clear();
+    this.figures.reset();
+    this.snapshot = null;
+    this.aim = null;
+    this.hover = null;
+    this.drawAim();
+  }
+
+  /** Stops drawing while another screen covers the board; the last picture is a finished one. */
+  setActive(active: boolean): void {
+    if (active === this.active) return;
+    this.active = active;
+    if (active) this.app.ticker.start();
+    else {
+      this.app.ticker.stop();
+      this.drawStill();
+    }
+  }
+
+  private drawStill(): void {
+    this.settle();
+    this.app.render();
   }
 
   getFxLevel(): FxLevel {
@@ -169,6 +225,8 @@ export class PixiRenderer {
     this.app.renderer.resize(this.width, this.height);
     this.effects.scatterDust(this.width, this.height);
     this.relayout();
+    // Resizing clears the canvas, and the next frame comes too late to hide that.
+    this.app.render();
   }
 
   private relayout(): void {
@@ -178,9 +236,10 @@ export class PixiRenderer {
     this.board.position.set(centerX, centerY);
     if (this.board.texture.width > 1) this.board.scale.set((FRAME.board.width * radius) / this.board.texture.width);
     this.vignette.position.set(centerX, centerY);
-    // The picture ends somewhere on tall screens: the darkness closes in before that.
-    this.vignette.width = Math.max(this.width * 2, radius * 30);
-    this.vignette.height = Math.max(this.height * 2, radius * 24);
+    // Fully dark at the edge of the window, or before the picture ends on very wide and very tall ones.
+    this.vignette.width = Math.min(Math.max(this.width * 2, radius * 30), (radius * FRAME.board.width * 0.5) / VIGNETTE_REACH);
+    this.vignette.height = Math.min(Math.max(this.height * 2, radius * 24), (radius * FRAME.board.height * (1 - FRAME.board.anchorY)) / VIGNETTE_REACH);
+    this.drawAim();
     this.redraw();
   }
 
@@ -204,46 +263,9 @@ export class PixiRenderer {
 
   // ── Effects ────────────────────────────────────────────────────────────────
 
-  /** Ring and flying parts when an enemy dies. */
-  triggerDeathFlash(pos: HexPos): void {
-    this.effects.ring(axialToPixel(pos, this.layout), COLOR.danger, this.layout.radius, 1.3);
-    this.effects.shake(5);
-  }
-
-  /** Big shockwave when a boss enters phase two. */
-  phaseShift(pos: HexPos): void {
-    const p = axialToPixel(pos, this.layout);
-    this.effects.ring(p, COLOR.danger, this.layout.radius, 4);
-    this.effects.ring(p, COLOR.amber, this.layout.radius, 2.4);
-    this.effects.burst(this.figures.chest(pos), COLOR.amber, 30, 220);
-    this.effects.shake(7);
-  }
-
-  screenShake(strength = 5): void {
-    this.effects.shake(strength);
-  }
-
-  /** Number, impact and the blow that caused it. */
-  addFloatingText(pos: HexPos, amount: number, kind: 'hit' | 'heal' | 'self', actor: string | null = null): void {
-    const { radius } = this.layout;
-    if (radius === 0) return;
-    const chest = this.figures.chest(pos);
-    const size = Math.max(26, Math.min(64, radius * (0.55 + Math.min(0.35, amount / 60)))) * this.textScale;
-    if (kind === 'heal') {
-      this.effects.number(chest, `+${amount}`, COLOR.mint, size);
-      this.effects.rise(axialToPixel(pos, this.layout), COLOR.mint, radius);
-      return;
-    }
-    const land = () => {
-      this.effects.number(chest, `-${amount}`, kind === 'self' ? COLOR.amber : COLOR.white, size);
-      this.figures.strike(pos);
-      this.effects.burst(chest, kind === 'self' ? COLOR.amber : COLOR.danger, Math.min(16, 5 + Math.round(amount / 3)), 130);
-      if (amount >= 12) this.effects.shake(Math.min(6, 2 + amount / 8));
-    };
-    const attacker = kind === 'hit' && actor ? this.figures.lunge(actor, pos) : undefined;
-    const near = !attacker || !this.snapshot || this.snapshot.grid.distance(attacker.pos, pos) <= 1;
-    if (near) land();
-    else this.effects.bolt(this.figures.chest(attacker.pos), chest, attacker.isPlayer ? COLOR.mint : COLOR.danger, radius, land);
+  /** Shows one event of the fight. Call it before `render` draws the state after it. */
+  showEvent(event: GameEvent, playerUid: string): void {
+    if (this.active) this.events.show(event, playerUid);
   }
 
   // ── Scene ──────────────────────────────────────────────────────────────────
@@ -253,7 +275,9 @@ export class PixiRenderer {
     this.validTargets = validTargetHexes;
     if (this.width === 0) return;
     this.syncTiles();
-    this.figures.sync(snapshot, this.layout);
+    this.figures.sync(snapshot, this.layout, validTargetHexes);
+    this.events.sync(snapshot, this.layout);
+    if (!this.active) this.drawStill();
   }
 
   private syncTiles(): void {
@@ -288,11 +312,14 @@ export class PixiRenderer {
     const dtMs = Math.min(100, this.app.ticker.deltaMS);
     const dt = dtMs / 1000;
     this.time += dt;
+    this.events.update(this.time);
     this.tweens.tick(dtMs);
     this.figures.update(dt, this.time);
     this.tiles.animate(this.time, this.fx === 'full');
     this.drawTracks();
     this.effects.update(dt, this.time, this.height);
+    // With fewer effects hardly anything moves between two blows: no need for every frame.
+    this.app.ticker.maxFPS = this.fx === 'full' || this.tweens.size > 0 || this.effects.busy ? 0 : 20;
   };
 
   /** Footsteps from every enemy that will follow the player; they walk towards its target. */
@@ -324,13 +351,16 @@ export class PixiRenderer {
   }
 }
 
+/** Where the vignette is fully dark, as a part of its width and height. */
+const VIGNETTE_REACH = 0.36;
+
 /** Darkness towards the edges of the board picture. */
 function vignetteTexture(): Texture {
   const size = 256;
   const canvas = Object.assign(document.createElement('canvas'), { width: size, height: size });
   const ctx = canvas.getContext('2d');
   if (!ctx) return Texture.EMPTY;
-  const gradient = ctx.createRadialGradient(size / 2, size / 2, size * 0.12, size / 2, size / 2, size * 0.36);
+  const gradient = ctx.createRadialGradient(size / 2, size / 2, size * 0.12, size / 2, size / 2, size * VIGNETTE_REACH);
   gradient.addColorStop(0, 'rgba(26, 15, 43, 0)');
   gradient.addColorStop(0.55, 'rgba(26, 15, 43, 0.42)');
   gradient.addColorStop(1, 'rgba(26, 15, 43, 1)');

@@ -1,6 +1,7 @@
-import { BLEND_MODES, Container, Graphics, Text } from 'pixi.js';
+import { BLEND_MODES, Container, Graphics, Sprite, Text } from 'pixi.js';
 import type { FxLevel } from '../core/fx';
 import { TILT, hexPoints, type Point } from './hexGeometry';
+import { iconTexture } from './textures';
 import { COLOR, FONT } from './theme';
 import { easeOutCubic, type TweenPool } from './tween';
 
@@ -21,19 +22,49 @@ interface Mote {
   phase: number;
 }
 
+export interface PopStyle {
+  /** What it counts; only equal tags add up. */
+  tag: string;
+  amount?: number;
+  sign?: '-' | '+' | '';
+  icon?: Parameters<typeof iconTexture>[0];
+  colour: number;
+  size: number;
+  /** Which part of it stands at the given point: 0 its left edge, 0.5 its middle, 1 its right edge. */
+  align?: number;
+}
+
+interface Pop {
+  root: Container;
+  tag: string;
+  total: number;
+  since: number;
+}
+
+/** Blows this close together count as one attack. */
+const SUM_SECONDS = 0.6;
 const GRAVITY = 620;
 const METALS = [COLOR.gold, COLOR.steel, COLOR.silk, COLOR.ink];
 
 /** Everything short-lived: flying parts, numbers, rings, bolts, shaking and the dust in the light. */
 export class Effects {
   readonly layer = new Container();
+  /** Numbers and icons, never hidden behind parts and bolts. */
+  readonly labels = new Container();
   readonly dust = new Container();
   private parts: Part[] = [];
   private motes: Mote[] = [];
+  private readonly pops = new Map<string, Pop>();
+  private clock = 0;
   private shakeStrength = 0;
   private level: FxLevel = 'full';
 
   constructor(private readonly tweens: TweenPool, private readonly world: Container) {}
+
+  /** Is anything flying or shaking apart from the tweens? */
+  get busy(): boolean {
+    return this.parts.length > 0 || this.shakeStrength > 0;
+  }
 
   setLevel(level: FxLevel): void {
     this.level = level;
@@ -123,19 +154,55 @@ export class Effects {
     }, () => { gfx.destroy(); hit(); });
   }
 
-  /** Damage and healing numbers pop up and fall back. */
-  number(at: Point, text: string, colour: number, size: number): void {
-    const label = new Text(text, { fontFamily: FONT, fontWeight: '800', fontSize: size, fill: colour, stroke: COLOR.ground, strokeThickness: Math.max(4, size * 0.2), lineJoin: 'round' });
-    label.anchor.set(0.5);
-    const drift = (Math.random() - 0.5) * size * 1.4;
-    this.layer.addChild(label);
+  /**
+   * A number or an icon that pops up over a figure and fades. One place shows one pop at a time:
+   * the next blow of the same kind within a moment adds up in it instead of covering it.
+   */
+  pop(place: string, at: Point, { tag, amount = 0, sign = '', icon, colour, size, align = 0.5 }: PopStyle): void {
+    const old = this.pops.get(place);
+    const total = amount + (old?.tag === tag && this.clock - old.since < SUM_SECONDS ? old.total : 0);
+    old?.root.destroy({ children: true });
+
+    const root = new Container();
+    const text = total > 0 ? `${sign}${total}` : '';
+    const big = size * (1 + Math.min(0.5, total / 50));
+    let width = 0;
+    if (icon) {
+      // A dark disc behind the icon: it has to stand out from any figure.
+      const disc = new Graphics().beginFill(COLOR.ground, 0.95).lineStyle(Math.max(2, big * 0.07), colour).drawCircle(0, 0, big * 0.52).endFill();
+      const picture = new Sprite(iconTexture(icon));
+      picture.anchor.set(0.5);
+      picture.width = picture.height = big * 0.72;
+      picture.tint = colour;
+      disc.addChild(picture);
+      root.addChild(disc);
+      width = big * 1.1;
+      disc.x = width / 2;
+    }
+    if (text) {
+      const label = new Text(text, { fontFamily: FONT, fontWeight: '800', fontSize: big, fill: colour, stroke: COLOR.ground, strokeThickness: Math.max(4, big * 0.2), lineJoin: 'round' });
+      label.anchor.set(0, 0.5);
+      label.x = width;
+      width += label.width;
+      root.addChild(label);
+    }
+    root.pivot.x = width * align;
+    this.labels.addChild(root);
+    this.pops.set(place, { root, tag, total, since: this.clock });
+
     const still = this.level === 'off';
     this.tweens.add(1050, (t) => {
-      const pop = Math.min(1, t * 7);
-      label.position.set(at.x + (still ? 0 : drift * t), at.y - (still ? 0 : size * (2.1 * t - 1.3 * t * t)));
-      label.scale.set(still ? 1 : pop < 1 ? 0.5 + pop * 0.8 : 1.3 - Math.min(0.3, (t - 1 / 7) * 1.6));
-      label.alpha = t < 0.65 ? 1 : 1 - (t - 0.65) / 0.35;
-    }, () => label.destroy());
+      if (root.destroyed) return;
+      const grow = Math.min(1, t * 7);
+      root.position.set(at.x, at.y - (still ? 0 : big * (2.1 * t - 1.3 * t * t)));
+      root.scale.set(still ? 1 : grow < 1 ? 0.5 + grow * 0.8 : 1.3 - Math.min(0.3, (t - 1 / 7) * 1.6));
+      root.alpha = t < 0.65 ? 1 : 1 - (t - 0.65) / 0.35;
+    }, () => {
+      if (root.destroyed) return;
+      root.destroy({ children: true });
+      this.pops.delete(place);
+    });
+    root.position.set(at.x, at.y);
   }
 
   /** Overlapping calls never stack; the stronger one wins. */
@@ -144,6 +211,7 @@ export class Effects {
   }
 
   update(dt: number, time: number, height: number): void {
+    this.clock = time;
     this.parts = this.parts.filter((p) => {
       p.life -= dt;
       if (p.life <= 0) { p.gfx.destroy(); return false; }
@@ -177,7 +245,8 @@ export class Effects {
   clear(): void {
     for (const p of this.parts) p.gfx.destroy();
     this.parts = [];
-    this.layer.removeChildren().forEach((c) => c.destroy());
+    for (const layer of [this.layer, this.labels]) layer.removeChildren().forEach((c) => c.destroy({ children: true }));
+    this.pops.clear();
     this.shakeStrength = 0;
     this.world.position.set(0, 0);
   }
