@@ -333,7 +333,7 @@ export const en = {
   'gl.cpu.title': 'CPU',
   'gl.cpu.text': 'Your energy. Every card costs CPU; it refills at the start of each round. Unspent CPU is lost.',
   'gl.armor.title': 'Armor',
-  'gl.armor.text': 'Absorbs damage before HP. Armor is removed at the start of each round.',
+  'gl.armor.text': 'Absorbs damage before HP. Yours is removed when your round starts, that of an enemy when its turn starts.',
   'gl.hp.title': 'HP',
   'gl.hp.text': 'Your integrity. At 0 the run ends. HP carries over between fights; rest sites and repairs restore it.',
   'gl.burn.title': 'Burn',

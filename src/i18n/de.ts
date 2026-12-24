@@ -331,7 +331,7 @@ export const de: Record<I18nKey, string> = {
   'gl.cpu.title': 'CPU',
   'gl.cpu.text': 'Deine Energie. Jede Karte kostet CPU; sie füllt sich zu Beginn jeder Runde auf. Ungenutzte CPU verfällt.',
   'gl.armor.title': 'Rüstung',
-  'gl.armor.text': 'Fängt Schaden vor den HP ab. Rüstung verfällt zu Beginn jeder Runde.',
+  'gl.armor.text': 'Fängt Schaden vor den HP ab. Deine Rüstung verfällt zu Beginn deiner Runde, die eines Gegners zu Beginn seines Zugs.',
   'gl.hp.title': 'HP',
   'gl.hp.text': 'Deine Integrität. Bei 0 endet der Run. HP bleiben zwischen Kämpfen erhalten; Rast und Reparaturen stellen sie wieder her.',
   'gl.burn.title': 'Brennen',
