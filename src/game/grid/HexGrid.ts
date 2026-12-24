@@ -3,7 +3,7 @@ export interface HexPos {
   r: number;
 }
 
-const DIRECTIONS: HexPos[] = [
+export const DIRECTIONS: readonly HexPos[] = [
   { q: 1, r: 0 },
   { q: 1, r: -1 },
   { q: 0, r: -1 },
@@ -55,26 +55,34 @@ export class HexGrid {
   }
 
   /**
-   * Path of `target` (start included) when moved up to `steps` hexes directly away from `origin`.
-   * Each step picks the neighbor that increases distance from origin the most.
-   * Stops at grid boundary or if blocked.
+   * The next hex on the way to `to`, or null if every way closer is blocked. Hexes in `avoid` are
+   * only taken when there is no other. With `detour`, a step to the side counts as well.
    */
-  pushPath(origin: HexPos, target: HexPos, steps: number, blocked: HexPos[] = []): HexPos[] {
-    const blockedKeys = new Set(blocked.map((cell) => this.key(cell)));
+  closerStep(from: HexPos, to: HexPos, blocked: HexPos[], avoid: HexPos[] = [], detour = false): HexPos | null {
+    const now = this.distance(from, to);
+    const rank = (cell: HexPos) => this.distance(cell, to) * 2 + (avoid.some((a) => sameHex(a, cell)) ? 1 : 0);
+    const options = this.neighbors(from)
+      .filter((cell) => !blocked.some((b) => sameHex(b, cell)) && this.distance(cell, to) < now + (detour ? 1 : 0))
+      .sort((a, b) => rank(a) - rank(b));
+    return options[0] ?? null;
+  }
+
+  /**
+   * Moves `target` up to `steps` hexes in one fixed direction away from `origin`. The edge of the
+   * board or a figure stops it: the steps left over are `blocked`, `obstacle` is the hex it ran into.
+   */
+  push(origin: HexPos, target: HexPos, steps: number, occupied: HexPos[] = []): PushResult {
+    const dir = pushDirection(origin, target);
     const path = [target];
-
-    for (let i = 0; i < steps; i += 1) {
-      const current = path[path.length - 1];
-      const currentDist = this.distance(origin, current);
-      const candidates = this.neighbors(current)
-        .filter((n) => !blockedKeys.has(this.key(n)) && this.distance(origin, n) > currentDist)
-        .sort((a, b) => this.distance(origin, b) - this.distance(origin, a));
-
-      if (candidates.length === 0) break;
-      path.push(candidates[0]);
+    for (let done = 0; done < steps; done += 1) {
+      const last = path[path.length - 1];
+      const next = { q: last.q + dir.q, r: last.r + dir.r };
+      if (!this.isInside(next) || occupied.some((cell) => sameHex(cell, next))) {
+        return { path, blocked: steps - done, obstacle: next };
+      }
+      path.push(next);
     }
-
-    return path;
+    return { path, blocked: 0, obstacle: null };
   }
 
   /**
@@ -111,6 +119,69 @@ export class HexGrid {
   }
 }
 
+export interface PushResult {
+  /** All hexes from start to end. */
+  path: HexPos[];
+  /** Steps that did not happen because something was in the way. */
+  blocked: number;
+  /** The hex (possibly outside the board) that stopped the push. */
+  obstacle: HexPos | null;
+}
+
 export function sameHex(left: HexPos, right: HexPos): boolean {
   return left.q === right.q && left.r === right.r;
+}
+
+/** Position in the plane, in units of one hex. */
+const flat = (pos: HexPos) => ({ x: pos.q + pos.r / 2, y: pos.r * (Math.sqrt(3) / 2) });
+
+/** Angle in degrees (0-180) between the ways from `from` to two hexes. */
+function angleBetween(from: HexPos, a: HexPos, b: HexPos): number {
+  const o = flat(from);
+  const u = { x: flat(a).x - o.x, y: flat(a).y - o.y };
+  const v = { x: flat(b).x - o.x, y: flat(b).y - o.y };
+  const cos = (u.x * v.x + u.y * v.y) / (Math.hypot(u.x, u.y) * Math.hypot(v.x, v.y));
+  return (Math.acos(Math.max(-1, Math.min(1, cos))) * 180) / Math.PI;
+}
+
+/** The hex direction closest to "from origin to target"; exactly between two, the first one clockwise wins. */
+export function pushDirection(origin: HexPos, target: HexPos): HexPos {
+  const angle = (dir: HexPos) => angleBetween(origin, { q: origin.q + dir.q, r: origin.r + dir.r }, target);
+  return DIRECTIONS.reduce((best, dir) => (angle(dir) < angle(best) - 0.001 ? dir : best));
+}
+
+function roundHex(q: number, r: number): HexPos {
+  const s = -q - r;
+  let rq = Math.round(q);
+  let rr = Math.round(r);
+  const rs = Math.round(s);
+  const dq = Math.abs(rq - q);
+  const dr = Math.abs(rr - r);
+  const ds = Math.abs(rs - s);
+  if (dq > dr && dq > ds) rq = -rr - rs;
+  else if (dr > ds) rr = -rq - rs;
+  return { q: rq + 0, r: rr + 0 };
+}
+
+/** The straight line from `from` (excluded) through `to`, as long as `inside` holds. */
+export function hexLine(from: HexPos, to: HexPos, inside: (cell: HexPos) => boolean): HexPos[] {
+  const n = (Math.abs(from.q - to.q) + Math.abs(from.r - to.r) + Math.abs(from.q + from.r - to.q - to.r)) / 2;
+  if (n === 0) return [];
+  const cells: HexPos[] = [];
+  for (let k = 1; k < 20; k += 1) {
+    // The tiny offset keeps lines along an edge on one side.
+    const cell = roundHex(from.q + ((to.q - from.q) * k) / n + 1e-6, from.r + ((to.r - from.r) * k) / n + 2e-6);
+    if (!inside(cell)) break;
+    cells.push(cell);
+  }
+  return cells;
+}
+
+/** The hex in front of `from` towards `to`, and the three behind it. Always contains a `to` within two hexes. */
+export function hexCone(from: HexPos, to: HexPos): HexPos[] {
+  const dir = pushDirection(from, to);
+  const near = { q: from.q + dir.q, r: from.r + dir.r };
+  const far = DIRECTIONS.map((d) => ({ q: near.q + d.q, r: near.r + d.r }))
+    .filter((cell) => angleBetween(from, near, cell) < 31);
+  return [near, ...far];
 }

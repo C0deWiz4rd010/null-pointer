@@ -29,6 +29,7 @@ und welche Entscheidungen unterwegs gefallen sind.
 | D Kampf-Zustand | erledigt |
 | E Ereignisstrom | erledigt |
 | F Aktionsplan | erledigt |
+| G Abspielreihenfolge | erledigt |
 
 ## A – Ausgangslage
 

@@ -1,6 +1,6 @@
 import type { FieldAddress, StatusInstance, StatusKind } from '../cards/types';
 import type { HexPos } from '../grid/HexGrid';
-import type { IntentKind } from './enemyPlans';
+import type { EnemyPlan, IntentKind } from './enemyPlans';
 import type { CombatState, DeckCard, FighterState } from './state';
 
 /**
@@ -18,7 +18,8 @@ export interface Cause {
   id: string;
 }
 
-export type MoveKind = 'step' | 'jump' | 'push' | 'pull';
+/** `lunge`: an enemy closes in as part of its attack. */
+export type MoveKind = 'step' | 'lunge' | 'jump' | 'push' | 'pull';
 
 export type Pile = 'draw' | 'hand' | 'discard' | 'gone';
 
@@ -31,8 +32,10 @@ export type EventBody =
   | { type: 'enemyPhase' }
   /** Enemies were halted and do not act. */
   | { type: 'halted' }
+  /** An enemy decided what it does next. */
+  | { type: 'plan'; target: string; plan: EnemyPlan }
   /** An enemy starts its action. */
-  | { type: 'action'; target: string; label: string; kind: IntentKind }
+  | { type: 'action'; target: string; label: string; kind: IntentKind; /** Meant for the player (and can miss). */ aimed: boolean }
   | { type: 'hit'; target: string; at: HexPos; raw: number; blocked: number; net: number; hitIndex: number; hpAfter: number; armorAfter: number }
   | { type: 'heal'; target: string; at: HexPos; amount: number; hpAfter: number }
   | { type: 'move'; target: string; how: MoveKind; /** All hexes from start to end. */ path: HexPos[] }
@@ -52,7 +55,9 @@ export type EventBody =
   | { type: 'field'; target: string; address: FieldAddress }
   | { type: 'phase'; target: string }
   | { type: 'death'; target: string; at: HexPos }
-  /** The player's next round begins: CPU refills, the player's armor drops. */
+  /** The attack found nobody. */
+  | { type: 'miss'; target: string }
+  /** The player's next round begins: the player's CPU refills and armor drops. */
   | { type: 'round'; round: number }
   | { type: 'end'; outcome: 'victory' | 'defeat' };
 
@@ -66,7 +71,7 @@ export type GameEvent = EventBody & {
 export type GameEventOf<T extends EventBody['type']> = Extract<GameEvent, { type: T }>;
 
 /** The part of the combat state that events describe. */
-export type EventView = Pick<CombatState, 'player' | 'enemies' | 'round' | 'drawPile' | 'hand' | 'discardPile'>;
+export type EventView = Pick<CombatState, 'player' | 'enemies' | 'round' | 'drawPile' | 'hand' | 'discardPile' | 'plans'>;
 
 export function findFighter(view: EventView, uid: string): FighterState {
   const found = uid === view.player.uid ? view.player : view.enemies.find((e) => e.uid === uid);
@@ -108,7 +113,7 @@ export function applyEvent(view: EventView, event: EventBody): void {
     case 'round':
       view.round = event.round;
       view.player.armor = 0;
-      for (const f of [view.player, ...view.enemies]) f.cpu = f.cpuMax;
+      view.player.cpu = view.player.cpuMax;
       break;
     case 'hit': {
       const f = findFighter(view, event.target);
@@ -129,11 +134,13 @@ export function applyEvent(view: EventView, event: EventBody): void {
       break;
     }
     case 'statuses': findFighter(view, event.target).statuses = event.statuses.map((s) => ({ ...s })); break;
+    case 'plan': view.plans = { ...view.plans, [event.target]: event.plan }; break;
     case 'phase': findFighter(view, event.target).phaseTwo = true; break;
     // Announcements without a state change of their own.
     case 'fizzle':
     case 'halted':
     case 'action':
+    case 'miss':
     case 'armorDenied':
     case 'field':
     case 'death':

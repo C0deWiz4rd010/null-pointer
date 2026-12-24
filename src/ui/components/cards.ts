@@ -1,3 +1,4 @@
+import { blastRadius } from '../../game/combat/CombatSystem';
 import type { CardPreview } from '../../game/combat/CombatSystem';
 import type { Relic } from '../../game/data/relics';
 import type { CardDefinition } from '../../game/cards/types';
@@ -17,7 +18,7 @@ export function describe(text: string): Child[] {
 
 export function targetLine(card: CardDefinition): string {
   if (card.target === 'enemy') return t('card.targetEnemy', { min: card.range?.min ?? 1, max: card.range?.max ?? 1 });
-  if (card.target === 'aoe') return t('card.targetArea', { r: card.range?.max ?? 2 });
+  if (card.target === 'aoe') return t('card.targetArea', { r: blastRadius(card) });
   if (card.target === 'self') return card.effects.some((e) => e.type === 'moveSelf') ? t('card.targetMove') : t('card.targetSelf');
   return t('card.targetNone');
 }

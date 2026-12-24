@@ -7,7 +7,7 @@ import { canUpgrade, upgradeCard } from '../cards/upgrades';
 import type { EventEffect } from '../data/events';
 import { RELIC_LIBRARY, type Relic, type RelicId } from '../data/relics';
 import { applyEvent, type Cause, type EventBody, type GameEvent, type MoveKind } from './events';
-import { haltedPlan, planAction, planText, type EnemyPlan } from './enemyPlans';
+import { haltedPlan, isHostile, planAction, planText, settlePlan, type Aim, type EnemyPlan } from './enemyPlans';
 import { ENEMIES, MINIONS, findMinion, type EnemyTemplate, type EnemyTier } from './enemies';
 import {
   FIELD_CELLS,
@@ -56,6 +56,10 @@ export type DraftItem =
 export interface EnemyIntent extends EnemyPlan {
   uid: string;
   text: string;
+  /** Would it hit the player if the turn ended now? */
+  lands: boolean;
+  /** Damage of all hits together if it lands, before the player's armor. */
+  total: number;
 }
 
 export interface CombatSnapshot {
@@ -96,6 +100,9 @@ export interface CombatSnapshot {
   nextChoices: MapNode[];
   shopStock: ShopItem[];
   ascension: number;
+  /** Hexes the player can step to right now, and what a step costs (0 for the first one each round). */
+  stepTargets: HexPos[];
+  stepCost: number;
 }
 
 // ── Internal interfaces ────────────────────────────────────────────────────────
@@ -142,7 +149,17 @@ const DRAFT_REROLL_BASE = 25;
 const DRAFT_REROLL_STEP = 15;
 const DEFAULT_SEED = 'NULL_POINTER_VERTICAL_SLICE';
 /** Global enemy damage tuning (all enemies, before act/tier scaling). */
-const ENEMY_DAMAGE_BASE = 0.7;
+const ENEMY_DAMAGE_BASE = 0.8;
+/** Marked hexes can be left, so they hit harder than an attack that follows. */
+const LOCKED_DAMAGE = 1.5;
+/** From the round after this one, every enemy attack gains 1 damage per round. */
+const CALM_ROUNDS = 7;
+const EXTRA_STEP_COST = 2;
+/** Per push step that something blocks. */
+const COLLISION_DAMAGE = 4;
+const COLLISION_MAX = 8;
+const OVERFLOW_MUL = 1.5;
+const OVERFLOW_DAMAGE = 4;
 const POST_COMBAT_REPAIR = 0.1;
 const MIN_DECK_SIZE = 6;
 const KERNEL_PATCH_ARMOR = 2;
@@ -304,6 +321,8 @@ export class CombatSystem {
       nextChoices: [...(this.run.plan[this.run.floorIndex + 1]?.nodes ?? [])],
       shopStock: [...this.run.shopStock],
       ascension: this.run.ascension,
+      stepTargets: this.stepTargets(),
+      stepCost: this.stepCost(),
     };
   }
 
@@ -366,13 +385,27 @@ export class CombatSystem {
     return true;
   }
 
-  private stepFighter(target: FighterState, how: MoveKind, to: HexPos, blocked: HexPos[]): boolean {
-    const next = this.grid.stepToward(target.position, to, blocked);
-    return !sameHex(next, target.position) && this.moveFighter(target, how, [target.position, next]);
+  /** One hex towards `to`. Enemies walk around fields that hurt them if they can. */
+  private stepFighter(target: FighterState, how: MoveKind, to: HexPos, detour = false): boolean {
+    const avoid = this.isPlayer(target) ? [] : this.combat.zones.filter((z) => z.address === '0xFF' || z.address === '0x80').map((z) => z.pos);
+    const next = this.grid.closerStep(target.position, to, this.occupiedHexes(target), avoid, detour);
+    return next !== null && this.moveFighter(target, how, [target.position, next]);
   }
 
+  /** Shoves an enemy straight away from the player. Whatever stops it hurts both sides. */
   private pushEnemy(enemy: FighterState, steps: number): boolean {
-    return this.moveFighter(enemy, 'push', this.grid.pushPath(this.player.position, enemy.position, steps, this.occupiedHexes(enemy)));
+    const { path, blocked, obstacle } = this.grid.push(this.player.position, enemy.position, steps, this.occupiedHexes(enemy));
+    const moved = this.moveFighter(enemy, 'push', path);
+    if (blocked > 0) {
+      const damage = Math.min(COLLISION_MAX, blocked * COLLISION_DAMAGE);
+      const other = this.enemies.find((e) => e !== enemy && e.hp > 0 && obstacle && sameHex(e.position, obstacle));
+      this.pushLog(`COLLISION :: ${enemy.name} slams into ${other?.name ?? 'the edge of memory'}.`);
+      this.withActor(null, { kind: 'rule', id: 'collision' }, () => {
+        this.applyDamage(enemy, damage);
+        if (other) this.applyDamage(other, damage);
+      });
+    }
+    return moved;
   }
 
   private isPlayer(fighter: FighterState): boolean {
@@ -384,52 +417,60 @@ export class CombatSystem {
   }
 
   /**
-   * Estimated outcome of playing a card (see `findInHand`) against `targetHex` (or the nearest valid enemy):
-   * includes field multipliers, pending triggers, conditions and the target's Vulnerable.
-   * Enemy armor is not subtracted, so the number is "gross damage".
+   * What playing a card (see `findInHand`) against `targetHex` (or the nearest valid enemy) would do.
+   * The card is really played on a copy of the fight, so the numbers include every rule. Enemy armor
+   * is not subtracted: the number is "gross damage". Out of range the card counts as if it reached.
    */
   previewCard(cardRef: string, targetHex?: HexPos): CardPreview | null {
     const card = this.findInHand(cardRef);
     if (!card) return null;
-
-    const effectMul = this.isPlayerOnField('0x80') ? 2 : 1;
-    const trigger = this.combat.pendingTriggers.find((tr) => tr.kind === 'damageMultiplier')?.value ?? 1;
-    const dmgMul = effectMul * trigger * (this.isPlayerOnField('0xFF') ? 1.5 : 1);
-
+    const { min, max } = card.range ?? { min: 1, max: 1 };
     const living = this.enemies.filter((e) => e.hp > 0);
     const foe = (targetHex ? living.find((e) => sameHex(e.position, targetHex)) : undefined)
       ?? living.find((e) => {
-        const range = card.range ?? { min: 1, max: 1 };
         const dist = this.grid.distance(this.player.position, e.position);
-        return dist >= range.min && dist <= range.max;
+        return dist >= min && dist <= max;
       })
       ?? this.defaultFoe;
 
-    const vulnerable = this.statusValue(foe, 'vulnerable');
-    const withVulnerable = (raw: number) => raw + (vulnerable > 0 ? Math.ceil(raw * 0.5 * vulnerable) : 0);
-    let jit = this.combat.jitArmed && this.hasRelic('jit_compiler') ? 4 : 0;
+    const trial = this.fork();
+    const copy = trial.enemies.find((e) => e.uid === foe.uid);
+    const hex = targetHex ?? (card.target === 'self' ? undefined : foe.position);
+    trial.withActor(trial.player, { kind: 'card', id: card.id }, () => trial.resolveCard(card, hex, copy));
 
-    const out: CardPreview = { damage: 0, armor: 0, heal: 0, selfDamage: 0 };
-    for (const effect of card.effects) {
-      if (effect.condition && !this.evaluateCondition(effect.condition, foe)) continue;
-      switch (effect.type) {
-        case 'damage':
-          out.damage += withVulnerable(Math.round(effect.value * dmgMul) + jit);
-          jit = 0;
-          break;
-        case 'stackPop':
-          out.damage += withVulnerable(Math.round(Math.min(this.player.stackCount, effect.value) * 4 * dmgMul));
-          break;
-        case 'damagePerStack':
-          out.damage += withVulnerable(Math.round(Math.max(1, this.player.stackCount) * effect.value * dmgMul));
-          break;
-        case 'armor': out.armor += Math.round(effect.value * effectMul); break;
-        case 'heal': out.heal += Math.round(effect.value * effectMul); break;
-        case 'selfDamage': out.selfDamage += effect.value; break;
-        default: break;
+    const out: CardPreview = { damage: 0, armor: 0, heal: 0, selfDamage: 0, fizzles: false, hits: [], push: null };
+    for (const event of trial.takeEvents()) {
+      if (event.type === 'fizzle') out.fizzles = true;
+      if (event.type === 'move' && event.how === 'push' && !out.push) out.push = { uid: event.target, path: event.path };
+      const byCard = event.cause.kind === 'card';
+      if (event.type === 'hit' && (byCard || event.cause.id === 'collision')) {
+        if (event.target === this.player.uid) out.selfDamage += event.net;
+        else {
+          const known = out.hits.find((x) => x.uid === event.target);
+          const hit = known ?? { uid: event.target, raw: 0, net: 0, kills: false };
+          if (!known) out.hits.push(hit);
+          hit.raw += event.raw;
+          hit.net += event.net;
+          hit.kills = event.hpAfter === 0;
+        }
       }
+      if (byCard && event.type === 'heal') out.heal += event.amount;
+      if (byCard && event.type === 'armor' && event.target === this.player.uid) out.armor += event.delta;
     }
+    out.damage = Math.max(0, ...out.hits.map((x) => x.raw));
     return out;
+  }
+
+  /** What ending the turn right now would cost the player. The enemy phase really runs on a copy. */
+  forecastTurn(): TurnForecast {
+    const trial = this.fork();
+    trial.endTurnInner();
+    const hits = trial.takeEvents().filter((e) => e.type === 'hit' && e.target === this.player.uid);
+    return {
+      damage: hits.reduce((sum, e) => sum + (e.type === 'hit' ? e.net : 0), 0),
+      blocked: hits.reduce((sum, e) => sum + (e.type === 'hit' ? e.blocked : 0), 0),
+      lethal: trial.player.hp <= 0,
+    };
   }
 
   /** Looks a card up by its `uid`, or by card id when any copy will do. */
@@ -833,7 +874,17 @@ export class CombatSystem {
     this.withActor(this.player, { kind: 'card', id: card.id }, () => this.resolveCard(card, targetHex));
   }
 
-  private resolveCard(card: DeckCard, targetHex?: HexPos): void {
+  /** `target` stands in for the enemy on `targetHex` (previews beyond the card's range). */
+  private resolveCard(card: DeckCard, targetHex?: HexPos, target?: FighterState): void {
+    // NULL PTR field: the first card played there each round does nothing and costs nothing.
+    if (this.useField('0x00')) {
+      this.emit({ type: 'card', uid: card.uid, cardId: card.id, to: 'discard' });
+      this.combat.selectedUid = null;
+      this.emit({ type: 'fizzle', uid: card.uid, cardId: card.id });
+      this.pushLog(`NULL PTR fault :: ${card.name} dereferenced to void, CPU refunded.`);
+      return;
+    }
+
     // HIGH BIT field doubles cost/effects
     const highBit = this.isPlayerOnField('0x80');
     let cpuCost = highBit ? card.cost * 2 : card.cost;
@@ -870,26 +921,14 @@ export class CombatSystem {
     this.combat.cardsPlayedThisTurn += 1;
     this.pushLog(`PLAY ${card.name} :: ${card.ascii}`);
 
-    // NULL PTR field: 25% card fail chance
-    if (this.isPlayerOnField('0x00') && this.rng.float() < 0.25) {
-      this.emit({ type: 'fizzle', uid: card.uid, cardId: card.id });
-      this.pushLog(`NULL PTR fault :: ${card.name} dereferenced to void.`);
-      return;
-    }
-
     // OVERFLOW field: +50% damage multiplier
-    const overflowBoost = this.isPlayerOnField('0xFF') ? 1.5 : 1;
+    const overflowBoost = this.isPlayerOnField('0xFF') ? OVERFLOW_MUL : 1;
     const finalDmgMul = totalDmgMul * overflowBoost;
-    const primaryTarget = this.resolvePrimaryTarget(card, targetHex);
+    const primaryTarget = target ?? this.resolvePrimaryTarget(card, targetHex);
 
     const aoeEnemies =
       card.target === 'aoe'
-        ? this.enemies.filter((e) => e.hp > 0).filter((e) => {
-            const range = card.range ?? { min: 0, max: 2 };
-            const anchor = targetHex ?? this.player.position;
-            return this.grid.distance(anchor, e.position) >= range.min
-              && this.grid.distance(anchor, e.position) <= range.max;
-          })
+        ? this.enemies.filter((e) => e.hp > 0 && this.grid.distance(targetHex ?? this.player.position, e.position) <= blastRadius(card))
         : undefined;
 
     for (const effect of card.effects) {
@@ -931,8 +970,36 @@ export class CombatSystem {
     this.claimVictory();
   }
 
+  // ── Steps ──────────────────────────────────────────────────────────────────
+
+  /** The first step each round is free. */
+  stepCost(): number {
+    return this.combat.stepUsed ? EXTRA_STEP_COST : 0;
+  }
+
+  /** Free neighbouring hexes, if the player may and can pay for a step. */
+  stepTargets(): HexPos[] {
+    if (this.outcome !== 'ongoing' || this.hasStatus(this.player, 'root') || this.player.cpu < this.stepCost()) return [];
+    return this.grid.reachable(this.player.position, 1, this.livingEnemyHexes());
+  }
+
+  /** Moves the player one hex. Returns whether that was possible. */
+  stepTo(hex: HexPos): boolean {
+    if (!this.stepTargets().some((h) => sameHex(h, hex))) return false;
+    this.act(() => this.withActor(this.player, { kind: 'rule', id: 'step' }, () => {
+      this.changeCpu(this.player, -this.stepCost());
+      this.combat.stepUsed = true;
+      this.movePlayerTo([this.player.position, hex], 'step');
+    }));
+    return true;
+  }
+
+  // ── Enemy phase ────────────────────────────────────────────────────────────
+
   private endTurnInner(): void {
     if (this.player.hp <= 0 || this.enemies.every((e) => e.hp <= 0)) return;
+    this.leaveOverflow(this.player, 'still standing in it');
+    if (this.player.hp <= 0) return;
 
     this.expireStatuses(this.player);
     this.pushLog(`ROUND ${this.combat.round} -> enemy phase`);
@@ -953,6 +1020,7 @@ export class CombatSystem {
       this.combat.enemySkipCooldown = false;
       this.runEnemyTurn();
     }
+    if (this.player.hp <= 0) return;
 
     for (const e of this.enemies) this.expireStatuses(e);
 
@@ -974,10 +1042,12 @@ export class CombatSystem {
 
       this.combat.firstCardThisRound = true;
       this.combat.cardsPlayedThisTurn = 0;
+      this.combat.stepUsed = false;
+      this.combat.fieldsUsed = [];
       this.pushLog(`ROUND ${this.combat.round} :: CPU restored, armor purged.`);
       this.applyStartOfTurnStatuses(this.player);
       if (this.player.hp > 0) {
-        this.applyFieldEffectsForPlayer();
+        this.planEnemies();
         const extraRelic = this.hasRelic('cache_line') ? 1 : 0;
         const extraNvidia = this.run.moduleId === 'nvidia' ? 1 : 0;
         const handSize = 5 + extraRelic + extraNvidia;
@@ -1013,6 +1083,9 @@ export class CombatSystem {
       pendingTriggers: [],
       firstCardThisRound: true,
       cardsPlayedThisTurn: 0,
+      stepUsed: false,
+      fieldsUsed: [],
+      plans: {},
       watchdogArmed: true,
       swapArmed: true,
       jitArmed: true,
@@ -1053,8 +1126,20 @@ export class CombatSystem {
     // nvidia: draw 6 cards (one extra); HOT_SWAP adds two more
     const startHandSize = (this.run.moduleId === 'nvidia' ? 6 : 5) + (this.hasRelic('hot_swap') ? 2 : 0);
     this.drawCards(startHandSize);
+    this.ensurePlayableHand();
+    this.planEnemies();
     this.pushLog('BOOT OK :: Combat initialized.');
     this.pushLog(this.currentEnemyTemplate.intro);
+  }
+
+  /** The first hand always offers something to do: if need be, its last card is swapped for one that works. */
+  private ensurePlayableHand(): void {
+    const { hand, drawPile } = this.combat;
+    const plays = (card: CardDefinition) => this.evaluateCardPlayability(card).canPlay;
+    if (hand.length === 0 || hand.some(plays)) return;
+    const at = drawPile.findIndex(plays);
+    if (at === -1) return;
+    [hand[hand.length - 1], drawPile[at]] = [drawPile[at], hand[hand.length - 1]];
   }
 
   getSeed(): string {
@@ -1191,13 +1276,13 @@ export class CombatSystem {
           break;
         }
         if (context.targetHex) {
-          this.movePlayerTo([this.player.position, context.targetHex]);
+          this.movePlayerTo([this.player.position, context.targetHex], 'jump');
         } else {
           const path = [this.player.position];
           for (let i = 0; i < effect.value; i += 1) {
             path.push(this.grid.stepToward(path[path.length - 1], this.defaultFoe.position, this.livingEnemyHexes()));
           }
-          this.movePlayerTo(path);
+          this.movePlayerTo(path, 'jump');
         }
         break;
       case 'draw':
@@ -1236,7 +1321,8 @@ export class CombatSystem {
       case 'push': {
         const tgt = context.primaryTarget ?? this.defaultFoe;
         if (tgt.hp <= 0) break;
-        this.pushEnemy(tgt, effect.value);
+        const left = this.leaveOverflowIfMoved(tgt, () => this.pushEnemy(tgt, effect.value));
+        if (!left) break;
         this.pushLog(`Push :: ${tgt.name} displaced to ${this.formatPos(tgt.position)}.`);
         this.applyEnemyFieldEntryEffects(tgt, 'push');
         break;
@@ -1251,7 +1337,7 @@ export class CombatSystem {
           if (sameHex(next, from)) break;
           path.push(next);
         }
-        this.moveFighter(tgt, 'pull', path);
+        if (!this.leaveOverflowIfMoved(tgt, () => this.moveFighter(tgt, 'pull', path))) break;
         this.pushLog(`Pull :: ${tgt.name} reeled to ${this.formatPos(tgt.position)}.`);
         this.applyEnemyFieldEntryEffects(tgt, 'pull');
         break;
@@ -1311,27 +1397,51 @@ export class CombatSystem {
 
   // ── Enemy AI ───────────────────────────────────────────────────────────────
 
+  /** All enemies act, then all of them move. What they do next is decided at the start of the round. */
   private runEnemyTurn(): void {
+    const each = (run: (enemy: FighterState) => void) => {
+      for (const enemy of this.enemies) {
+        if (enemy.hp <= 0 || this.player.hp <= 0) continue;
+        this.withActor(enemy, { kind: 'enemy', id: enemy.id }, () => run(enemy));
+      }
+    };
+    each((enemy) => this.executePlan(enemy));
+    each((enemy) => {
+      this.changeCpu(enemy, enemy.cpuMax);
+      this.moveEnemy(enemy);
+    });
+  }
+
+  /** Walks towards the player until the enemy stands at its favourite distance. */
+  private moveEnemy(enemy: FighterState): void {
+    const wanted = this.templateFor(enemy).range ?? 1;
+    const far = this.grid.distance(enemy.position, this.player.position) > wanted;
+    const moved = far && !this.hasStatus(enemy, 'root')
+      && this.leaveOverflowIfMoved(enemy, () => this.stepFighter(enemy, 'step', this.player.position, true));
+    if (moved) this.applyEnemyFieldEntryEffects(enemy, 'step');
+    else this.leaveOverflow(enemy, 'still standing in it');
+  }
+
+  private planEnemies(): void {
     for (const enemy of this.enemies) {
       if (enemy.hp <= 0) continue;
-      this.withActor(enemy, { kind: 'enemy', id: enemy.id }, () => {
-        this.checkPhase2Transition(enemy, this.templateFor(enemy));
-        this.executePlan(enemy, this.planFor(enemy, false));
+      const pressure = Math.max(0, this.combat.round - CALM_ROUNDS);
+      const plan = planAction({
+        grid: this.grid,
+        enemy,
+        player: this.player,
+        round: this.combat.round,
+        patternStep: this.combat.patternStep,
+        phaseTwo: this.isPhaseTwo(enemy),
+        damage: (base, hits, locked) => Math.max(1, Math.round(base * ENEMY_DAMAGE_BASE * this.combat.enemyDmgMul * (locked ? LOCKED_DAMAGE : 1)))
+          + Math.ceil(pressure / hits),
       });
+      this.withActor(enemy, { kind: 'enemy', id: enemy.id }, () => this.emit({ type: 'plan', target: enemy.uid, plan }));
     }
   }
 
   private isPhaseTwo(enemy: FighterState): boolean {
     return enemy.hp <= enemy.maxHp * 0.5;
-  }
-
-  /** Phase the enemy will be in when it acts: burn ticks first, and its armor is gone by then. */
-  private willBePhaseTwo(enemy: FighterState): boolean {
-    const burn = this.statusValue(enemy, 'burn');
-    if (burn <= 0) return this.isPhaseTwo(enemy);
-    const tick = burn + (this.hasRelic('fuzzer') ? 2 : 0);
-    const vulnerable = this.statusValue(enemy, 'vulnerable');
-    return enemy.hp - tick - Math.ceil(tick * 0.5 * vulnerable) <= enemy.maxHp * 0.5;
   }
 
   private templateFor(enemy: FighterState): EnemyTemplate {
@@ -1345,50 +1455,87 @@ export class CombatSystem {
     }
   }
 
-  /**
-   * What `enemy` does now, or (`ahead`) what it will do after the player's turn: until then burn
-   * ticks on the enemy and the player's debuffs lose one turn.
-   */
-  private planFor(enemy: FighterState, ahead: boolean): EnemyPlan {
-    return planAction({
-      grid: this.grid,
-      enemy,
-      player: this.player,
-      round: this.combat.round,
-      patternStep: this.combat.patternStep,
-      phaseTwo: ahead ? this.willBePhaseTwo(enemy) : this.isPhaseTwo(enemy),
-      playerVulnerable: this.player.statuses.some((s) => s.kind === 'vulnerable' && s.duration > (ahead ? 1 : 0)),
-      damage: (base) => Math.max(1, Math.round(base * ENEMY_DAMAGE_BASE * this.combat.enemyDmgMul)),
-    });
+  /** The announced action with the numbers that count right now. */
+  private planFor(enemy: FighterState): EnemyPlan {
+    const plan = this.combat.plans[enemy.uid] ?? haltedPlan(this.isPhaseTwo(enemy));
+    return settlePlan(plan, enemy, this.player, this.getFieldAddress(enemy.position) === '0xFF' ? OVERFLOW_MUL : 1);
+  }
+
+  /** Where the enemy jumps before a chasing attack; null if it need not or cannot. */
+  private lungeStep(enemy: FighterState, range: number): HexPos | null {
+    if (this.grid.distance(enemy.position, this.player.position) <= range || this.hasStatus(enemy, 'root')) return null;
+    return this.grid.closerStep(enemy.position, this.player.position, this.occupiedHexes(enemy));
+  }
+
+  /** Would this action hit the player where everyone stands now? */
+  private lands(enemy: FighterState, { aim }: EnemyPlan): boolean {
+    if (!aim) return false;
+    if (aim.mode === 'locked') return aim.cells.some((cell) => sameHex(cell, this.player.position));
+    return this.grid.distance(this.lungeStep(enemy, aim.range) ?? enemy.position, this.player.position) <= aim.range;
   }
 
   private enemyIntents(): EnemyIntent[] {
+    const halted = this.combat.enemySkipTurns > 0;
     return this.enemies.filter((e) => e.hp > 0).map((enemy) => {
-      const plan = this.combat.enemySkipTurns > 0 ? haltedPlan(this.willBePhaseTwo(enemy)) : this.planFor(enemy, true);
-      return { ...plan, uid: enemy.uid, text: planText(plan) };
+      const plan = halted ? haltedPlan(this.isPhaseTwo(enemy)) : this.planFor(enemy);
+      const attack = plan.steps.find((s) => s.type === 'attack');
+      return {
+        ...plan,
+        uid: enemy.uid,
+        text: planText(plan),
+        lands: this.lands(enemy, plan),
+        total: attack?.type === 'attack' ? attack.hits * this.modifiedDamage(this.player, attack.damage) : 0,
+      };
     });
   }
 
-  private executePlan(enemy: FighterState, plan: EnemyPlan): void {
-    this.emit({ type: 'action', target: enemy.uid, label: plan.label, kind: plan.kind });
+  private executePlan(enemy: FighterState): void {
+    const plan = this.planFor(enemy);
+    this.emit({ type: 'action', target: enemy.uid, label: plan.label, kind: plan.kind, aimed: plan.aim !== null });
     this.pushLog(`${enemy.name} ${planText(plan)}.`);
     if (plan.advancesPattern) this.combat.patternStep += 1;
     this.changeCpu(enemy, -plan.cpu);
+
+    const { aim } = plan;
+    if (aim?.mode === 'chase') {
+      const hex = this.lungeStep(enemy, aim.range);
+      if (hex && this.leaveOverflowIfMoved(enemy, () => this.moveFighter(enemy, 'lunge', [enemy.position, hex]))) {
+        this.applyEnemyFieldEntryEffects(enemy, 'lunge');
+      }
+      if (enemy.hp <= 0) return;
+    }
+    const lands = this.lands(enemy, plan);
+    if (aim && !lands) {
+      this.emit({ type: 'miss', target: enemy.uid });
+      this.pushLog(`MISS :: ${enemy.name} hits nothing but air.`);
+    }
+
     for (const step of plan.steps) {
+      if (isHostile(step) && step.type !== 'attack' && !lands) continue;
       switch (step.type) {
-        case 'attack':
-          for (let i = 0; i < step.hits && this.player.hp > 0; i += 1) this.applyDamage(this.player, step.damage, i);
-          break;
+        case 'attack': this.enemyAttack(enemy, step, aim, lands); break;
         case 'status': this.applyStatus(this.player, step.status, step.value, step.duration); break;
         case 'armor': this.applyArmor(enemy, step.amount); break;
         case 'heal': this.heal(enemy, step.amount); break;
         case 'sweep': this.setStack(0); break;
         case 'discard': this.discardRandomCard(); break;
         case 'advance':
-          this.stepFighter(enemy, 'step', this.player.position, this.occupiedHexes(enemy));
-          this.applyEnemyFieldEntryEffects(enemy, 'step');
+          if (this.leaveOverflowIfMoved(enemy, () => this.stepFighter(enemy, 'step', this.player.position, true))) {
+            this.applyEnemyFieldEntryEffects(enemy, 'step');
+          }
           break;
       }
+    }
+  }
+
+  /** Marked hexes hit everyone on them, other enemies included. */
+  private enemyAttack(enemy: FighterState, step: { damage: number; hits: number }, aim: Aim | null, lands: boolean): void {
+    const others = aim?.mode === 'locked'
+      ? this.enemies.filter((e) => e !== enemy && e.hp > 0 && aim.cells.some((cell) => sameHex(cell, e.position)))
+      : [];
+    for (let i = 0; i < step.hits; i += 1) {
+      if (lands && this.player.hp > 0) this.applyDamage(this.player, step.damage, i);
+      for (const other of others) this.applyDamage(other, step.damage, i);
     }
   }
 
@@ -1436,19 +1583,18 @@ export class CombatSystem {
     this.pushLog('KERNEL PANIC :: Segment_0x00 terminated.');
   }
 
+  /** Damage after everything on the target's side except armor: vulnerable, OVERFLOW field, relic. */
+  private modifiedDamage(target: FighterState, amount: number): number {
+    const vulnerable = Math.ceil(amount * 0.5 * this.statusValue(target, 'vulnerable'));
+    const overflow = this.getFieldAddress(target.position) === '0xFF' && this.origin.cause.kind !== 'field' ? Math.ceil(amount * (OVERFLOW_MUL - 1)) : 0;
+    const mask = this.isPlayer(target) && this.hasRelic('interrupt_mask') ? 2 : 0;
+    return Math.max(0, amount + vulnerable + overflow - mask);
+  }
+
   private applyDamage(target: FighterState, amount: number, hitIndex = 0): void {
     if (target.hp <= 0) return;
     const onPlayer = this.isPlayer(target);
-    let modifiedAmount = amount;
-
-    // Vulnerable multiplier
-    const vuln = this.statusValue(target, 'vulnerable');
-    if (vuln > 0) modifiedAmount += Math.ceil(amount * 0.5 * vuln);
-
-    // INTERRUPT_MASK relic: reduce player damage by 2
-    if (onPlayer && this.hasRelic('interrupt_mask')) {
-      modifiedAmount = Math.max(0, modifiedAmount - 2);
-    }
+    const modifiedAmount = this.modifiedDamage(target, amount);
 
     const absorbed = Math.min(target.armor, modifiedAmount);
     const net = this.emitHit(target, modifiedAmount, absorbed, hitIndex);
@@ -1597,31 +1743,53 @@ export class CombatSystem {
     });
   }
 
-  private applyFieldEffectsForPlayer(): void {
-    this.triggerField(this.player, (address) => {
-      if (address === '0xFF') {
-        this.applyDamage(this.player, 10);
-        this.pushLog('Field 0xFF OVERFLOW :: -10 HP burn per turn.');
-      }
-      if (address === '0x00') {
-        this.pushLog('Field 0x00 NULL :: null pointer zone — 25% card fail this turn.');
-      }
+  /** Is the player on `address`, and is this the first time it acts this round? Marks it as used. */
+  private useField(address: FieldAddress): boolean {
+    if (!this.isPlayerOnField(address) || this.combat.fieldsUsed.includes(address)) return false;
+    this.combat.fieldsUsed.push(address);
+    return true;
+  }
+
+  /** 0xFF hurts whoever leaves it or ends the turn there (the player at most once per round). */
+  private leaveOverflow(fighter: FighterState, how: string): void {
+    if (fighter.hp <= 0 || this.getFieldAddress(fighter.position) !== '0xFF') return;
+    if (this.isPlayer(fighter) && !this.useField('0xFF')) return;
+    this.withActor(null, { kind: 'field', id: '0xFF' }, () => {
+      this.applyDamage(fighter, OVERFLOW_DAMAGE);
+      this.pushLog(`Field 0xFF OVERFLOW :: ${OVERFLOW_DAMAGE} damage to ${this.label(fighter)}, ${how}.`);
     });
   }
 
+  /** Runs a move; if it leaves 0xFF, that hurts. Returns whether the fighter moved and still lives. */
+  private leaveOverflowIfMoved(fighter: FighterState, move: () => boolean): boolean {
+    const overflow = this.getFieldAddress(fighter.position) === '0xFF' && (!this.isPlayer(fighter) || !this.combat.fieldsUsed.includes('0xFF'));
+    if (!move()) return false;
+    if (overflow && fighter.hp > 0) {
+      if (this.isPlayer(fighter)) this.combat.fieldsUsed.push('0xFF');
+      this.withActor(null, { kind: 'field', id: '0xFF' }, () => {
+        this.applyDamage(fighter, OVERFLOW_DAMAGE);
+        this.pushLog(`Field 0xFF OVERFLOW :: ${OVERFLOW_DAMAGE} damage to ${this.label(fighter)} on the way out.`);
+      });
+    }
+    return fighter.hp > 0;
+  }
+
   private applyPlayerFieldEntryEffects(): void {
+    const here = this.getFieldAddress(this.player.position);
+    if (here && this.combat.fieldsUsed.includes(here)) return;
     this.triggerField(this.player, (address) => {
       if (address === '0x0D') {
+        this.combat.fieldsUsed.push(address);
         this.heal(this.player, 2);
         this.pushLog('Field 0x0D CR :: +2 HP on entry.');
         for (const e of this.enemies.filter((en) => en.hp > 0)) {
-          this.pushEnemy(e, 1);
+          this.leaveOverflowIfMoved(e, () => this.pushEnemy(e, 1));
           this.pushLog(`Field 0x0D CR :: ${e.name} pushed to ${this.formatPos(e.position)}.`);
         }
       }
       if (address === '0x0A') {
-        if (!this.hasStatus(this.player, 'root')
-          && this.stepFighter(this.player, 'step', this.defaultFoe.position, this.livingEnemyHexes())) {
+        this.combat.fieldsUsed.push(address);
+        if (!this.hasStatus(this.player, 'root') && this.stepFighter(this.player, 'step', this.defaultFoe.position)) {
           this.pushLog(`Field 0x0A LF :: advanced to ${this.formatPos(this.player.position)}.`);
         }
         this.changeCpu(this.player, 1);
@@ -1635,8 +1803,7 @@ export class CombatSystem {
     this.triggerField(enemy, (address) => {
       switch (address) {
         case '0xFF':
-          this.applyDamage(enemy, 8);
-          this.pushLog(`Field 0xFF OVERFLOW :: ${enemy.name} overflows — 8 damage.`);
+          this.pushLog(`Field 0xFF OVERFLOW :: ${enemy.name} deals and takes 50% more damage here.`);
           break;
         case '0x0D':
           if (how === 'push' && !this.hasStatus(enemy, 'root')) {
@@ -1645,7 +1812,7 @@ export class CombatSystem {
           }
           break;
         case '0x0A':
-          if (!this.hasStatus(enemy, 'root') && this.stepFighter(enemy, 'pull', this.player.position, this.occupiedHexes(enemy))) {
+          if (!this.hasStatus(enemy, 'root') && this.stepFighter(enemy, 'pull', this.player.position)) {
             this.pushLog(`Field 0x0A LF :: ${enemy.name} dragged to ${this.formatPos(enemy.position)}.`);
           }
           break;
@@ -1660,9 +1827,9 @@ export class CombatSystem {
           }
           break;
         case '0x00':
-          if (this.rng.float() < 0.25) {
-            this.pushLog(`Field 0x00 NULL PTR :: ${enemy.name} dereferenced.`);
-            this.queueEnemySkip();
+          if (how === 'push' || how === 'pull') {
+            this.changeCpu(enemy, -enemy.cpu);
+            this.pushLog(`Field 0x00 NULL PTR :: ${enemy.name} loses all CPU.`);
           }
           break;
       }
@@ -1670,6 +1837,25 @@ export class CombatSystem {
   }
 
   // ── Targeting helpers ──────────────────────────────────────────────────────
+
+  /** The current fight without the cost of a full snapshot (bots). Do not change it. */
+  peek(): Pick<CombatState, 'player' | 'enemies' | 'hand' | 'round'> & { outcome: CombatSnapshot['combatOutcome'] } {
+    const { player, enemies, hand, round } = this.combat;
+    return { player, enemies, hand, round, outcome: this.outcome };
+  }
+
+  canPlay(card: CardDefinition): boolean {
+    return this.evaluateCardPlayability(card).canPlay;
+  }
+
+  /** Hexes a card can be aimed at right now. */
+  targetsOf(card: CardDefinition): HexPos[] {
+    return this.getValidTargets(card);
+  }
+
+  needsTarget(card: CardDefinition): boolean {
+    return this.cardNeedsBoardTarget(card);
+  }
 
   private getValidTargets(card: CardDefinition): HexPos[] {
     if (card.target === 'enemy') {
@@ -1739,9 +1925,9 @@ export class CombatSystem {
     return undefined;
   }
 
-  private movePlayerTo(path: HexPos[]): void {
-    this.moveFighter(this.player, 'jump', path);
-    this.pushLog(`Jump complete :: moved to ${this.formatPos(this.player.position)}.`);
+  private movePlayerTo(path: HexPos[], how: MoveKind): void {
+    if (!this.leaveOverflowIfMoved(this.player, () => this.moveFighter(this.player, how, path))) return;
+    this.pushLog(`${how === 'step' ? 'Step' : 'Jump complete'} :: moved to ${this.formatPos(this.player.position)}.`);
     this.applyPlayerFieldEntryEffects();
   }
 
@@ -1857,6 +2043,25 @@ export interface CardPreview {
   armor: number;
   heal: number;
   selfDamage: number;
+  /** The card does nothing (field 0x00). */
+  fizzles: boolean;
+  /** Every enemy the card hits, collisions included. `net` is after armor. */
+  hits: Array<{ uid: string; raw: number; net: number; kills: boolean }>;
+  /** Where the first pushed enemy ends up. */
+  push: { uid: string; path: HexPos[] } | null;
+}
+
+/** What ending the turn right now would do to the player. */
+export interface TurnForecast {
+  /** HP lost, after armor. */
+  damage: number;
+  blocked: number;
+  lethal: boolean;
+}
+
+/** Radius around the chosen hex that an area card hits. */
+export function blastRadius(card: CardDefinition): number {
+  return card.radius ?? card.range?.max ?? 2;
 }
 
 /** The registered main enemy, or the first one for unknown ids. */
