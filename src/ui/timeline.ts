@@ -94,13 +94,31 @@ export class Playback {
   private rest: Beat[] = [];
   private hooks: PlaybackHooks | null = null;
   private timer: ReturnType<typeof setTimeout> | undefined;
+  private held = false;
+  private due = false;
 
   get active(): boolean {
     return this.hooks !== null;
   }
 
+  /**
+   * Holds the next beat back while a button or key is down. Every beat rebuilds the controls, and a
+   * button that vanishes between press and release would never get its click.
+   */
+  hold(): void {
+    this.held = true;
+  }
+
+  release(): void {
+    this.held = false;
+    if (!this.due) return;
+    this.due = false;
+    this.next();
+  }
+
   start(beats: Beat[], hooks: PlaybackHooks): void {
     this.finish();
+    this.due = false;
     this.rest = [...beats];
     this.hooks = hooks;
     this.next();
@@ -109,6 +127,7 @@ export class Playback {
   finish(): void {
     if (!this.hooks) return;
     clearTimeout(this.timer);
+    this.due = false;
     const events = this.rest.flatMap((b) => b.events);
     this.rest = [];
     if (events.length > 0) this.hooks.onBeat(events, true);
@@ -118,11 +137,13 @@ export class Playback {
   /** Drops the timeline without showing the rest (the fight it belongs to is gone). */
   cancel(): void {
     clearTimeout(this.timer);
+    this.due = false;
     this.rest = [];
     this.hooks = null;
   }
 
   private next = (): void => {
+    if (this.held) { this.due = true; return; }
     // Beats without a pause run in the same frame.
     while (this.hooks) {
       const beat = this.rest.shift();

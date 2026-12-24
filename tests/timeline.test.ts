@@ -82,6 +82,28 @@ describe('Playback', () => {
     expect(onDone).toHaveBeenCalledTimes(1);
   });
 
+  test('a pressed button holds the next beat back, releasing it goes on', () => {
+    const { shown, onDone, playback } = play([hit('p'), hit('p', 1)]);
+    playback.hold();
+    vi.advanceTimersByTime(5000);
+    expect(shown).toHaveLength(1);
+    playback.release();
+    expect(shown).toHaveLength(2);
+    vi.runAllTimers();
+    expect(onDone).toHaveBeenCalledTimes(1);
+  });
+
+  test('finishing while held ends the timeline once', () => {
+    const { shown, onDone, playback } = play([hit('p'), hit('p', 1)]);
+    playback.hold();
+    vi.advanceTimersByTime(5000);
+    playback.finish();
+    playback.release();
+    vi.runAllTimers();
+    expect(shown).toHaveLength(2);
+    expect(onDone).toHaveBeenCalledTimes(1);
+  });
+
   test('cancel drops the rest silently', () => {
     const { shown, onDone, playback } = play([hit('p'), hit('p', 1)]);
     playback.cancel();

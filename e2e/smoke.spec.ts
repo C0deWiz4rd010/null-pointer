@@ -293,7 +293,7 @@ test('an enemy turn plays out step by step within two seconds', async ({ page })
   await expect(page.locator('.intent-acting')).toHaveCount(1);
   await expect(page.locator('.round-box strong')).toHaveText('2');
   expect(Date.now() - began).toBeLessThan(3500); // 1.8 s of playback plus slack for slow machines
-  expect(await hook(page, (np) => np.playback.active)).toBe(false);
+  await expect.poll(() => hook(page, (np) => np.playback.active)).toBe(false);
 });
 
 test('any input skips the enemy turn and does nothing else', async ({ page }) => {
@@ -308,6 +308,44 @@ test('any input skips the enemy turn and does nothing else', async ({ page }) =>
     expect(await hook(page, (np) => np.combat.snapshot().round)).toBe(round + 1);
     await expect(page.locator('.round-box strong')).toHaveText(String(round + 1));
   }
+});
+
+test('a slow click right after playing a card is not lost', async ({ page }) => {
+  await startRun(page);
+  await page.locator('.tutorial-actions .action-button:not(.primary)').click();
+  for (let i = 0; i < 4; i += 1) {
+    // A harmless card for every hand, so that an animation is running when the button goes down.
+    await page.evaluate(() => {
+      interface Card { target: string; cost: number; effects: unknown[] }
+      const np = (window as unknown as { __np: { combat: { combat: { hand: Card[] } }; render: () => void } }).__np;
+      const { combat } = np.combat;
+      combat.hand = combat.hand.map((c) => ({ ...c, target: 'self', cost: 0, effects: [{ type: 'armor', value: 1 }, { type: 'applyStatus', status: 'regen', value: 1, duration: 2, target: 'self' }] }));
+      np.render();
+    });
+    const round = await hook(page, (np) => np.combat.snapshot().round);
+    const box = await page.locator('[data-focus-key="end-turn"]').boundingBox();
+    await page.keyboard.press('1');
+    await page.mouse.move(box!.x + 20, box!.y + 15);
+    await page.waitForTimeout(i * 40);
+    await page.mouse.down();
+    await page.waitForTimeout(150);
+    await page.mouse.up();
+    await expect.poll(() => hook(page, (np) => np.combat.snapshot().round)).toBe(round + 1);
+    await page.keyboard.press('x');
+  }
+});
+
+test('browser shortcuts still work during the enemy turn, a held key does not skip it', async ({ page }) => {
+  await startRun(page);
+  await page.locator('.tutorial-actions .action-button:not(.primary)').click();
+  await page.keyboard.press('e');
+  const [shortcut, repeat] = await page.evaluate(() => [{ key: 'r', ctrlKey: true }, { key: 'e', repeat: true }].map((init) => {
+    const event = new KeyboardEvent('keydown', { ...init, bubbles: true, cancelable: true });
+    document.body.dispatchEvent(event);
+    return event.defaultPrevented;
+  }));
+  expect([shortcut, repeat]).toEqual([false, true]);
+  expect(await hook(page, (np) => np.playback.active)).toBe(true);
 });
 
 test('the reward screen waits for the last blow', async ({ page }) => {

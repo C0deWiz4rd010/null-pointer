@@ -3,7 +3,7 @@ import { soundSystem } from '../audio/SoundSystem';
 import type { AudioSettings } from '../audio/audioSettings';
 import { DEFAULT_AUDIO } from '../audio/audioSettings';
 import type { Mood } from '../audio/musicTheory';
-import { CombatSystem, type CardPreview, type CombatSnapshot, type DraftItem } from '../game/combat/CombatSystem';
+import { CombatSystem, type CardPreview, type CombatSnapshot, type DraftItem, type EnemyIntent } from '../game/combat/CombatSystem';
 import type { DeckCard } from '../game/combat/state';
 import type { ModuleDefinition } from '../game/run/modules';
 import { RULES_VERSION } from '../game/run/rules';
@@ -26,7 +26,7 @@ import { sameHex, type HexPos } from '../game/grid/HexGrid';
 import { detectLang, getLang, setLang, t, type Lang } from '../i18n';
 import { fieldDescription } from '../i18n/content';
 import { PixiRenderer } from '../renderer/PixiRenderer';
-import { Announcer, captureFocusIndex, focusFirst, makeDialog, restoreFocusIndex, trapTab } from './a11y';
+import { Announcer, captureFocusIndex, focusFirst, makeDialog, restoreFocusIndex, trapTab, rememberFocus, restoreFocus, type FocusMemory } from './a11y';
 import { canTransition, isInRun, type AppState } from './appState';
 import { buildHand } from './components/hand';
 import { buildBoardOverlay, buildBoot, buildLog, buildRelics, buildStats, buildTelemetry, describeBoard, fighterArchetype, intentText } from './components/hud';
@@ -104,9 +104,13 @@ export class NullPointerApp {
   private readonly playback = new Playback();
   private shown: CombatSystem | null = null;
   private acting: string | null = null;
+  /** Announcements shown during a playback: those from before the enemy phase until the round begins. */
+  private shownIntents: EnemyIntent[] = [];
+  /** Where the keyboard was when the playback began. */
+  private playFocus: FocusMemory | null = null;
   /** The enemy phase swallows input that skips it; the player's own cards do not. */
   private skipOnly = false;
-  private swallowClick = false;
+  private swallowNext = false;
 
   constructor(private readonly root: HTMLElement) {}
 
@@ -176,7 +180,8 @@ export class NullPointerApp {
   private attachUiSounds(): void {
     const own = '.card, .draft-card, .shop-item, .shop-remove-card';
     this.shell.addEventListener('pointerover', (e) => {
-      if ((e as PointerEvent).pointerType === 'touch') return;
+      // Rebuilt buttons under a resting mouse fire again while a turn plays out.
+      if ((e as PointerEvent).pointerType === 'touch' || this.playback.active) return;
       const button = (e.target as Element).closest('button');
       if (!button || (button as HTMLButtonElement).disabled) return;
       if (button.contains(e.relatedTarget as Node | null)) return;
@@ -410,26 +415,40 @@ export class NullPointerApp {
   private perform(command: () => void, limit: number, skipOnly: boolean, after: () => void): void {
     this.playback.finish();
     this.combat.takeEvents();
+    const { selectedUid, intents } = this.combat.snapshot();
+    if (selectedUid) this.combat.selectCard(selectedUid);
     const shown = this.combat.fork();
     command();
+    this.recordOutcome();
+    this.shownIntents = skipOnly ? intents : this.combat.snapshot().intents;
+    this.playFocus = rememberFocus(this.rebuiltParts());
     const beats = buildTimeline(this.combat.takeEvents(), limit, this.meta.settings.speed ?? 1);
     this.shown = shown;
     this.skipOnly = skipOnly;
     this.layoutEl.classList.toggle('is-playing', skipOnly);
     let taken = 0;
+    const sayDamage = () => {
+      if (taken > 0) this.announcer.say(t('say.damage', { n: taken }));
+      taken = 0;
+    };
     this.playback.start(beats, {
       onBeat: (events, rushed) => {
         shown.replay(events);
         taken += this.showEvents(events, rushed);
+        if (events.some((e) => e.type === 'round')) {
+          this.shownIntents = this.combat.snapshot().intents;
+          sayDamage();
+        }
         this.render();
       },
       onDone: () => {
         this.shown = null;
         this.acting = null;
         this.layoutEl.classList.remove('is-playing');
-        if (taken > 0) this.announcer.say(t('say.damage', { n: taken }));
+        sayDamage();
         after();
         this.render();
+        this.playFocus = null;
       },
     });
   }
@@ -442,22 +461,32 @@ export class NullPointerApp {
     const skip = (e: Event) => {
       if (!this.playback.active || !this.skipOnly) return false;
       e.preventDefault();
-      e.stopPropagation();
-      this.playback.finish();
+      e.stopImmediatePropagation();
+      // The key that ended the turn is often still down: its repeats do not count as impatience.
+      if (!(e instanceof KeyboardEvent && e.repeat)) this.playback.finish();
       return true;
     };
+    const release = () => { setTimeout(() => this.playback.release(), 0); };
     document.addEventListener('keydown', (e) => {
-      this.swallowClick = false;
-      if (['Shift', 'Control', 'Alt', 'Meta', 'Tab'].includes(e.key)) return;
-      if (skip(e)) e.stopImmediatePropagation();
+      this.swallowNext = false;
+      if (['Shift', 'Control', 'Alt', 'Meta', 'Tab'].includes(e.key) || /^F\d+$/.test(e.key) || e.ctrlKey || e.altKey || e.metaKey) return;
+      if (!skip(e) && e.key === ' ') this.playback.hold(); // Space clicks a button when it is released
     }, { capture: true });
-    document.addEventListener('pointerdown', (e) => { this.swallowClick = skip(e); }, { capture: true });
-    document.addEventListener('click', (e) => {
-      if (!this.swallowClick) return;
-      this.swallowClick = false;
-      e.preventDefault();
-      e.stopPropagation();
+    document.addEventListener('keyup', release, { capture: true });
+    document.addEventListener('pointerdown', (e) => {
+      this.swallowNext = skip(e);
+      if (!this.swallowNext) this.playback.hold();
     }, { capture: true });
+    for (const type of ['pointerup', 'pointercancel']) document.addEventListener(type, release, { capture: true });
+    window.addEventListener('blur', release);
+    for (const type of ['click', 'contextmenu']) {
+      document.addEventListener(type, (e) => {
+        if (!this.swallowNext) return;
+        this.swallowNext = false;
+        e.preventDefault();
+        e.stopPropagation();
+      }, { capture: true });
+    }
   }
 
   private onHexClick(hex: HexPos): void {
@@ -514,7 +543,7 @@ export class NullPointerApp {
 
   private onHexHover(hex: HexPos | null, clientX: number, clientY: number): void {
     if (!hex || this.appState !== 'combat') { this.tooltip.hide(); return; }
-    const snap = (this.shown ?? this.combat).snapshot();
+    const snap = this.view();
     const lines: string[] = [];
     let title = t('tip.hex', { q: hex.q, r: hex.r });
     if (sameHex(hex, snap.player.position)) {
@@ -839,6 +868,21 @@ export class NullPointerApp {
     }
   }
 
+  /** Books a finished run as soon as it is decided; closing the page during the last blow changes nothing. */
+  private recordOutcome(): void {
+    const snap = this.combat.snapshot();
+    if (snap.combatOutcome === 'defeat') this.finishRun(snap, false);
+    if (snap.combatOutcome === 'victory' && snap.encounterNumber >= snap.maxEncounters) this.finishRun(snap, true);
+  }
+
+  /** What is on screen: the engine, or the copy that is still catching up with it. */
+  private view(): CombatSnapshot {
+    if (!this.shown) return this.combat.snapshot();
+    const snap = this.shown.snapshot();
+    const alive = new Set(snap.enemies.filter((e) => e.hp > 0).map((e) => e.uid));
+    return { ...snap, intents: this.shownIntents.filter((i) => alive.has(i.uid)) };
+  }
+
   private observeCombat(snap: CombatSnapshot): void {
     // Player damage feedback
     if (snap.player.hp < this.prevPlayerHp && this.prevPlayerHp - snap.player.hp >= 8) this.renderer.screenShake(5);
@@ -896,19 +940,25 @@ export class NullPointerApp {
     this.prevOutcome = snap.combatOutcome;
   }
 
+  /** The containers that every render fills anew: HUD, board overlay, hand. */
+  private rebuiltParts(): [HTMLElement, HTMLElement, HTMLElement] {
+    const hud = this.layoutEl.querySelector<HTMLElement>('[data-role="hud"]');
+    const top = this.boardHost.querySelector<HTMLElement>('.overlay-top');
+    const hand = this.layoutEl.querySelector<HTMLElement>('[data-role="hand"]');
+    if (!hud || !hand || !top) throw new Error('UI container missing');
+    return [hud, top, hand];
+  }
+
   private render(): void {
-    const snap = (this.shown ?? this.combat).snapshot();
+    const snap = this.view();
     this.observeCombat(snap);
     const state = this.appState;
     const live = snap;
 
-    const hud = this.layoutEl.querySelector<HTMLElement>('[data-role="hud"]');
-    const hand = this.layoutEl.querySelector<HTMLElement>('[data-role="hand"]');
-    const top = this.boardHost.querySelector<HTMLElement>('.overlay-top');
-    if (!hud || !hand || !top) throw new Error('UI container missing');
+    const [hud, top, hand] = this.rebuiltParts();
 
-    // Keep keyboard focus on the same card across the rebuild, or on another copy once it was played.
-    const { cardUid, cardId, focusKey } = document.activeElement instanceof HTMLElement ? document.activeElement.dataset : ({} as DOMStringMap);
+    // A control that is disabled for one beat loses the focus; the playback still knows where it was.
+    const focus = rememberFocus([hud, top, hand]) ?? (document.activeElement === document.body ? this.playFocus : null);
 
     setChildren(hud,
       buildBoot(live, () => this.openModal('settings')),
@@ -923,12 +973,7 @@ export class NullPointerApp {
       onDeck: () => this.toggleModal('deck'),
       onEndTurn: () => this.endTurn(),
     }));
-    if (cardUid && cardId) {
-      const same = hand.querySelector<HTMLElement>(`[data-card-uid="${CSS.escape(cardUid)}"]`)
-        ?? hand.querySelector<HTMLElement>(`[data-card-id="${CSS.escape(cardId)}"]:not(:disabled)`);
-      same?.focus({ preventScroll: true });
-    }
-    if (focusKey) hand.querySelector<HTMLElement>(`[data-focus-key="${CSS.escape(focusKey)}"]`)?.focus({ preventScroll: true });
+    if (focus) restoreFocus(focus);
 
     this.renderer.setTopInset(window.innerWidth <= 720 ? top.offsetHeight + 6 : 0);
     this.renderer.render(live, live.validTargetHexes);

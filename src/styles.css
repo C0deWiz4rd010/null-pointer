@@ -381,7 +381,9 @@ button { font: inherit; }
 .battle-column {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: minmax(380px, 1fr) auto;
+  /* The hand stays right below the board, however long the log in the HUD gets. */
+  grid-template-rows: auto auto;
+  align-content: start;
   gap: 16px;
 }
 
