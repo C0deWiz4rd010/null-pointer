@@ -182,6 +182,21 @@ Die Richtung steht in [`BILDSPRACHE.md`](BILDSPRACHE.md): Man spielt im Rechner 
   ausgewichen 51 bis 74 %. Zu leicht; die Balance ist Schritt Q.
 - `RULES_VERSION` bleibt 2, weil diese Version noch nie veröffentlicht wurde.
 
+## Prüfung des neuen Looks
+
+Sechs unabhängige Prüfer (Code, Renderer, Aussehen Desktop und Handy, Spielgefühl, Barrierefreiheit) meldeten 71 Punkte, viele davon
+doppelt. Eine Gegenprüfung bestätigte alle bis auf einen, der im Spiel nicht erreichbar ist. Behoben sind vor allem:
+
+- **Layout:** Jede Fensterform hat ihr eigenes Kampf-Layout, auch das Handy quer. Der Kartenfächer schließt sich so weit, dass kein
+  Knopf verdeckt wird, und Karten passen ihren Text selbst ein. `e2e/layout.spec.ts` prüft das in acht Fenstergrößen.
+- **Touch:** Der erste Tipp auf ein Feld zeigt die Wirkung, der zweite führt sie aus. Langes Drücken erklärt ein Feld.
+- **Brett:** Das Modul steht als eigene Figur da (vorher immer `netfilter`), gültige Ziele sind klar markiert, geblockter Schaden,
+  Fehlschläge und Status sind sichtbar, Gegner fallen erst, wenn das Geschoss ankommt.
+- **Sprache:** Pläne, Sperrgründe und Status erscheinen in der gewählten Sprache. Englisch bleiben nur das Protokoll und die Namen der Aktionen.
+- **Bedienhilfen:** Protokoll mit `L`, sichtbarer Fokus auf hellen Flächen, gesprochene Preise und Reichweiten, „Effekte aus“ schaltet
+  auch die Oberfläche still.
+- Bewusst so gelassen: Die HP in den Tafeln fallen mit dem Ereignis, nicht erst beim Einschlag (rund 0,15 s Unterschied).
+
 ## Offen für den Auftraggeber
 
 - Veröffentlichung: `main` ist noch v0.1.0. Ein Release als v0.2.1 ist jederzeit möglich.
