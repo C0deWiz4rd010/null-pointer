@@ -1,7 +1,11 @@
-import '@fontsource/vt323/latin-400.css';
-import '@fontsource/fira-code/latin-400.css';
-import '@fontsource/fira-code/latin-500.css';
-import '@fontsource/fira-code/latin-700.css';
+import '@fontsource/barlow-condensed/latin-500.css';
+import '@fontsource/barlow-condensed/latin-600.css';
+import '@fontsource/barlow-condensed/latin-700.css';
+import '@fontsource/barlow-condensed/latin-800.css';
+import '@fontsource/barlow/latin-400.css';
+import '@fontsource/barlow/latin-500.css';
+import '@fontsource/barlow/latin-600.css';
+import '@fontsource/b612-mono/latin-400.css';
 import './styles.css';
 import { NullPointerApp } from './ui/NullPointerApp';
 

@@ -11,7 +11,7 @@ export default tseslint.config(
     languageOptions: { globals: globals.browser },
   },
   {
-    files: ['tests/**/*.ts', 'tools/**/*.ts', 'vite.config.ts', 'scripts/**/*.mjs', 'e2e/**/*.ts', 'playwright.config.ts'],
+    files: ['tests/**/*.ts', 'tools/**/*.ts', 'vite.config.ts', 'scripts/**/*.mjs', 'art/**/*.mjs', 'e2e/**/*.ts', 'playwright.config.ts'],
     languageOptions: { globals: { ...globals.node, ...globals.browser } },
   },
   {
@@ -26,7 +26,7 @@ export default tseslint.config(
     },
   },
   {
-    files: ['scripts/**/*.mjs', 'tools/**/*.ts'],
+    files: ['scripts/**/*.mjs', 'art/**/*.mjs', 'tools/**/*.ts'],
     rules: { 'no-console': 'off' },
   },
 );

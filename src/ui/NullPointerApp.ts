@@ -29,7 +29,7 @@ import { PixiRenderer } from '../renderer/PixiRenderer';
 import { Announcer, captureFocusIndex, focusFirst, makeDialog, restoreFocusIndex, trapTab, rememberFocus, restoreFocus, type FocusMemory } from './a11y';
 import { canTransition, isInRun, type AppState } from './appState';
 import { buildHand } from './components/hand';
-import { buildBoardOverlay, buildBoot, buildLog, buildRelics, buildStats, buildTelemetry, describeBoard, fighterArchetype, intentText } from './components/hud';
+import { buildBoardOverlay, buildBoot, buildLog, buildStats, describeBoard, fighterArchetype, intentText } from './components/hud';
 import { flashNotice, showCombatIntro, showRoundBanner } from './components/toasts';
 import { h, setChildren } from './dom';
 import { moveCursor, type CursorDirection } from '../renderer/boardAim';
@@ -51,6 +51,9 @@ import { Tutorial } from './tutorial';
 
 const OVERLAY_STATES: ReadonlySet<AppState> = new Set<AppState>(['draft', 'map', 'event', 'rest', 'shop', 'gameover', 'victory']);
 
+/** Below this width the panels sit above the board instead of beside it (same value in styles.css). */
+const NARROW = 860;
+
 export class NullPointerApp {
   private readonly combat = new CombatSystem({ seed: `NP-${Date.now().toString(36)}` });
   private readonly renderer = new PixiRenderer();
@@ -59,7 +62,7 @@ export class NullPointerApp {
 
   // DOM
   private readonly shell = h('div', { class: 'shell' });
-  private readonly boardHost = h('div', { class: 'board-shell panel' });
+  private readonly boardHost = h('div', { class: 'board-shell' });
   private readonly layoutEl = h('div', { class: 'layout' });
   private readonly screenOverlay = h('div', { class: 'outcome-overlay hidden' });
   private readonly moduleSelectOverlay = h('div', { class: 'module-select-overlay' });
@@ -132,9 +135,9 @@ export class NullPointerApp {
 
     const overlayTop = h('div', { class: 'overlay-top' });
     this.boardHost.appendChild(overlayTop);
-    const hud = h('aside', { class: 'hud panel', dataset: { role: 'hud' }, aria: { label: 'Status' } });
-    const hand = h('div', { class: 'hand-panel panel', dataset: { role: 'hand' }, aria: { label: 'Hand' } });
-    setChildren(this.layoutEl, hud, h('section', { class: 'battle-column' }, this.boardHost, hand));
+    const hud = h('aside', { class: 'hud', dataset: { role: 'hud' }, aria: { label: 'Status' } });
+    const hand = h('div', { class: 'hand-panel', dataset: { role: 'hand' }, aria: { label: 'Hand' } });
+    setChildren(this.layoutEl, this.boardHost, hud, hand);
 
     setChildren(
       this.shell,
@@ -158,6 +161,7 @@ export class NullPointerApp {
     canvas?.setAttribute('role', 'img');
     canvas?.addEventListener('contextmenu', (e) => { e.preventDefault(); this.cancelSelection(); });
 
+    window.addEventListener('resize', () => this.fitBoard());
     this.renderer.onHexClick((hex) => this.onHexClick(hex));
     this.renderer.onHexHover((hex, x, y) => this.onHexHover(hex, x, y));
     document.addEventListener('keydown', (e) => this.onKeyDown(e));
@@ -461,6 +465,7 @@ export class NullPointerApp {
         after();
         this.render();
         this.playFocus = null;
+        if (this.aimedHex && this.appState === 'combat') this.showHexInfo(this.aimedHex);
       },
     });
   }
@@ -530,6 +535,10 @@ export class NullPointerApp {
     const state = this.undoStack.pop();
     if (!state) { soundSystem.play('uiError'); this.announcer.say(t('say.noUndo')); return; }
     this.combat.load(state);
+    const { player, enemies } = this.combat.snapshot();
+    this.prevPlayerHp = player.hp;
+    this.prevEnemyHps = new Map(enemies.map((e) => [e.uid, e.hp]));
+    this.prevEnemyPhaseTwo = new Set(enemies.filter((e) => e.phaseTwo).map((e) => e.uid));
     this.clearAim();
     soundSystem.play('uiBack');
     this.announcer.say(t('say.undone'));
@@ -549,15 +558,15 @@ export class NullPointerApp {
     const { grid, player } = this.combat.snapshot();
     this.aimedHex = this.aimedHex ? moveCursor(grid, this.aimedHex, direction) : { ...player.position };
     this.hasCursor = true;
+    // From here on Enter belongs to the board, until the focus moves to a control again.
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     this.renderer.setHover(this.aimedHex);
-    const { title, lines } = this.describeHex(this.aimedHex);
-    const { x, y } = this.renderer.hexToClient(this.aimedHex);
-    this.tooltip.showAtPoint(x, y + 6, title, lines.join('\n'));
+    const { title, lines } = this.showHexInfo(this.aimedHex);
     this.announcer.say([title, ...lines].join('. '));
   }
 
   private cancelSelection(): void {
-    if (this.hasCursor) this.clearAim();
+    this.clearAim();
     const snap = this.combat.snapshot();
     if (this.appState !== 'combat' || !snap.selectedUid) return;
     this.combat.selectCard(snap.selectedUid);
@@ -598,9 +607,14 @@ export class NullPointerApp {
     this.hasCursor = false;
     this.aimedHex = hex;
     if (!hex || this.appState !== 'combat') { this.clearAim(); return; }
-    const { title, lines } = this.describeHex(hex);
-    if (lines.length === 0) { this.tooltip.hide(); return; }
-    this.tooltip.showAtPoint(clientX, clientY + 6, title, lines.join('\n'));
+    this.showHexInfo(hex, { x: clientX, y: clientY });
+  }
+
+  private showHexInfo(hex: HexPos, at = this.renderer.hexToClient(hex)): { title: string; lines: string[] } {
+    const info = this.describeHex(hex);
+    if (info.lines.length === 0) this.tooltip.hide();
+    else this.tooltip.showAtPoint(at.x, at.y + 6, info.title, info.lines.join('\n'));
+    return info;
   }
 
   /** What the selected card or a step would do on `hex`. Also draws it on the board. */
@@ -622,7 +636,10 @@ export class NullPointerApp {
     if (!snap.stepTargets.some((h2) => sameHex(h2, hex))) return [];
     const trial = this.combat.fork();
     trial.stepTo(hex);
-    const { damage, lethal } = trial.forecastTurn();
+    const stepLoss = snap.player.hp - trial.peek().player.hp;
+    const forecast = trial.forecastTurn();
+    const damage = stepLoss + forecast.damage;
+    const lethal = forecast.lethal || trial.peek().player.hp <= 0;
     return [
       snap.stepCost > 0 ? t('tip.stepCost', { n: snap.stepCost }) : t('tip.stepFree'),
       lethal ? t('tip.stepLethal') : damage > 0 ? t('tip.stepDamage', { n: damage }) : t('tip.stepSafe'),
@@ -919,7 +936,7 @@ export class NullPointerApp {
       modal: this.modal,
       screenKeys: new Set(Object.keys(this.screenKeys)),
       hasSelection: this.combat.snapshot().selectedUid !== null,
-      hasCursor: this.hasCursor,
+      hasCursor: this.hasCursor && document.activeElement === document.body,
     };
     const action = resolveKey({ key: e.key, ctrl: e.ctrlKey, alt: e.altKey, meta: e.metaKey, repeat: e.repeat, typing }, ctx);
     if (action.type === 'none') return;
@@ -1055,8 +1072,6 @@ export class NullPointerApp {
     setChildren(hud,
       buildBoot(live, () => this.openModal('settings')),
       buildStats(live),
-      buildRelics(live),
-      buildTelemetry(live),
       buildLog(live.log));
     setChildren(top, ...buildBoardOverlay(live, this.acting));
     setChildren(hand, buildHand(live, (card) => this.previewFor(card, live), {
@@ -1065,13 +1080,14 @@ export class NullPointerApp {
       onDeck: () => this.toggleModal('deck'),
       onEndTurn: () => this.endTurn(),
       onUndo: () => this.undo(),
+      onLog: () => { this.layoutEl.classList.toggle('log-open'); },
     }, {
       forecast: this.appState === 'combat' && !(this.shown && this.skipOnly) && this.combat.snapshot().canEndTurn ? this.combat.forecastTurn() : null,
       canUndo: this.undoStack.length > 0,
     }));
     if (focus) restoreFocus(focus);
 
-    this.renderer.setTopInset(window.innerWidth <= 720 ? top.offsetHeight + 6 : 0);
+    this.fitBoard();
     this.renderer.render(live, live.validTargetHexes);
     this.boardHost.querySelector('canvas')?.setAttribute('aria-label', describeBoard(live));
 
@@ -1080,6 +1096,18 @@ export class NullPointerApp {
 
     this.renderOverlay(state === this.appState ? live : this.combat.snapshot());
     this.tutorial.refresh();
+  }
+
+  /** The board fills the window; the figures and plates keep to the part that nothing covers. */
+  private fitBoard(): void {
+    const [hud, top, hand] = this.rebuiltParts();
+    const box = (el: Element | null) => el?.getBoundingClientRect() ?? new DOMRect();
+    const boot = box(hud.querySelector('.boot'));
+    const player = box(hud.querySelector('.stat-card'));
+    const enemies = box(top);
+    const bottom = window.innerHeight - box(hand).top;
+    if (window.innerWidth > NARROW) this.renderer.setInsets({ top: boot.bottom, left: player.right, right: window.innerWidth - enemies.left, bottom });
+    else this.renderer.setInsets({ top: Math.max(player.bottom, enemies.bottom), left: 0, right: 0, bottom });
   }
 
   private renderOverlay(snap: CombatSnapshot): void {
@@ -1222,7 +1250,8 @@ export class NullPointerApp {
   }
 
   private previewFor(card: DeckCard, snap: CombatSnapshot): CardPreview | null {
-    const target = snap.selectedUid === card.uid ? snap.validTargetHexes[0] : undefined;
+    // An area card would be tried on some empty corner; without a hex it takes the nearest enemy.
+    const target = snap.selectedUid === card.uid && card.target === 'enemy' ? snap.validTargetHexes[0] : undefined;
     return (this.shown ?? this.combat).previewCard(card.uid, target);
   }
 

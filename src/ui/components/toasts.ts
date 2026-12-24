@@ -19,7 +19,7 @@ export function showCombatIntro(host: HTMLElement, snap: CombatSnapshot): void {
   const toast = h('div', { class: 'combat-toast', role: 'status' },
     h('div', { class: 'combat-toast-inner' },
       h('span', { class: 'toast-enc-label', text: t('toast.floor', { act: snap.act + 1, floor: snap.encounterNumber, total: snap.maxEncounters, tier }) }),
-      h('span', { class: 'toast-enemy-name', text: `>> ${boss?.name ?? '???'}` }),
+      h('span', { class: 'toast-enemy-name', text: boss?.name ?? '???' }),
       h('span', { class: 'toast-intro-text', text: intro })));
   host.appendChild(toast);
   fadeOut(toast, 2800);

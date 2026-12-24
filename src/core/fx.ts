@@ -1,7 +1,7 @@
 /**
  * Visual effects level.
- * - `full`: CRT filter, glow blur, ambient rain, particles, tweens, shake.
- * - `low`: tweens and particles only (no shader work).
+ * - `full`: breathing figures, glowing plates, dust in the light, particles, tweens, shake.
+ * - `low`: tweens and fewer particles; the board stands still while the player thinks.
  * - `off`: nothing animated; instant movement, no shake or particles (also used for reduced motion).
  */
 export type FxLevel = 'full' | 'low' | 'off';

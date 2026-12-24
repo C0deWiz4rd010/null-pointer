@@ -1,14 +1,14 @@
 {
   "name": "NULL_POINTER",
   "short_name": "NULL_POINTER",
-  "description": "A hex-grid roguelite deck-builder set in a cyberpunk operating system.",
+  "description": "A hex-grid roguelite deck-builder inside a living computer.",
   "id": "./",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#060e18",
-  "theme_color": "#060e18",
+  "background_color": "#1a0f2b",
+  "theme_color": "#1a0f2b",
   "lang": "en",
   "categories": ["games"],
   "icons": [

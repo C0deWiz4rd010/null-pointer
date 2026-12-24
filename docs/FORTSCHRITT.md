@@ -31,7 +31,7 @@ und welche Entscheidungen unterwegs gefallen sind.
 | F Aktionsplan | erledigt |
 | G Abspielreihenfolge | erledigt |
 | H Kampfsystem | erledigt, bis auf Speichern mitten im Kampf |
-| J–L, T, U Grafik | vorgezogen (Wunsch des Auftraggebers), in Arbeit |
+| J–L, R, T, U Grafik | erledigt, vorgezogen auf Wunsch des Auftraggebers („sieht so generisch aus“) |
 
 ## A – Ausgangslage
 
@@ -143,6 +143,24 @@ Bot-Messung (40 Läufe je Modul), alter Bot gegen Positions-Bot:
 
 Das Tor aus Schritt I ist damit rechnerisch erfüllt (15 Punkte Vorsprung verlangt, rund 80 gemessen). Ob es Spaß macht,
 müssen Menschen beurteilen.
+
+## J–L, R, T, U – Neuer Look
+
+Die Richtung steht in [`BILDSPRACHE.md`](BILDSPRACHE.md): Man spielt im Rechner statt vor einem Terminal.
+
+- **Blender:** 19 Figuren, 4 Orte (Schwarzmarkt, Rast, Ereignis, Pokal), 9 Kacheln und das Brett. Quellen in `art/`,
+  fertige Bilder in `src/assets/art/` (rund 0,9 MB).
+- **Karten** sind Lochkarten in zwei Druckfarben, mit 90 eigenen Bildern. Jedes ist ein kleiner Witz über den Kartennamen
+  (`NOP` schläft, `JMP` ist ein Frosch). Dazu 19 Relikte und ein Symbolsatz, alles SVG, keine Emojis mehr.
+- **Kampfbildschirm:** Das Brett füllt das Fenster, alles andere liegt darüber. Nichts scrollt, auch nicht auf dem Handy.
+  Absichten stehen über den Gegnern und in ihrer Tafel. Das Protokoll liegt in einer Schublade.
+- **Entscheidung an J (Neigung):** 0,75, gesetzt statt verglichen (0,80 und 0,85 wurden nicht gerendert). Man sieht so genug von der
+  Vorderseite der Figuren, und die Kacheln haben eine Seitenfläche.
+- **Entscheidung an L (Figurenstil):** ganze Figuren aus Blender statt Vektor-Teile. Silhouette und Augen
+  bleiben auch klein erkennbar, Licht und Schatten passen von selbst zum Brett.
+- Abweichung vom Plan: keine Einzelteil-Animation je Figur. Figuren atmen, federn, springen vor und kippen als Ganzes.
+  Das hält 19 Figuren bezahlbar; Signatur-Effekte je Karte kommen mit S.
+- CRT-Filter, Code-Regen und ASCII-Figuren sind gelöscht.
 
 ## Offen für den Auftraggeber
 

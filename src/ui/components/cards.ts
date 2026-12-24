@@ -6,6 +6,7 @@ import { cardDescription, relicDescription, tagLabel } from '../../i18n/content'
 import { t } from '../../i18n';
 import { h, type Child } from '../dom';
 import { keywordize } from '../glossary';
+import { cardPicture, icon, punchedName, relicPicture } from '../art/pictures';
 
 /** Text with glossary keywords wrapped in hoverable, focusable spans. */
 export function describe(text: string): Child[] {
@@ -69,6 +70,7 @@ export function buildCard(opts: CardFaceOptions): HTMLElement {
   const descClass = variant === 'draft' ? 'draft-desc' : 'card-desc';
   const description = cardDescription(card);
   const classes = [
+    'paper-card',
     variant === 'draft' ? 'draft-card' : 'card',
     `rarity-${card.rarity ?? 'common'}`,
     opts.selected && 'selected',
@@ -87,22 +89,25 @@ export function buildCard(opts: CardFaceOptions): HTMLElement {
 
   const preview = previewChips(opts.preview);
   const children: Child[] = [
-    opts.shortcut !== undefined && h('div', { class: 'card-shortcut', text: String(opts.shortcut), aria: { hidden: true } }),
-    opts.tag && h('div', { class: 'draft-item-tag', text: opts.tag }),
+    h('div', { class: 'card-sheet', aria: { hidden: true } }),
+    opts.shortcut !== undefined && h('kbd', { class: 'card-shortcut', text: String(opts.shortcut), aria: { hidden: true } }),
     opts.count !== undefined && opts.count > 1 && h('div', { class: 'deck-card-count', text: `×${opts.count}` }),
-    card.exhaust && h('div', { class: 'exhaust-badge', dataset: { gloss: 'exhaust' }, text: t('card.exhaust') }),
     h('div', { class: 'card-header' },
-      h('div', null,
-        h('div', { class: 'card-id', text: card.id }),
-        h('h3', { class: 'card-name', text: card.name })),
-      h('div', { class: 'card-cost', dataset: { gloss: 'cpu' }, text: t('card.cost', { n: card.cost }) })),
-    h('div', { class: 'card-ascii', text: card.ascii }),
+      h('div', { class: 'card-cost', dataset: { gloss: 'cpu' }, text: String(card.cost) }),
+      h('div', { class: 'card-heading' },
+        h('h3', { class: 'card-name' }, ...breakable(card.name)),
+        h('div', { class: 'card-id', text: opts.tag ? `${card.id} · ${opts.tag}` : card.id }))),
+    h('div', { class: 'card-window' },
+      cardPicture(card.id),
+      card.exhaust && h('div', { class: 'exhaust-badge', dataset: { gloss: 'exhaust' }, text: t('card.exhaust') }),
+      preview.length > 0 && h('div', { class: 'preview-row' }, ...preview)),
     h('div', { class: descClass }, ...describe(description)),
-    preview.length > 0 && h('div', { class: 'preview-row' }, ...preview),
-    variant === 'hand' && h('div', { class: 'label', text: targetLine(card) }),
-    opts.targeting && h('div', { class: 'targeting-hint label', text: t('card.targeting') }),
-    opts.reason && h('div', { class: 'label locked-hint', text: t('card.locked', { reason: opts.reason }) }),
-    h('div', { class: 'card-tags' }, ...card.tags.slice(0, 4).map((tag) => h('span', { class: 'chip', text: tagLabel(tag) }))),
+    variant === 'draft' && h('div', { class: 'card-tags' }, ...card.tags.slice(0, 4).map((tag) => h('span', { class: 'chip', text: tagLabel(tag) }))),
+    h('div', { class: 'card-foot' },
+      opts.reason ? h('span', { class: 'locked-hint' }, icon('lock'), opts.reason)
+        : opts.targeting ? h('span', { class: 'targeting-hint', text: t('card.targeting') })
+          : h('span', { class: 'card-target', text: targetLine(card) }),
+      punchedName(`${card.name} ${card.id}`)),
   ];
 
   if (!interactive) return h('div', { class: classes }, ...children);
@@ -125,10 +130,23 @@ export function buildRelicCard(relic: Relic, opts: { shortcut?: number; onClick?
     aria: { label: t('card.relicAria', { name: relic.name, desc: description }) },
     on: opts.onClick ? { click: () => opts.onClick?.() } : undefined,
   },
+    opts.shortcut !== undefined && h('kbd', { class: 'card-shortcut', text: String(opts.shortcut), aria: { hidden: true } }),
+    h('div', { class: 'relic-stage' }, relicPicture(relic.id)),
     h('div', { class: 'draft-item-tag relic-tag', text: t('card.relic') }),
-    opts.shortcut !== undefined && h('div', { class: 'draft-shortcut-hint', text: `[${opts.shortcut}]`, aria: { hidden: true } }),
-    h('div', { class: 'relic-ascii', text: relic.ascii }),
-    h('h3', { class: 'card-name relic-name', text: relic.name }),
+    h('h3', { class: 'card-name relic-name' }, ...breakable(relic.name)),
     h('div', { class: 'draft-desc' }, ...describe(description)),
   );
+}
+
+/** A card of the deck as a button (to purge or upgrade it). */
+export function pickCard(card: CardDefinition, label: string, onClick: () => void): HTMLElement {
+  const face = buildCard({ card, variant: 'draft', onClick });
+  face.classList.add('shop-remove-card');
+  face.setAttribute('aria-label', label);
+  return face;
+}
+
+/** Long names may wrap after an underscore. */
+function breakable(name: string): Array<Node | string> {
+  return name.split(/(?<=_)/).flatMap((part, i) => (i ? [document.createElement('wbr'), part] : [part]));
 }

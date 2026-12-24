@@ -2,6 +2,7 @@ import type { CardPreview, CombatSnapshot, TurnForecast } from '../../game/comba
 import type { DeckCard } from '../../game/combat/state';
 import { t } from '../../i18n';
 import { buildCard } from './cards';
+import { icon, withKeys } from '../art/pictures';
 import { h } from '../dom';
 
 export interface HandActions {
@@ -10,6 +11,7 @@ export interface HandActions {
   onDeck: () => void;
   onEndTurn: () => void;
   onUndo: () => void;
+  onLog: () => void;
 }
 
 export interface HandInfo {
@@ -22,7 +24,7 @@ function endTurnButton(snap: CombatSnapshot, forecast: TurnForecast | null, onEn
   const cost = !forecast ? '' : forecast.lethal ? t('hand.lethal') : forecast.damage > 0 ? t('hand.cost', { n: forecast.damage }) : t('hand.safe');
   const danger = !forecast || forecast.damage === 0 ? '' : forecast.lethal ? ' is-lethal' : ' is-costly';
   return h('button', { class: `action-button primary end-turn${danger}`, type: 'button', disabled: !snap.canEndTurn, dataset: { focusKey: 'end-turn' }, aria: { keyshortcuts: 'E' }, on: { click: onEndTurn } },
-    h('span', { text: t('hand.endTurn') }),
+    h('span', { class: 'end-turn-label' }, ...withKeys(t('hand.endTurn'))),
     h('span', { class: 'end-turn-cost', text: cost || '\u00a0' }));
 }
 
@@ -35,28 +37,28 @@ export function buildHand(snap: CombatSnapshot, previewFor: (card: DeckCard) => 
   const limit = handLimit(snap);
   const selected = snap.selectedUid !== null;
 
-  const header = h('div', { class: 'hand-header' },
-    h('div', null,
-      h('span', { class: 'label', text: t('hand.title') }),
-      h('div', { class: 'value', style: { 'font-size': '0.95rem' } },
-        t('hand.count', { n: snap.hand.length, limit }),
-        h('span', { dataset: { gloss: 'cpu' }, tabIndex: 0, text: `${snap.player.cpu} CPU` }),
-        h('span', { class: 'kbd-hint', text: t('hand.hint', { limit }) }))),
-    h('div', { class: 'hand-actions' },
-      selected && h('button', { class: 'action-button', type: 'button', text: t('hand.cancel'), on: { click: actions.onCancel } }),
-      h('button', { class: 'action-button', type: 'button', text: t('hand.undo'), disabled: !info.canUndo, dataset: { focusKey: 'undo' }, aria: { keyshortcuts: 'U' }, on: { click: actions.onUndo } }),
-      h('button', { class: 'action-button', type: 'button', text: t('hand.deck', { n: snap.deckSize }), dataset: { focusKey: 'deck' }, aria: { keyshortcuts: 'D' }, on: { click: actions.onDeck } }),
-      endTurnButton(snap, info.forecast, actions.onEndTurn)),
-  );
+  const { cpu, cpuMax } = snap.player;
+  const side = h('div', { class: 'hand-side' },
+    h('div', { class: `cpu-chip${cpu === 0 ? ' is-empty' : ''}`, tabIndex: 0, dataset: { gloss: 'cpu' }, aria: { label: t('hud.cpu', { cpu, max: cpuMax }) } },
+      h('strong', { text: String(cpu) }), h('span', { text: `/ ${cpuMax} CPU` })),
+    h('button', { class: 'action-button deck-button', type: 'button', dataset: { focusKey: 'deck', tipTitle: t('hand.deckTipTitle', { n: snap.deckSize }), tip: t('hand.deckTip', { draw: snap.drawPileCount, discard: snap.discardPileCount }) }, aria: { keyshortcuts: 'D' }, on: { click: actions.onDeck } },
+      icon('deck'), h('span', { class: 'button-text' }, ...withKeys(t('hand.deck', { n: snap.deckSize })))),
+    h('button', { class: 'action-button log-button', type: 'button', dataset: { focusKey: 'log' }, on: { click: actions.onLog } },
+      icon('log'), h('span', { class: 'button-text', text: t('hud.log') })));
 
-  const grid = h('div', { class: 'hand-grid', role: 'group', aria: { label: t('hand.group') } });
+  const buttons = h('div', { class: 'hand-actions' },
+    selected && h('button', { class: 'action-button cancel-button', type: 'button', on: { click: actions.onCancel } }, icon('close'), h('span', { class: 'button-text' }, ...withKeys(t('hand.cancel')))),
+    h('button', { class: 'action-button undo-button', type: 'button', disabled: !info.canUndo, dataset: { focusKey: 'undo' }, aria: { keyshortcuts: 'U' }, on: { click: actions.onUndo } }, icon('undo'), h('span', { class: 'button-text' }, ...withKeys(t('hand.undo')))),
+    endTurnButton(snap, info.forecast, actions.onEndTurn));
+
+  const grid = h('div', { class: 'hand-grid', role: 'group', aria: { label: `${t('hand.group')} (${snap.hand.length}/${limit})` } });
   if (snap.hand.length === 0) {
     grid.appendChild(h('div', { class: 'empty-state', text: t('hand.empty') }));
   } else {
     snap.hand.forEach((card, idx) => {
       const play = snap.playability[card.id];
       const isSelected = snap.selectedUid === card.uid;
-      grid.appendChild(buildCard({
+      const face = buildCard({
         card,
         uid: card.uid,
         shortcut: idx + 1,
@@ -67,9 +69,12 @@ export function buildHand(snap: CombatSnapshot, previewFor: (card: DeckCard) => 
         unaffordable: !play?.canPlay && card.cost > snap.player.cpu,
         preview: play?.canPlay ? previewFor(card) : null,
         onClick: () => actions.onCard(card, idx),
-      }));
+      });
+      // Place in the fan, counted from the middle.
+      face.style.setProperty('--fan', String(idx - (snap.hand.length - 1) / 2));
+      grid.appendChild(face);
     });
   }
 
-  return h('div', null, header, grid);
+  return h('div', { class: 'hand-table' }, side, grid, buttons);
 }

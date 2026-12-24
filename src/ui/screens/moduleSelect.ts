@@ -4,6 +4,7 @@ import type { RunSave } from '../../game/run/runSave';
 import { ACHIEVEMENTS, isModuleUnlocked, type MetaState } from '../../game/meta/Meta';
 import { moduleText } from '../../i18n/content';
 import { t, type I18nKey } from '../../i18n';
+import { figure, icon, withKeys } from '../art/pictures';
 import { h } from '../dom';
 import type { KeyMap, Screen } from './types';
 
@@ -42,17 +43,17 @@ function moduleCard(mod: ModuleDefinition, index: number, view: ModuleSelectView
     },
     on: { click: () => actions.pick(mod) },
   },
-    h('div', { class: 'module-shortcut-hint', text: `[${index + 1}]`, aria: { hidden: true } }),
-    h('div', { class: 'module-emoji', text: mod.emoji, aria: { hidden: true } }),
+    h('kbd', { class: 'card-shortcut', text: String(index + 1), aria: { hidden: true } }),
+    figure(mod.id, 'module-figure'),
     h('h3', { class: 'module-name', text: mod.name }),
     h('div', { class: 'module-archetype', text: text.archetype }),
     h('div', { class: 'module-flavor', text: text.flavor }),
     h('div', { class: 'module-stats' },
-      h('div', { class: 'module-stat' }, h('span', { class: 'module-stat-label', text: t('ms.hp') }), h('span', { class: 'module-stat-value', text: String(mod.hp) })),
-      h('div', { class: 'module-stat' }, h('span', { class: 'module-stat-label', text: t('ms.cpuPerRound') }), h('span', { class: 'module-stat-value', text: String(mod.cpu) }))),
-    h('div', { class: 'module-complexity', text: mod.complexity, dataset: { tipTitle: t('ms.complexityTipTitle'), tip: t('ms.complexityTip') } }),
+      h('span', { class: 'module-stat' }, icon('hp'), h('strong', { text: String(mod.hp) }), t('ms.hp')),
+      h('span', { class: 'module-stat' }, icon('cpu'), h('strong', { text: String(mod.cpu) }), t('ms.cpuPerRound'))),
+    h('div', { class: 'module-complexity', dataset: { tipTitle: t('ms.complexityTipTitle'), tip: t('ms.complexityTip') } }, ...[...mod.complexity].map((star) => h('i', { class: star === '★' ? 'on' : '' }))),
     h('div', { class: 'module-passive', text: t('ms.passive', { text: text.passive }) }),
-    !unlocked && h('div', { class: 'module-lock', text: `${t('ms.unlock', { cost })}${canBuy ? t('ms.unlockBuy') : ''}` }),
+    !unlocked && h('div', { class: 'module-lock' }, icon('lock'), `${t('ms.unlock', { cost })}${canBuy ? t('ms.unlockBuy') : ''}`),
   );
 }
 
@@ -60,11 +61,11 @@ function ascensionPicker(view: ModuleSelectView, actions: ModuleSelectActions): 
   const max = view.meta.maxAscension;
   const levels = view.ascension === 0 ? [0] : Array.from({ length: view.ascension }, (_, i) => i + 1);
   return h('div', { class: 'ascension-picker', dataset: { role: 'ascension' } },
-    h('button', { class: 'action-button ascension-step', type: 'button', text: '◀', disabled: view.ascension <= 0, aria: { label: t('ms.ascLower') }, on: { click: () => actions.changeAscension(-1) } }),
+    h('button', { class: 'action-button ascension-step', type: 'button', disabled: view.ascension <= 0, aria: { label: t('ms.ascLower') }, on: { click: () => actions.changeAscension(-1) } }, icon('left')),
     h('div', { class: 'ascension-label' },
       h('div', { class: 'ascension-title', text: t('ms.ascension', { n: view.ascension }), role: 'status', aria: { live: 'polite' } }),
       h('ul', { class: 'ascension-list' }, ...levels.map((level) => h('li', { text: t(`asc.${level}` as I18nKey) })))),
-    h('button', { class: 'action-button ascension-step', type: 'button', text: '▶', disabled: view.ascension >= max, aria: { label: t('ms.ascRaise') }, on: { click: () => actions.changeAscension(1) } }),
+    h('button', { class: 'action-button ascension-step', type: 'button', disabled: view.ascension >= max, aria: { label: t('ms.ascRaise') }, on: { click: () => actions.changeAscension(1) } }, icon('right')),
   );
 }
 
@@ -84,10 +85,9 @@ function seedRow(view: ModuleSelectView, actions: ModuleSelectActions): HTMLElem
     h('button', {
       class: 'action-button',
       type: 'button',
-      text: `${t('ms.daily', { date: view.today })}${best ? (best.won ? ' ✔' : t('ms.dailyBest', { n: best.floors })) : ''}`,
       dataset: { tipTitle: t('ms.dailyTipTitle'), tip: t('ms.dailyTip') },
       on: { click: actions.useDailySeed },
-    }));
+    }, icon('seed'), `${t('ms.daily', { date: view.today })}${best && !best.won ? t('ms.dailyBest', { n: best.floors }) : ''}`, best?.won && icon('check')));
 }
 
 function records(meta: MetaState): HTMLElement {
@@ -95,7 +95,7 @@ function records(meta: MetaState): HTMLElement {
     h('h4', { text: t('ms.achievements', { done: meta.achievements.length, total: ACHIEVEMENTS.length }) }),
     ...ACHIEVEMENTS.map((a) => {
       const done = meta.achievements.includes(a.id);
-      return h('div', { class: `record-row${done ? ' done' : ''}`, text: `${done ? '✔' : '○'} ${t(`ach.${a.id}.name` as I18nKey)} — ${t(`ach.${a.id}.desc` as I18nKey)}` });
+      return h('div', { class: `record-row${done ? ' done' : ''}` }, icon(done ? 'trophy' : 'lock'), h('b', { text: t(`ach.${a.id}.name` as I18nKey) }), h('span', { text: t(`ach.${a.id}.desc` as I18nKey) }));
     }));
   const history = h('div', { class: 'records-col' },
     h('h4', { text: t('ms.recentRuns') }),
@@ -110,7 +110,7 @@ export function buildModuleSelect(view: ModuleSelectView, actions: ModuleSelectA
 
   const el = h('div', { class: 'module-select-screen' },
     h('div', { class: 'module-select-header' },
-      h('div', { class: 'outcome-tag', text: 'NULL_POINTER' }),
+      h('h1', { class: 'brand', text: 'NULL_POINTER' }),
       h('h2', { class: 'module-select-title', id: 'module-select-title', text: t('ms.title') }),
       h('p', { class: 'module-select-subtitle', text: t('ms.subtitle') }),
       h('div', { class: 'bounty-line', dataset: { tipTitle: t('ms.bountyTipTitle'), tip: t('ms.bountyTip') }, tabIndex: 0, text: t('ms.bounty', { bounty: meta.bounty, runs: meta.totals.runs, wins: meta.totals.wins }) })),
@@ -118,17 +118,15 @@ export function buildModuleSelect(view: ModuleSelectView, actions: ModuleSelectA
     savedRun && h('button', {
       class: 'action-button primary continue-run',
       type: 'button',
-      text: t('ms.continue', { module: savedModule?.name ?? savedRun.moduleId, floor: savedRun.floorIndex + 1, asc: savedRun.ascension }),
       aria: { keyshortcuts: 'C' },
       dataset: { autofocus: '1' },
       on: { click: actions.continueRun },
-    }),
+    }, ...withKeys(t('ms.continue', { module: savedModule?.name ?? savedRun.moduleId, floor: savedRun.floorIndex + 1, asc: savedRun.ascension }))),
     h('div', { class: 'module-grid' }, ...MODULES.map((mod, i) => moduleCard(mod, i, view, actions))),
-    ascensionPicker(view, actions),
-    seedRow(view, actions),
-    h('p', { class: 'module-select-hint', text: t('ms.hint', { n: MODULES.length, max: meta.maxAscension }) }),
+    h('div', { class: 'run-options' }, ascensionPicker(view, actions), seedRow(view, actions)),
+    h('p', { class: 'module-select-hint' }, ...withKeys(t('ms.hint', { n: MODULES.length, max: meta.maxAscension }))),
     h('div', { class: 'module-select-footer' },
-      h('button', { class: 'action-button', type: 'button', text: t('ms.settings'), on: { click: actions.openSettings } })),
+      h('button', { class: 'action-button', type: 'button', on: { click: actions.openSettings } }, icon('settings'), ...withKeys(t('ms.settings')))),
     records(meta),
   );
 

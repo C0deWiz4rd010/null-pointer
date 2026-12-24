@@ -14,9 +14,9 @@ const key = (pos: HexPos) => `${pos.q},${pos.r}`;
 /** Total damage announced for every marked hex. Only attacks on fixed hexes mark any. */
 export function dangerMap(intents: CombatSnapshot['intents']): Map<string, number> {
   const danger = new Map<string, number>();
-  for (const { aim, total } of intents) {
+  for (const { aim, damageAt } of intents) {
     if (aim?.mode !== 'locked') continue;
-    for (const cell of aim.cells) danger.set(key(cell), (danger.get(key(cell)) ?? 0) + total);
+    aim.cells.forEach((cell, i) => danger.set(key(cell), (danger.get(key(cell)) ?? 0) + (damageAt[i] ?? 0)));
   }
   return danger;
 }

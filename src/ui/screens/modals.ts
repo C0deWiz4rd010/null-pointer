@@ -4,6 +4,7 @@ import type { AudioSettings } from '../../audio/audioSettings';
 import { FX_LEVELS, type FxLevel } from '../../core/fx';
 import { LANGS, t, type I18nKey, type Lang } from '../../i18n';
 import { buildCard } from '../components/cards';
+import { icon, withKeys } from '../art/pictures';
 import { h } from '../dom';
 import type { PlaySpeed } from '../timeline';
 
@@ -24,7 +25,7 @@ export function buildDeckViewer(snap: CombatSnapshot, close: () => void): HTMLEl
       h('div', null,
         h('div', { class: 'outcome-tag', text: t('deck.tag') }),
         h('h2', { class: 'deck-viewer-title', id: 'modal-title', text: t('deck.title', { n: snap.deckContents.length }) })),
-      h('button', { class: 'action-button', type: 'button', text: t('deck.close'), on: { click: close } })),
+      h('button', { class: 'action-button', type: 'button', on: { click: close } }, ...withKeys(t('deck.close')))),
     h('div', { class: 'deck-viewer-grid' }, ...cards));
 }
 
@@ -53,7 +54,7 @@ export function buildHelp(close: () => void): HTMLElement {
     h('div', { class: 'outcome-tag', text: 'NULL_POINTER' }),
     h('h2', { class: 'help-title', id: 'modal-title', text: t('help.title') }),
     h('table', { class: 'help-table' },
-      ...SHORTCUTS.map(([key, text]) => h('tr', null, h('td', { text: key }), h('td', { text: t(text) })))),
+      ...SHORTCUTS.map(([key, text]) => h('tr', null, h('td', null, ...withKeys(key)), h('td', { text: t(text) })))),
     h('p', { class: 'help-note', text: t('help.note') }),
     h('button', { class: 'action-button', type: 'button', text: t('help.close'), on: { click: close } }));
 }
@@ -153,14 +154,14 @@ export function buildSettings(view: SettingsView, actions: SettingsActions): HTM
       h('div', null,
         h('div', { class: 'outcome-tag', text: t('set.tag') }),
         h('h2', { class: 'deck-viewer-title', id: 'modal-title', text: t('set.title') })),
-      h('button', { class: 'action-button', type: 'button', text: t('set.close'), on: { click: actions.close } })),
+      h('button', { class: 'action-button', type: 'button', on: { click: actions.close } }, ...withKeys(t('set.close')))),
 
     h('section', { class: 'setting-group' },
       h('h3', { text: t('set.audio') }),
       slider(t('set.master'), view.audio.master, 0, 1, 0.05, pct, (v) => actions.setVolume('master', v)),
       slider(t('set.sfx'), view.audio.sfx, 0, 1, 0.05, pct, (v) => actions.setVolume('sfx', v)),
       slider(t('set.music'), view.audio.music, 0, 1, 0.05, pct, (v) => actions.setVolume('music', v)),
-      h('button', { class: 'action-button', type: 'button', aria: { pressed: view.muted }, text: view.muted ? t('set.muted') : t('set.soundOn'), on: { click: actions.toggleMute } })),
+      h('button', { class: 'action-button', type: 'button', aria: { pressed: view.muted }, on: { click: actions.toggleMute } }, icon('sound'), ...withKeys(view.muted ? t('set.muted') : t('set.soundOn')))),
 
     h('section', { class: 'setting-group' },
       h('h3', { text: t('set.display') }),
