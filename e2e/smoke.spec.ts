@@ -164,6 +164,8 @@ test('dialogs open above the start screen', async ({ page }) => {
     await expect(page.locator('.modal-overlay')).toBeVisible();
     expect(await isOnTop(page, '.modal-overlay')).toBe(true);
     expect(await isOnTop(page, '.tooltip')).toBe(true);
+    const sideways = await page.$eval('.modal-overlay > *', (el) => el.scrollWidth - el.clientWidth);
+    expect(sideways).toBeLessThanOrEqual(0);
     await page.keyboard.press('Escape');
   }
 });
@@ -207,6 +209,15 @@ test('route nodes stay readable on small screens', async ({ page, isMobile }) =>
   const widths = await page.$$eval('.map-node', (els) => els.map((e) => e.getBoundingClientRect().width / window.innerWidth));
   expect(widths.length).toBeGreaterThan(1);
   for (const w of widths) expect(w).toBeGreaterThan(0.7);
+});
+
+test('figures grow to full size on their own after they appear', async ({ page }) => {
+  await startRun(page);
+  const scales = () => page.evaluate(() => {
+    const np = (window as unknown as { __np: { renderer: { entities: Map<string, { container: { scale: { x: number } } }> } } }).__np;
+    return [...np.renderer.entities.values()].map((v) => v.container.scale.x);
+  });
+  await expect.poll(scales).toEqual([1, 1, 1]);
 });
 
 test('challenge links pre-fill the seed and clean the address bar', async ({ page }) => {

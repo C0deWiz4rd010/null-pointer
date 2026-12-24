@@ -664,7 +664,7 @@ export class PixiRenderer {
   }
 
   private clearTransientFx(): void {
-    this.tweens.clear();
+    this.tweens.finishAll();
     for (const p of this.particles) p.text.destroy();
     this.particles = [];
     for (const f of this.floatingTexts) f.text.destroy();
@@ -722,6 +722,8 @@ export class PixiRenderer {
       const bob = this.fx === 'full' ? Math.sin(this.time * 2 + v.bobPhase) * 1.5 : 0;
       v.container.position.set(v.x + v.lungeX, v.y + v.lungeY + bob);
       v.glow.position.set(v.x + v.lungeX, v.y + v.lungeY + bob);
+      v.container.scale.set(v.scale);
+      v.glow.scale.set(v.scale);
       v.glow.alpha = 0.75 + (this.fx === 'full' ? Math.sin(this.time * 3 + v.bobPhase) * 0.25 : 0);
       if (v.flash > 0) {
         v.flash = Math.max(0, v.flash - dt * 4.5);

@@ -1796,6 +1796,7 @@ button[data-gloss], button[data-tip], .card, .map-node { cursor: pointer; }
   background: var(--panel-strong);
 }
 .modal-overlay .settings-panel { max-width: 640px; }
+.settings-panel, .setting-group { grid-template-columns: minmax(0, 1fr); }
 .setting-group { display: grid; gap: 10px; }
 .setting-group h3 { margin: 0; font-family: 'VT323', monospace; font-size: 1.4rem; letter-spacing: 2px; color: var(--info); }
 .setting-row { display: grid; grid-template-columns: 9rem 1fr 4rem; gap: 12px; align-items: center; font-size: 0.9rem; }
@@ -1874,7 +1875,10 @@ button[data-gloss], button[data-tip], .card, .map-node { cursor: pointer; }
     -webkit-overflow-scrolling: touch;
   }
   .hand-grid .card { flex: 0 0 min(190px, 62vw); scroll-snap-align: start; }
-  .setting-row { grid-template-columns: 1fr; }
+  .setting-row { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  .settings-panel { padding: 12px; }
+  .settings-panel .deck-viewer-header { padding: 10px 0; }
+  .deck-viewer-header { flex-wrap: wrap; gap: 8px; }
   .segmented { grid-column: 1; }
   .tutorial-panel { bottom: 8px; }
   .overlay-top { flex-wrap: wrap; }
