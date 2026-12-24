@@ -87,7 +87,12 @@ export interface RunState {
 export interface DamageTrigger {
   kind: 'damageMultiplier';
   value: number;
+  /** Comes from the round roll of `bpf.o` and is replaced by the next one. */
+  roll?: boolean;
 }
+
+/** `half`: cards cost half this round; `plusOne`: the round after that. */
+export type CostMode = 'normal' | 'half' | 'plusOne';
 
 /** Everything that starts over with each fight. */
 export interface CombatState {
@@ -121,6 +126,13 @@ export interface CombatState {
   fieldsUsed: FieldAddress[];
   /** What each enemy does next, by uid. */
   plans: Record<string, EnemyPlan>;
+  /** How often the module ability was used this round and in this fight. */
+  abilityUses: { round: number; fight: number };
+  /** DROP rules on the board, oldest first (`netfilter.ko`). */
+  drops: HexPos[];
+  costMode: CostMode;
+  /** HP the player lost in the last enemy phase. */
+  lastPhaseLoss: number;
   watchdogArmed: boolean;
   swapArmed: boolean;
   jitArmed: boolean;
@@ -170,6 +182,8 @@ export function cloneCombat(combat: CombatState): CombatState {
     pendingTriggers: combat.pendingTriggers.map((t) => ({ ...t })),
     fieldsUsed: [...combat.fieldsUsed],
     plans: { ...combat.plans },
+    abilityUses: { ...combat.abilityUses },
+    drops: [...combat.drops],
     log: [...combat.log],
   };
 }

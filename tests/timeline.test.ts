@@ -34,7 +34,7 @@ describe('buildTimeline', () => {
   });
 
   test('a new round starts after the last blow, not together with it', () => {
-    const beats = buildTimeline([hit('p'), ev({ type: 'round', round: 2 }, null), cpu()], 5000);
+    const beats = buildTimeline([hit('p'), ev({ type: 'round', round: 2, armorKept: 0 }, null), cpu()], 5000);
     expect(beats.map((b) => b.events.map((e) => e.type))).toEqual([['hit'], ['round', 'cpu']]);
   });
 

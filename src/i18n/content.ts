@@ -1,3 +1,4 @@
+import { ABILITIES } from '../game/modules/moduleKits';
 import { CARD_LIBRARY } from '../game/cards/CardLibrary';
 import { UPGRADE_SUFFIX, upgradeDescription } from '../game/cards/upgrades';
 import type { CardDefinition } from '../game/cards/types';
@@ -15,6 +16,7 @@ export interface ModuleText {
   archetype: string;
   flavor: string;
   passive: string;
+  ability: string;
 }
 
 export interface EnemyText {
@@ -61,7 +63,7 @@ export function relicDescription(relic: { id: string; description: string }): st
 }
 
 export function moduleText(mod: { id: string; archetype: string; flavor: string; passive: string }): ModuleText {
-  return dict()?.modules[mod.id] ?? { archetype: mod.archetype, flavor: mod.flavor, passive: mod.passive };
+  return dict()?.modules[mod.id] ?? { archetype: mod.archetype, flavor: mod.flavor, passive: mod.passive, ability: ABILITIES[mod.id]?.text ?? '' };
 }
 
 export function eventText(event: GameEvent): EventText {

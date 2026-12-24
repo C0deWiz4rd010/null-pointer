@@ -1,78 +1,78 @@
 {
  "netfilter/alpha": {
   "won": false,
-  "cleared": 9,
-  "turns": "89b5f3 05a292 71e941 51ddd1 9e5c50 ce4c8a a39fe3 735150 269e05 edec34 60e02d e16f0d 655c14 882e14 4961f7 2d6150 4437fb 556c6d 3ddf8b 7dcf0a 0aacbc 35b649 bc8eee 2025ca 2e30c3 3d271e e5e35a 1a52b4 1d74e7 8ed1e6 30c70a 7877d7 2113ed 22f5af 41f2e8 a81e61 7a8c39 06baae 8d5c36 c67e72 317100 1c5460"
+  "cleared": 8,
+  "turns": "89b5f3 ddc3e6 8258e2 8ea5ce d0418b 3710cd 124b88 d00c43 d50617 870539 d0924b a3b9ec 54a473 0b8025 f86ff0 d965c9 b8034a e785ea db4b1e d31cf8 12bf26 61e659 0304ff 0595be 0aa46c eea831 5717e9 738192 9cd93d 71fac7 c0c9fb b99053 5967c5 5e205e b73349 da826f bc15bd 78284a f75190 0c9333"
  },
  "netfilter/bravo": {
   "won": false,
-  "cleared": 7,
-  "turns": "c42394 d580ba 4c7ef3 beb3e8 e507a9 21bbcb 5b6850 c65e78 8cc5c9 f2fa1d f9e725 e75ed5 810a22 4cd12d 10bf74 346933 968d9a ae40e2 cfb42c ad541f 2d896e 431db8 b78f89 9590f4 8dbf71 030be3 6aba0a ea202d f702d7 67ca9d eaecec 0dc595 6fe17d 58255b 882ecb 37214c 45dcfd ded179 0e354f d7e2d8"
+  "cleared": 11,
+  "turns": "c42394 0e0cc7 87d0ab d4706a 261ed7 1a0baa e41621 56c0e6 7b0256 a5b2f4 08d774 f95d72 41c2e6 f7ac03 723add bded94 c98dc0 e02701 3ca943 91380a 3b92da 7c3a0a aded4b 292d96 d61709 db20c0 6e3e31 b1013f ccbf1e 7a59ce 95fd81 641dfd 130cb9 a5bf88 c647ef 6e1851 ee6941 0c9469 cc7696 7bdd7b b35fb9 a687de e38dc2 8f576f e1c58b 76f7ab 49ac0b d384c1 fe3f96 fde4c8 97130c 61a9bf cd289f cf75ee 6c51ce 3722aa 5849bf bbf31a 163c66 9eddfe 03f50c"
  },
  "netfilter/charlie": {
   "won": false,
   "cleared": 5,
-  "turns": "dea705 5a26a0 3ec8f7 518deb 12d5b3 d9101e 6f5526 825ff0 bf78cb bb9312 f0f677 0f9779 9477f8 017091 98e564 cae44a 14ebca 9baacc f39299 b82c31 99dd61 c167b4 a9e3a3 b83fc0 841b67 50c6ca d651c6 311a75 41552b bdfe6a 2a1e3a c34a2d 90339c 21637f 0fb15a c28149 21d7a7"
+  "turns": "dea705 7de680 75417a 434d70 298edb 8589a5 60f665 67bf78 b49486 06e45c ad4438 920b3f 868b4a 7cc496 aba146 0e9aea 8d6bd2 e32a6f 8bc098 20ce8f b812d2 90c48f 254ca0 8408ad 3abebf 6ff835 afae3f 2f51dc 449474 f6cfdb 31a658 6fb16f d1dcee a6339a 3fcfaa d6fc44 ef788e a6be09 5bd69b"
  },
  "netfilter/delta": {
   "won": false,
-  "cleared": 10,
-  "turns": "a67b60 805177 3dcf2d d1879c 66dcf8 92e69e ec7ca8 76253b 416648 6c510e 865e72 79aba0 f498da 2a8b0d 8a0d1f 49d3e1 631901 a2e8a1 26a4fc 3786c1 71577d 269941 d498e2 792040 b73c77 430d1c 45e110 c03d64 4f0475 7fa45c 535f96 f6b949 3a974d 1506bb 204d7b 7e4ac4 9617fb fb19cb 45b601 0b2eda 684cdd 732428 4b1310 ccfd68 cf4428 4310ef 4b675a 293f45 a7c026 4d5eb0 e24f5a 78a15b 023a7f d88c3d fe6b88 9045d4 b64fc4 9b5d00 e831cf 350a1e"
+  "cleared": 5,
+  "turns": "a67b60 d47d23 055fcd 66a798 0f13e5 4d6130 21e1de 590e63 e2829c 7c0926 45ec05 958262 be5e53 be9cdf f20d5a eeffe1 8f076e f62d0e b262a8 20e09f 92ed81 1afc09 2ca9c4 c17556 290604 b6182e 2b2342 8cb5e5 0381ec 51acd3 74d8b5 b39684 9adb23 d34d0f c495c7 58860d 4fa229"
  },
  "netfilter/echo": {
   "won": false,
   "cleared": 6,
-  "turns": "76a5f6 1d163e dc7eb1 e56acc b00a82 100616 40c40f 5aafc6 2ed087 064d96 4942be e1ec9c e96353 28977c 717d74 065d1a 65889c 9a4e0f 0245bf 414d7f c9129b b9aa50 a0f5cc 0b02d7 ee228a c8462a 6a7cc4 2d5cc8 55a3a8"
+  "turns": "76a5f6 2e5115 ba7d60 df9e57 f57d11 bf828f b2999a 7c9927 2c5546 5929d6 a885b7 010a84 cd7f8b 628e08 73da5d 7bbf38 ae8302 8a912a f8e07e 3011cf 216662 1be3fa a69490 0e0c82 e8e200 a80568 6b024d 820137 06383d ccdd64 f9452b"
  },
  "ext4/alpha": {
   "won": false,
   "cleared": 6,
-  "turns": "b4df0a c3d081 520633 64ef0b 0fa041 c6efbe 8acfe2 8c8041 a46fdb b5ed34 d0d430 34eef7 2fdad9 cce5cc c5515a 5ec0bb 37a739 05a5cc 3b95cb e62839 603c08 f845a7 33b4e1 b11de0 a76190 261719 99c39b 2954d8 755149 4a59d0 c67bee 8fb9f0 cb8ae6 a7ef60 58257a 7fab6d 070218 3f7ea7 6c464b e94b12 f6794c eb2190 ce387d 265d49 7546c7 351dbe"
+  "turns": "b4df0a d67df1 e2e64f 5dd785 ab867d 0857e0 65d538 6a5913 396e2a 0cd298 703470 a12b7d 50e12a 0dd125 d9a22a fe85bf 95c4d1 164b79 86606e 50bbee a27de1 a8e5c5 60877b fb8e32 b04180 9737ff 0dce2e 48b2fb 23aadf 2ad65a 8895e4 c4a318 6b54ec 0f49b7 fd4a8a fd74fb f4fbda 329815 254271 cff206 184b7a 66810e 4cb367 33a7a2 d0df93 b2a9d1"
  },
  "ext4/bravo": {
   "won": false,
-  "cleared": 7,
-  "turns": "ffe037 2160f4 625c20 cc7cfc eb1676 327e09 7e7c2a 1f37cb 2eed87 547543 eca881 38325c 14e788 cbbf20 f0d1b2 c3ee5b cb20b3 872540 152265 146713 c5485c 116779 c24c14 c0e551 df37c0 ca7be0 4f7453 ede58d 5cec04 185730 746bce a3d842 61b978 7401a8 98fcf4 ab2d32 f34453 809d2a e1b5bf 5ecc2e f2c9a9 733d12 6b6b7f 8b2d79 8caed2 ff0dab a2ed78 605719 63f3cb 982de6 daa05d 0951d9"
+  "cleared": 6,
+  "turns": "ffe037 5afc74 2a6880 5f85d6 c1e2fb f13c6d 2f42a8 c0a9ef 959bc8 9b0908 15a6b4 c446a9 a869f5 72f377 f43020 538610 1580c9 f0830a 02e247 889f73 ac0c13 751ea7 29d049 87694e 570e1b 96552b 918465 97a73b 05ac24 ad6e9d 85b21b 89eb09 8916c5 c98288 ee3ac4 fa24ee 8ec3d8 f9b90a d192ae be99dc 8d4116 7277e8 f7f8b2 578b1b fb87e4 56dd90 24ee27 70a06c 9c0205"
  },
  "ext4/charlie": {
-  "won": false,
-  "cleared": 6,
-  "turns": "02e0a6 d8e052 7994f9 dc289a 69afa7 bf1e0e c74376 ad97ad 2aaab0 42b1bf 3fe7ea 465f3a 77e5ff 8089fc ab06de 3e7d9d 1ffaae 6caf3a 813cd7 99e65f 3f736d c8fdd1 bb0d70 06c6bb a19fdb bf06f8 26310f d35d11 098c5f 9e2e19 6804c3 aa92d7 0ddcac fc3778 e485d3 ae60da 3ed15e 4ef74e 51afad badeb7 3ed753 a28080 01ec06 42e6bf 9e68b1 d5dd0a f49627 c16fc5 d94afb cb2cb9 0c9cfb ef52c9 49ec4c d81c27 88b20a c0ba61"
+  "won": true,
+  "cleared": 10,
+  "turns": "02e0a6 367faf ed2ae7 4b1784 ece619 f916b8 887976 a4a9f6 d92b83 7dd712 77b8af e760bb d32699 7e7e1e 3eae65 4e80fd 825271 2f52fb 53d3c4 333acc 3c65e4 11465e 56e781 a4f213 4530b8 634b4e 146be3 69f0a7 30771c 0b6556 194655 b33feb 1f80b3 6a3461 076f3e 4a6415 f96960 6094ce 2c8da2 b63b67 532da2 71df3f 0ac367 8f2d37 289af4 531799 043311 cde2dc 798c49 ee9268 d0b060 6a3de7 938dce 3392ea 7e762c 1c2305 da8d7d 23b07f 726223 3b25af 03f6ff b35158 181836 e63413 364204 32ec7a 05ca58 d03c07 4d436e 0a0cc9 0683e4 3a157b 5e822b d4cd6b 506801 110169 c6d46b b48779"
  },
  "ext4/delta": {
   "won": false,
   "cleared": 6,
-  "turns": "76e629 d8ea4b 9ad250 8b8160 58af37 9518b9 644009 5e4761 54529b 5e11a5 cefa4a 4cf749 40dd4f 10c8e3 756af6 0abc4e 369652 7b102e 66e8db d1c831 e51023 954f95 9f7b0d 82764d 60f5a4 76be65 8f6cd7 f95788 edc081 6cc872 ee7f77 1bdc48 e6b727 31c2e0 f1927b de9609 23e087 5a9a8c e2a913 cca5a8 713b80 5004c9 a8607c 5a5748 bd8abf"
+  "turns": "76e629 5c88fb 02b61b b59c05 695edd a255bb 2a8b18 e43c5f 598f13 c7fe66 da365e a09b1d 2680f8 f7a952 5a77b4 ce714b 56f7e6 9ae333 466891 b4bdfd 36b7f8 0e1b9a 1197fa 69a7ba de6a01 239be4 475530 d9b3e8 ec76d4 0c521c 40f777 d1cb85 7876ed 226c94 9e5e4b dfc6a1 6c1c6e 7e95ef 1e8e7b ef82c2 939fd3 0e01b7 519441 010c28 330764"
  },
  "ext4/echo": {
   "won": false,
-  "cleared": 5,
-  "turns": "305cd7 6fb1d2 5bc65d 23e09e 86d2e8 ab27f7 fdc9c1 51a2ff 451e65 8f8760 ea8b13 b35a3b 85a417 964d3a b45ab8 aa78f3 e7e52e c8575e 0b7c0c 0c5766 eedf2e 092937 b703fe 5af8dc 06ee07 b094e4 3cd8ac 89a738 170934 5299b0 fb55c8 53b3fd 75f141 aa886c dc1f6d 84998e 5f1fe2"
+  "cleared": 6,
+  "turns": "305cd7 bfca9f 168cdc 085376 48c0c0 4f56a5 be63bd 89e33d 1fedc2 c58031 db4078 5bb7dc 1a121e 700cc6 a126f4 c54d84 3806a9 b0c829 1933df 3cd4b0 b6db3a f130c2 cefe37 cec4c1 94ee79 7dcc8d 369732 21aad4 480f53 cadb06 ecfb51 dae292 8be227 d5195d 905041 1cf32c 5fbc9c 499ff8 d1bf46 764b16 da86a2 84b577 f156bd ba4381 aea140 d1a890"
  },
  "nvidia/alpha": {
   "won": false,
   "cleared": 3,
-  "turns": "516f29 3ec722 0d36d4 4da0fb b7fc16 fb4e78 7f304d 06069b 4885c3 7daf29 60ff3c 52b98e bfbc9c a1e40b f85bae 73516b e89f9b 2697ec 4b6415 e0f30e"
+  "turns": "516f29 3ec722 0d36d4 4da0fb b7fc16 fb4e78 60dd6c 2b952f 110f18 0c99c3 e100c8 e359c1 640d53 a5d1cc 107d8f 37d482 b2bc0a 75a934 5b50e0"
  },
  "nvidia/bravo": {
   "won": false,
-  "cleared": 2,
-  "turns": "eee027 570ff2 88f007 6a880c c0d6f6 3327fb 829407 f4700c 517e28 94e010 68d6d0 48c931 c4ef73"
+  "cleared": 7,
+  "turns": "eee027 570ff2 eef684 55d3f2 5c878e 1a0329 82914e deefbd dab40d ca5a70 34b292 6dabd2 f42b1e c95ca4 20966a 817b77 e49d46 b9a00f 682d20 7c91a2 00d9d2 2ed8f2 130e18 6a4b56 8487dd 318aad a21277 6d8548 6bae4f 0c9041 788d5a"
  },
  "nvidia/charlie": {
   "won": false,
   "cleared": 5,
-  "turns": "8e7916 67a19d ade8a7 2e3ced 41eaa9 f0c227 319eeb ed9a29 10a63e f67e6f 2a4d5d af56b0 34117a 1929e7 f2b3cc f9f792 c63f34 f97377 594a7c 1e7c73 2e65f9 4715ad c28912 cd4430 28e7d8 d56ead fcd7b5 2120dd e25b3d 694f5f 2f2e77 95c118"
+  "turns": "8e7916 67a19d 1a09eb 01479f d151c9 af795d 40de4d 720f4c 0e32bd 154c8b 96365f f137b0 297327 47cde4 524ad5 761a09 281126 6579f7 0e287e a7bd3c 06055b 5fcc04 1d43b3 929d42 8b9e2e d3ffd3 b13cf0 6a1d7f a222d8 1bb1ee 5d91ca d26ba3 8f6760"
  },
  "nvidia/delta": {
   "won": false,
   "cleared": 3,
-  "turns": "d5b4a5 65d0c6 3c8824 18c4a0 7ede49 0485af 238031 434716 43c334 beaa2b 54ed3a ff98bf 423a97 354ead 847645 0257da a30484 e2fa3e fd97b5 eb3d61 2c73f6"
+  "turns": "d5b4a5 65d0c6 3c8824 18c4a0 7ede49 0485af 238031 434716 43c334 beaa2b 54ed3a 83459a 2bebee 964312 42951d 08f3be 4d8e44 46457a 84acae 6416b5"
  },
  "nvidia/echo": {
   "won": false,
-  "cleared": 7,
-  "turns": "25c5a6 c2f19c 0aa4c4 5fd61f e8c250 9fd1e7 4451ac 2562e5 7822a8 d8ff55 b6a63b ae61cc a3c3f8 51d3c0 3bf2e8 7525dc 7adcc1 b70ae4 d6a861 b854b3 f68343 268f60 bd25c3 9b18a4 c6134c 7c1f99 095ee4 5b72b8 2612ab d5c0ce 724794 e0f3c0 461ce7 6dcd80 8d6d0c 6d5cb9 c930bb 19b7f1 0e1d1e ecc7cd 8b13c7 501c64 719c5a 075ebc a94734 e66f03 c1a525 fb655d"
+  "cleared": 3,
+  "turns": "25c5a6 c2f19c 0aa4c4 9ede08 314bb9 956c92 f1c4c8 66768a a70a9d a3f297 0de7c1 0a6e7c 2c865c 27d910 9fbc06 9e077a f5b9b1 12edc4 802c20 d98460 dcbda2 dea2af a0420e 5cf3d6 a36534"
  },
  "wireguard/alpha": {
   "won": false,
@@ -101,27 +101,27 @@
  },
  "bpf/alpha": {
   "won": false,
-  "cleared": 6,
-  "turns": "9923e8 ee0c7c 150f1c eaef83 282e38 3b3b65 b36db4 fbab1a 534332 ae8e01 cb2d65 08dac2 d84224 2ce67d 52747e c88578 0e43db 5cb280 135e69 2fe933 61b0af 6da8ed 2f72a9 e4a1b6 c53700 f4e9d2 0ac3a1 440d18 bc253b 5f8501 46d9ad"
+  "cleared": 4,
+  "turns": "9923e8 fd2249 907332 098e94 bcd7c7 5492b4 9009c6 0432a8 426ba0 658466 1df2fe a1fac0 c7e82d 8621aa 8b5801 0b88a3 59c936 c130c3 816340 cec180 1e2f35 543996 cc7d5c ac07ea 9a9201 46c13b 8aa984 73e5ab 608c46 52dee9"
  },
  "bpf/bravo": {
   "won": false,
   "cleared": 2,
-  "turns": "8f6b76 f931f9 52faba 5a3354 0bc6d6 013ac6 6bc52f 0ef978 03fc8d 77172d 631a06 2e47b3 dfc5ec 230d06 1e9f68"
+  "turns": "8f6b76 f931f9 f43328 89f5f6 0d9787 b3c3d4 21b976 9d3471 cece9c 811833 cf305a 78cdf2 972160 fcac25 f61f9c"
  },
  "bpf/charlie": {
   "won": false,
-  "cleared": 5,
-  "turns": "d2fc2b a25a37 efaa6f 1f8a2c 08d5a8 774f4a 2db8d0 520eeb d14f22 74b7d3 2f554d 165876 05cb16 46e3ea f707cf 6cb8b9 ef7332 0608f0 e4c7ae 64723e 013f18 6c49de 438922 d4d917 9ffc14 ddf137 fd19b3 a01101 1c0945 461b3b 55ad91 1adaf9"
+  "cleared": 4,
+  "turns": "d2fc2b 9b5c6e 2e03ce a9bf0f 463ca1 792ebc d312d5 cafdbf 97a4e0 279e55 a94645 553b3a 24914d 3602a1 a0d14c 744fcb 997f34 bae12f 2d2ce7 2277ef d7aa52 7f368a e115f1 58812e d41c8e 245bd2 de9fbd 155746 a5ded2 e83df7"
  },
  "bpf/delta": {
   "won": false,
-  "cleared": 2,
-  "turns": "842d4a b0c831 c97e85 c8a4c1 03c238 95de63 a15ada b07524 4a7adb cd8c12 488fd6 345511 6e9a68 29a9e0 90462c 017c6d 4de06f 9edee7"
+  "cleared": 3,
+  "turns": "842d4a 851db1 07cdc8 cb5ddb be62e4 2ad198 90be84 2cf17a e9cfbd 17f657 72fc96 a1ab28 366239 e2cd26 9fa9bc f7eafd ba09ae 97a3cb 05498f addb74 66bfd5"
  },
  "bpf/echo": {
   "won": false,
-  "cleared": 6,
-  "turns": "c1fe67 a081e4 13a697 978496 535745 e415b7 bb9f5a 8df0d8 5bd2e7 ed70ba fe9582 bf2ec6 8bd4d5 34d559 70d7be 4a8abf e8bdd3 237140 5d0e1e f87e5c 69b222 977755 c481a5 24511a 213652 996c1c 96e8e0 86a0b5 6d45ed 3e879d c347b5 f058bf 9fbc6e 9ab891 6ea6b4 b7bc91 e8657f cc4983 52516d e76a14 585541 315034 53428b a9e4a7"
+  "cleared": 5,
+  "turns": "c1fe67 6da98f 4bdb84 80ebfe 548119 c8fa94 23e223 369bea d5575c fde81b 56aa6e d443eb 1b7445 c1f820 8ac70c 94c9a5 b78bec 8ca8eb 8c8c97 4b7706 a50740 a7fbac 1f6c29 bb1eda a6e178 c9f24b ea7154 929d7a c29d49 c534d1 27a052 27b7d6 05014e 03ece8 4a178c 2a3eec 911186 23b739 68529f"
  }
 }
