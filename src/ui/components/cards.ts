@@ -20,12 +20,15 @@ export function describe(text: string): Child[] {
 export function targetLine(card: CardDefinition): string {
   if (card.target === 'enemy') return t('card.targetEnemy', { min: card.range?.min ?? 1, max: card.range?.max ?? 1 });
   if (card.target === 'aoe') return t('card.targetArea', { r: blastRadius(card) });
+  if (card.target === 'hex') return t('card.targetHex', { max: card.range?.max ?? 2 });
   if (card.target === 'self') return card.effects.some((e) => e.type === 'moveSelf') ? t('card.targetMove') : t('card.targetSelf');
   return t('card.targetNone');
 }
 
 export interface CardFaceOptions {
   card: CardDefinition;
+  /** What it costs right now, if that differs from the printed cost. */
+  cost?: number;
   /** Which copy of the card this is (hand only). */
   uid?: string;
   /** 1-based keyboard shortcut shown in the corner. */
@@ -65,6 +68,7 @@ function previewChips(preview: CardPreview | null | undefined): Child[] {
 
 export function buildCard(opts: CardFaceOptions): HTMLElement {
   const { card } = opts;
+  const cost = opts.cost ?? card.cost;
   const variant = opts.variant ?? 'hand';
   const interactive = opts.interactive ?? true;
   const descClass = variant === 'draft' ? 'draft-desc' : 'card-desc';
@@ -81,7 +85,7 @@ export function buildCard(opts: CardFaceOptions): HTMLElement {
   ].filter(Boolean).join(' ');
 
   const spoken = [
-    t('card.spoken', { name: card.name, cost: card.cost }),
+    t('card.spoken', { name: card.name, cost }),
     description,
     card.exhaust ? t('card.spokenExhaust') : '',
     opts.reason ? t('card.spokenLocked', { reason: opts.reason }) : '',
@@ -93,7 +97,7 @@ export function buildCard(opts: CardFaceOptions): HTMLElement {
     opts.shortcut !== undefined && h('kbd', { class: 'card-shortcut', text: String(opts.shortcut), aria: { hidden: true } }),
     opts.count !== undefined && opts.count > 1 && h('div', { class: 'deck-card-count', text: `×${opts.count}` }),
     h('div', { class: 'card-header' },
-      h('div', { class: 'card-cost', dataset: { gloss: 'cpu' }, text: String(card.cost) }),
+      h('div', { class: `card-cost${cost < card.cost ? ' is-cheaper' : cost > card.cost ? ' is-dearer' : ''}`, dataset: { gloss: 'cpu' }, text: String(cost) }),
       h('div', { class: 'card-heading' },
         h('h3', { class: 'card-name' }, ...breakable(card.name)),
         h('div', { class: 'card-id', text: opts.tag ? `${card.id} · ${opts.tag}` : card.id }))),

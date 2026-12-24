@@ -30,5 +30,5 @@ export function moveCursor(grid: HexGrid, { q, r }: HexPos, direction: CursorDir
     up: even ? [{ q, r: r - 1 }, { q: q + 1, r: r - 1 }] : [{ q: q + 1, r: r - 1 }, { q, r: r - 1 }],
     down: even ? [{ q: q - 1, r: r + 1 }, { q, r: r + 1 }] : [{ q, r: r + 1 }, { q: q - 1, r: r + 1 }],
   };
-  return options[direction].find((cell) => grid.isInside(cell)) ?? { q, r };
+  return options[direction].find((cell) => grid.isInside(cell) || grid.isWall(cell)) ?? { q, r };
 }

@@ -50,8 +50,7 @@ interface FigureView {
 const STATUS_COLOR: Record<StatusKind, number> = { burn: 0xff7a2f, root: 0x9a8f6a, vulnerable: 0xf0b79c, regen: COLOR.mint, shieldBreak: COLOR.steel };
 const INTENT_COLOR: Record<IntentKind, number> = { attack: COLOR.danger, debuff: 0xc79bff, defend: COLOR.steel, move: COLOR.silk, idle: COLOR.muted };
 
-/** Uids start over in every fight, so the kind of fighter is part of the key. */
-const viewKey = (f: { uid: string; id: string }): string => `${f.uid}:${f.id}`;
+
 
 /** The rendered figures with their shadows, bars, statuses and announcements. */
 export class Figures {
@@ -82,12 +81,15 @@ export class Figures {
     const seen = new Set<string>();
     const living = [snapshot.player, ...snapshot.enemies.filter((e) => e.hp > 0)];
     for (const fighter of living) {
-      const key = viewKey(fighter);
+      const isPlayer = fighter === snapshot.player;
+      const art = isPlayer ? snapshot.selectedModuleId ?? '' : fighter.id;
+      // Uids start over in every fight, so the picture is part of the key.
+      const key = `${fighter.uid}:${art}`;
       seen.add(key);
       const target = axialToPixel(fighter.position, layout);
       let view = this.views.get(key);
       if (!view) {
-        view = this.create(fighter, fighter === snapshot.player ? snapshot.selectedModuleId ?? '' : fighter.id, fighter === snapshot.player);
+        view = this.create(fighter, art, isPlayer);
         Object.assign(view, target);
         this.views.set(key, view);
         this.appear(view);

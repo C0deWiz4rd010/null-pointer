@@ -132,10 +132,25 @@ def delete():
     label('7F', y=-0.5)
 
 
+def wall():
+    """A closed hex: a steel vault with a padlock on its lid."""
+    pad('face_steel_dark', 'steel')
+    prism(hexagon(0.76), 0.34, (0, 0, TOP - 0.02), 'steel_dark', 0.04)
+    prism(hexagon(0.8), 0.07, (0, 0, TOP + 0.3), 'yellow', 0.025)
+    prism(hexagon(0.66), 0.05, (0, 0, TOP + 0.35), 'face_black', 0.02)
+    for i in range(6):
+        a = math.radians(60 * i - 30)
+        bolt((0.7 * math.cos(a), 0.7 * math.sin(a), TOP + 0.38), 'steel', 0.045)
+    box((0.42, 0.34, 0.12), (0, -0.08, TOP + 0.44), 'gold', 0.04)
+    torus(0.15, 0.045, (0, 0.12, TOP + 0.44), 'steel')
+    cyl(0.05, 0.03, (0, -0.05, TOP + 0.505), 'black', 0.005)
+    box((0.04, 0.13, 0.03), (0, -0.13, TOP + 0.5), 'black', 0.005)
+
+
 TILES = {
     'tile-0': lambda: plain(0), 'tile-1': lambda: plain(1), 'tile-2': lambda: plain(2),
     'tile-0x0D': carriage_return, 'tile-0x0A': line_feed, 'tile-0x80': high_bit,
-    'tile-0x00': null_pointer, 'tile-0xFF': overflow, 'tile-0x7F': delete,
+    'tile-wall': wall, 'tile-0x00': null_pointer, 'tile-0xFF': overflow, 'tile-0x7F': delete,
 }
 
 

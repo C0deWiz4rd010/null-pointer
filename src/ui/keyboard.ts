@@ -11,6 +11,7 @@ export type KeyAction =
   | { type: 'closeModal' }
   | { type: 'deck' }
   | { type: 'endTurn' }
+  | { type: 'ability' }
   | { type: 'card'; index: number }
   | { type: 'cancel' }
   | { type: 'undo' }
@@ -76,6 +77,7 @@ export function resolveKey(input: KeyInput, ctx: KeyContext): KeyAction {
       return n <= MAX_HAND_KEYS ? { type: 'card', index: n - 1 } : { type: 'none' };
     }
     if (key === 'e') return { type: 'endTurn' };
+    if (key === 'q') return { type: 'ability' };
     if (key === 'd') return { type: 'deck' };
     if (key === 'u') return { type: 'undo' };
     if (key in ARROWS) return { type: 'cursor', direction: ARROWS[key] };

@@ -15,7 +15,7 @@ const FIGURES = [
   'oom-killer', 'mcelog', 'systemd', 'gc-daemon', 'kernel-panic',
   'prop-shop', 'prop-rest', 'prop-event', 'prop-victory',
 ];
-const TILES = ['0', '1', '2', '0x0D', '0x0A', '0x80', '0x00', '0xFF', '0x7F'].map((t) => `tile-${t}`);
+const TILES = ['0', '1', '2', '0x0D', '0x0A', '0x80', '0x00', '0xFF', '0x7F', 'wall'].map((t) => `tile-${t}`);
 
 const names = process.argv.length > 2 ? process.argv.slice(2) : [...FIGURES, ...TILES, 'board'];
 const script = join(HERE, 'render_one.py');

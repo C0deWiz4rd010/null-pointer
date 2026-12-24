@@ -90,7 +90,7 @@ describe('undo', () => {
 describe('end turn button', () => {
   const button = (forecast: { damage: number; blocked: number; lethal: boolean } | null) => {
     const noop = () => {};
-    const el = buildHand(new CombatSystem().snapshot(), () => null, { onCard: noop, onCancel: noop, onDeck: noop, onLog: noop, onEndTurn: noop, onUndo: noop }, { forecast, canUndo: false });
+    const el = buildHand(new CombatSystem().snapshot(), () => null, { onCard: noop, onCancel: noop, onDeck: noop, onLog: noop, onEndTurn: noop, onUndo: noop, onAbility: noop }, { forecast, canUndo: false });
     return el.querySelector<HTMLButtonElement>('.end-turn')!;
   };
 
@@ -99,5 +99,49 @@ describe('end turn button', () => {
     expect(button({ damage: 0, blocked: 2, lethal: false }).textContent).toContain('No damage');
     expect(button({ damage: 30, blocked: 0, lethal: true }).classList.contains('is-lethal')).toBe(true);
     expect(button(null).classList.contains('is-costly')).toBe(false);
+  });
+});
+
+describe('module ability', () => {
+  const build = (moduleId: string, aiming = false, change?: (s: ReturnType<CombatSystem['capture']>) => void) => {
+    const c = new CombatSystem();
+    c.selectModule(moduleId);
+    const state = c.capture();
+    change?.(state);
+    c.load(state);
+    const noop = () => undefined;
+    return buildHand(c.snapshot(), () => null, { onCard: noop, onCancel: noop, onDeck: noop, onLog: noop, onEndTurn: noop, onUndo: noop, onAbility: noop }, { forecast: null, canUndo: false, aiming });
+  };
+
+  test('the button shows cost, shortcut and what is left', () => {
+    const button = build('netfilter', false, (s) => { s.combat.drops = [{ q: 1, r: 1 }]; }).querySelector('.ability-button')!;
+    expect(button.querySelector('.ability-cost')?.textContent).toBe('2');
+    expect(button.querySelector('.ability-value')?.textContent).toBe('1/3');
+    expect(button.getAttribute('aria-keyshortcuts')).toBe('Q');
+    expect(button.getAttribute('aria-disabled')).toBe('false');
+  });
+
+  test('a used ability looks used and says why, and can still be focused', () => {
+    const button = build('ext4').querySelector<HTMLButtonElement>('.ability-button')!;
+    expect(button.classList.contains('is-spent')).toBe(true);
+    expect(button.disabled).toBe(false);
+    expect(button.getAttribute('aria-label')).toContain('nothing to restore');
+  });
+
+  test('aiming offers a way out', () => {
+    expect(build('wireguard', true).querySelector('.cancel-button')).not.toBeNull();
+    expect(build('wireguard').querySelector('.cancel-button')).toBeNull();
+  });
+
+  test('cards show what they cost right now', () => {
+    const hand = build('nvidia', false, (s) => { s.combat.costMode = 'plusOne'; });
+    expect(hand.querySelectorAll('.card-cost.is-dearer')).toHaveLength(6);
+  });
+
+  test('Q uses it, but not in menus', () => {
+    const ctx = { state: 'combat' as const, modal: null, screenKeys: new Set<string>(), hasSelection: false };
+    expect(resolveKey({ key: 'q' }, ctx).type).toBe('ability');
+    expect(resolveKey({ key: 'q' }, { ...ctx, modal: 'deck' }).type).toBe('none');
+    expect(resolveKey({ key: 'q' }, { ...ctx, state: 'map' }).type).toBe('none');
   });
 });

@@ -1,6 +1,7 @@
 import { cardById } from '../cards/cardById';
 import type { RunStats } from '../combat/state';
 import { RELIC_LIBRARY } from '../data/relics';
+import { BOARDS } from '../data/boards';
 import { MODULES } from './modules';
 import { RULES_VERSION } from './rules';
 import { MAX_ASCENSION, TOTAL_FLOORS, type MapNode, type NodeType } from './RunPlan';
@@ -54,6 +55,7 @@ function parseNode(raw: unknown): MapNode | null {
   const node: MapNode = { type };
   if (typeof raw.enemyId === 'string') node.enemyId = raw.enemyId;
   if (typeof raw.minionId === 'string') node.minionId = raw.minionId;
+  if (BOARDS.some((b) => b.id === raw.boardId)) node.boardId = raw.boardId as string;
   return node;
 }
 

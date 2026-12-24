@@ -22,6 +22,7 @@ import {
   type RunRecord,
 } from '../game/meta/Meta';
 import { SaveService, browserStorage } from '../game/meta/SaveService';
+import { DROP_DAMAGE } from '../game/modules/moduleKits';
 import { sameHex, type HexPos } from '../game/grid/HexGrid';
 import { detectLang, getLang, setLang, t, type Lang } from '../i18n';
 import { fieldDescription } from '../i18n/content';
@@ -119,6 +120,8 @@ export class NullPointerApp {
   private undoStack: EngineState[] = [];
   /** Hex under the pointer or the keyboard cursor. */
   private aimedHex: HexPos | null = null;
+  /** The module ability waits for a click on the board. */
+  private aimingAbility = false;
   private hasCursor = false;
 
   constructor(private readonly root: HTMLElement) {}
@@ -385,7 +388,7 @@ export class NullPointerApp {
   // ── Combat actions ─────────────────────────────────────────────────────────
 
   private needsTarget(card: CardDefinition): boolean {
-    return card.target === 'enemy' || card.target === 'aoe' || card.effects.some((e) => e.type === 'moveSelf');
+    return this.combat.needsTarget(card);
   }
 
   private onCardClicked(card: DeckCard): void {
@@ -402,6 +405,7 @@ export class NullPointerApp {
       this.playCard(card);
       return;
     }
+    this.aimingAbility = false;
     const wasSelected = snap.selectedUid === card.uid;
     this.combat.selectCard(card.uid);
     if (wasSelected) { soundSystem.play('uiBack'); this.render(); return; }
@@ -422,9 +426,34 @@ export class NullPointerApp {
     this.perform(() => this.combat.playCard(card.uid, hex), CARD_MS, false, () => this.tutorial.notify('cardPlayed'));
   }
 
+  /** Uses the ability of the module; if it needs a hex, the next click on the board chooses it. */
+  private onAbility(): void {
+    this.playback.finish();
+    if (this.appState !== 'combat' || this.modal) return;
+    const { ability, selectedUid } = this.combat.snapshot();
+    if (!ability.ready) {
+      soundSystem.play('uiError');
+      this.announcer.say(t('say.cantPlay', { card: ability.name, reason: ability.reason ?? '…' }));
+      return;
+    }
+    if (!ability.aim) { this.runAbility(); return; }
+    if (this.aimingAbility) { this.cancelSelection(); return; }
+    if (selectedUid) this.combat.selectCard(selectedUid);
+    this.aimingAbility = true;
+    soundSystem.play('cardSelect');
+    this.announcer.say(t('say.selected', { card: ability.name, n: ability.targets.length }));
+    this.render();
+  }
+
+  private runAbility(hex?: HexPos): void {
+    soundSystem.play(this.combat.snapshot().ability.moduleId === 'wireguard' ? 'push' : 'cpu');
+    this.perform(() => this.combat.useAbility(hex), CARD_MS, false, () => undefined);
+  }
+
   /** Runs an engine command at once and then shows its events one after the other. */
   private perform(command: () => void, limit: number, skipOnly: boolean, after: () => void): void {
     this.playback.finish();
+    this.aimingAbility = false;
     this.combat.takeEvents();
     const { selectedUid, intents } = this.combat.snapshot();
     if (selectedUid) this.combat.selectCard(selectedUid);
@@ -510,6 +539,12 @@ export class NullPointerApp {
     this.playback.finish();
     if (this.appState !== 'combat' || this.modal) return;
     const snap = this.combat.snapshot();
+    if (this.aimingAbility) {
+      if (snap.ability.targets.some((h2) => sameHex(h2, hex))) { this.runAbility(hex); return; }
+      soundSystem.play('uiError');
+      this.announcer.say(t('say.badTarget'));
+      return;
+    }
     const card = snap.hand.find((c) => c.uid === snap.selectedUid);
     if (!card) {
       if (snap.stepTargets.some((h2) => sameHex(h2, hex))) this.step(hex);
@@ -534,6 +569,7 @@ export class NullPointerApp {
     this.playback.finish();
     const state = this.undoStack.pop();
     if (!state) { soundSystem.play('uiError'); this.announcer.say(t('say.noUndo')); return; }
+    this.aimingAbility = false;
     this.combat.load(state);
     const { player, enemies } = this.combat.snapshot();
     this.prevPlayerHp = player.hp;
@@ -568,8 +604,9 @@ export class NullPointerApp {
   private cancelSelection(): void {
     this.clearAim();
     const snap = this.combat.snapshot();
-    if (this.appState !== 'combat' || !snap.selectedUid) return;
-    this.combat.selectCard(snap.selectedUid);
+    if (this.appState !== 'combat' || (!snap.selectedUid && !this.aimingAbility)) return;
+    this.aimingAbility = false;
+    if (snap.selectedUid) this.combat.selectCard(snap.selectedUid);
     soundSystem.play('uiBack');
     this.render();
   }
@@ -622,6 +659,14 @@ export class NullPointerApp {
     this.renderer.showAim(null);
     if (this.shown) return [];
     const snap = this.combat.snapshot();
+    if (this.aimingAbility) {
+      if (!snap.ability.targets.some((h2) => sameHex(h2, hex))) return [];
+      if (snap.ability.moduleId !== 'wireguard') return [t('tip.dropHere', { n: DROP_DAMAGE })];
+      const trial = this.combat.fork();
+      trial.useAbility(hex);
+      const { damage, lethal } = trial.forecastTurn();
+      return [t('tip.swap'), lethal ? t('tip.stepLethal') : damage > 0 ? t('tip.stepDamage', { n: damage }) : t('tip.stepSafe')];
+    }
     const card = snap.hand.find((c) => c.uid === snap.selectedUid);
     if (card) {
       if (!snap.validTargetHexes.some((h2) => sameHex(h2, hex))) return [];
@@ -663,6 +708,11 @@ export class NullPointerApp {
       for (const s of e.statuses) lines.push(t('tip.status', { kind: s.kind, value: s.value, turns: s.duration }));
     }
     const field = snap.fieldCells.find((fc) => sameHex(fc.pos, hex));
+    if (snap.drops.some((drop) => sameHex(drop, hex))) lines.push(t('tip.drop', { n: DROP_DAMAGE }));
+    if (snap.grid.isWall(hex)) {
+      title = t('tip.wallTitle');
+      lines.push(t('tip.wall'));
+    }
     if (field) {
       if (lines.length === action) title = t('tip.field', { address: field.address });
       lines.push(`${field.address}: ${fieldDescription(field.address, field.description)}`);
@@ -935,7 +985,7 @@ export class NullPointerApp {
       state: this.appState,
       modal: this.modal,
       screenKeys: new Set(Object.keys(this.screenKeys)),
-      hasSelection: this.combat.snapshot().selectedUid !== null,
+      hasSelection: this.aimingAbility || this.combat.snapshot().selectedUid !== null,
       hasCursor: this.hasCursor && document.activeElement === document.body,
     };
     const action = resolveKey({ key: e.key, ctrl: e.ctrlKey, alt: e.altKey, meta: e.metaKey, repeat: e.repeat, typing }, ctx);
@@ -949,6 +999,7 @@ export class NullPointerApp {
       case 'closeModal': this.closeModal(); break;
       case 'deck': this.toggleModal('deck'); break;
       case 'endTurn': this.endTurn(); break;
+      case 'ability': this.onAbility(); break;
       case 'cancel': this.cancelSelection(); break;
       case 'undo': this.undo(); break;
       case 'cursor': this.moveBoardCursor(action.direction); break;
@@ -1080,15 +1131,19 @@ export class NullPointerApp {
       onDeck: () => this.toggleModal('deck'),
       onEndTurn: () => this.endTurn(),
       onUndo: () => this.undo(),
+      onAbility: () => this.onAbility(),
       onLog: () => { this.layoutEl.classList.toggle('log-open'); },
     }, {
       forecast: this.appState === 'combat' && !(this.shown && this.skipOnly) && this.combat.snapshot().canEndTurn ? this.combat.forecastTurn() : null,
       canUndo: this.undoStack.length > 0,
+      aiming: this.aimingAbility,
     }));
     if (focus) restoreFocus(focus);
 
     this.fitBoard();
-    this.renderer.render(live, live.validTargetHexes);
+    // While the ability is aimed, the board offers its targets instead of steps.
+    if (this.aimingAbility) this.renderer.render({ ...live, stepTargets: [] }, live.ability.targets);
+    else this.renderer.render(live, live.validTargetHexes);
     this.boardHost.querySelector('canvas')?.setAttribute('aria-label', describeBoard(live));
 
     const music = this.musicMood(live);
