@@ -32,6 +32,8 @@ und welche Entscheidungen unterwegs gefallen sind.
 | G Abspielreihenfolge | erledigt |
 | H Kampfsystem | erledigt, bis auf Speichern mitten im Kampf |
 | J–L, R, T, U Grafik | erledigt, vorgezogen auf Wunsch des Auftraggebers („sieht so generisch aus“) |
+| M Modulfähigkeiten | erledigt |
+| N Bretter | erledigt |
 
 ## A – Ausgangslage
 
@@ -161,6 +163,24 @@ Die Richtung steht in [`BILDSPRACHE.md`](BILDSPRACHE.md): Man spielt im Rechner 
 - Abweichung vom Plan: keine Einzelteil-Animation je Figur. Figuren atmen, federn, springen vor und kippen als Ganzes.
   Das hält 19 Figuren bezahlbar; Signatur-Effekte je Karte kommen mit S.
 - CRT-Filter, Code-Regen und ASCII-Figuren sind gelöscht.
+
+## M – Modulfähigkeiten
+
+- Jedes Modul hat eine aktive Fähigkeit (Taste `Q`) und eine eigene passive. Werte stehen in `src/game/modules/moduleKits.ts`,
+  die Regeln in `CombatSystem.useAbility()`.
+- `netfilter` legt DROP-Fallen, `ext4` holt HP der letzten Gegnerphase zurück, `nvidia` halbiert Kosten und zahlt in der
+  nächsten Runde drauf, `wireguard` tauscht Plätze, `bpf` würfelt seinen Multiplikator neu.
+- Der Positions-Bot benutzt die Fähigkeiten.
+
+## N – Bretter
+
+- 8 Bretter mit je 19 Feldern in `src/game/data/boards.ts`, mit unterschiedlichen Spezialfeldern und Mauern. Jeder Run beginnt
+  auf `page-zero`. Die Verteilung hat einen eigenen Zufallsstrom, Gegner und Karten je Seed bleiben also gleich.
+- Mauern halten Schritte, Stöße und Reihenangriffe auf, Würfe fliegen darüber. Entfernungen für Schritte laufen um Mauern herum.
+- 4 neue Karten verändern das Brett: `POKE`, `MPROTECT`, `MEMSET`, `MUNMAP`.
+- Bot nach M und N (20 Läufe je Modul, also grob): netfilter 70 %, ext4 90 %, nvidia 75 %, wireguard 95 %, bpf 80 %,
+  ausgewichen 51 bis 74 %. Zu leicht; die Balance ist Schritt Q.
+- `RULES_VERSION` bleibt 2, weil diese Version noch nie veröffentlicht wurde.
 
 ## Offen für den Auftraggeber
 
