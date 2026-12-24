@@ -1,4 +1,5 @@
 import type { AppState } from './appState';
+import type { CursorDirection } from '../renderer/boardAim';
 
 export type ModalKind = 'help' | 'settings' | 'deck' | 'confirm';
 
@@ -12,6 +13,9 @@ export type KeyAction =
   | { type: 'endTurn' }
   | { type: 'card'; index: number }
   | { type: 'cancel' }
+  | { type: 'undo' }
+  | { type: 'cursor'; direction: CursorDirection }
+  | { type: 'confirm' }
   | { type: 'screen'; key: string };
 
 export interface KeyInput {
@@ -31,7 +35,11 @@ export interface KeyContext {
   /** Keys the active screen handles (lower-case). */
   screenKeys: ReadonlySet<string>;
   hasSelection: boolean;
+  /** The keyboard cursor is on the board. */
+  hasCursor?: boolean;
 }
+
+const ARROWS: Record<string, CursorDirection> = { arrowleft: 'left', arrowright: 'right', arrowup: 'up', arrowdown: 'down' };
 
 /** Number of cards a hand can hold at most (nvidia module: 6). */
 const MAX_HAND_KEYS = 6;
@@ -41,8 +49,9 @@ const MAX_HAND_KEYS = 6;
  * separate from the DOM makes the rules (and the old bugs around D and Esc) unit-testable.
  */
 export function resolveKey(input: KeyInput, ctx: KeyContext): KeyAction {
-  if (input.ctrl || input.alt || input.meta) return { type: 'none' };
   if (input.typing) return { type: 'none' };
+  if ((input.ctrl || input.meta) && !input.alt && !input.repeat && input.key.toLowerCase() === 'z' && ctx.state === 'combat' && !ctx.modal) return { type: 'undo' };
+  if (input.ctrl || input.alt || input.meta) return { type: 'none' };
   // Holding a key must never end several turns or play several cards.
   if (input.repeat) return { type: 'none' };
 
@@ -68,7 +77,10 @@ export function resolveKey(input: KeyInput, ctx: KeyContext): KeyAction {
     }
     if (key === 'e') return { type: 'endTurn' };
     if (key === 'd') return { type: 'deck' };
-    if (key === 'escape') return ctx.hasSelection ? { type: 'cancel' } : { type: 'none' };
+    if (key === 'u') return { type: 'undo' };
+    if (key in ARROWS) return { type: 'cursor', direction: ARROWS[key] };
+    if (key === 'enter' && ctx.hasCursor) return { type: 'confirm' };
+    if (key === 'escape') return ctx.hasSelection || ctx.hasCursor ? { type: 'cancel' } : { type: 'none' };
     return { type: 'none' };
   }
 

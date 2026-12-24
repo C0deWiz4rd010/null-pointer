@@ -33,31 +33,11 @@ describe('field zones', () => {
     expect(hit(fieldPos('0xFF'))).toBe(6);
   });
 
-  test('0xFF OVERFLOW burns the player each round', () => {
-    const c = new CombatSystem({ seed: 'f', deck: five('OP-018'), playerStart: fieldPos('0xFF'), enemyStart: { q: -2, r: 2 } });
-    const before = c.snapshot().player.hp;
-    c.endTurn();
-    expect(c.snapshot().log.join('|')).toContain('Field 0xFF OVERFLOW :: -10 HP');
-    expect(before - c.snapshot().player.hp).toBeGreaterThanOrEqual(10);
-  });
-
   test('0x80 HIGH BIT doubles card costs', () => {
     const c = new CombatSystem({ seed: 'f', deck: five('OP-001'), playerStart: fieldPos('0x80'), enemyStart: { q: 0, r: -2 } });
     const cpu = c.snapshot().player.cpu;
     c.playCard('OP-001', bossHex(c));
     expect(cpu - c.snapshot().player.cpu).toBe(2);
-  });
-
-  test('0x00 NULL PTR makes roughly a quarter of the cards fail', () => {
-    let fails = 0;
-    const trials = 120;
-    for (let i = 0; i < trials; i += 1) {
-      const c = new CombatSystem({ seed: `null-${i}`, deck: five('OP-001'), playerStart: fieldPos('0x00'), enemyStart: { q: 0, r: -1 } });
-      c.playCard('OP-001', bossHex(c));
-      if (c.snapshot().log.some((l) => l.includes('NULL PTR fault'))) fails += 1;
-    }
-    expect(fails).toBeGreaterThan(trials * 0.12);
-    expect(fails).toBeLessThan(trials * 0.4);
   });
 
   test('0x7F DEL permanently deletes the card that was just played', () => {
@@ -141,6 +121,8 @@ describe('enemy behaviour', () => {
       const deck = [cardById('OP-006'), cardById('OP-037'), cardById('OP-037'), cardById('OP-037'), cardById('OP-018')];
       const c = new CombatSystem({ seed: 'gc', encounterId: 'gc-daemon', deck, playerStart: { q: 0, r: 1 }, enemyStart: { q: 0, r: 0 } });
       c.playCard('OP-006', bossHex(c)); // stack 1
+      c.endTurn(); // now it sees the stack
+      expect(c.snapshot().intents[0].label).toBe('GC_SWEEP');
       if (drain) for (let i = 0; i < 3; i += 1) c.playCard('OP-037', bossHex(c)); // 3 x -2 CPU
       c.endTurn();
       return c.snapshot();
@@ -149,8 +131,8 @@ describe('enemy behaviour', () => {
     expect(normal.log.join('|')).toContain('GC_SWEEP');
     expect(normal.playerStackCount).toBe(0);
     const starved = run(true);
-    expect(starved.log.join('|')).not.toContain('GC_SWEEP');
-    expect(starved.log.join('|')).toContain('CORRUPT');
+    expect(starved.log.join('|')).toContain('[STARVED]');
+    expect(starved.playerStackCount).toBe(1);
   });
 
   test('phase-two gc.daemon makes you discard a card', () => {
@@ -158,7 +140,8 @@ describe('enemy behaviour', () => {
     const c = new CombatSystem({ seed: 'gc2', encounterId: 'gc-daemon', deck, playerStart: { q: 0, r: 1 }, enemyStart: { q: 0, r: 0 } });
     internals(c).enemies[0].hp = 30;
     c.playCard('OP-006', bossHex(c));
-    c.endTurn();
+    c.endTurn(); // CORRUPT
+    c.endTurn(); // GC_SWEEP
     expect(c.snapshot().log.join('|')).toContain('DISCARD ::');
   });
 
@@ -184,8 +167,10 @@ describe('enemy behaviour', () => {
       const m = /(?:(\d+)x)?(\d+) (?:damage|dmg)/.exec(snap.intents[0].text);
       expect(m, snap.intents[0].text).not.toBeNull();
       const expected = Number(m?.[1] ?? 1) * Number(m?.[2]);
+      c.takeEvents();
       c.endTurn();
-      expect(snap.player.hp - c.snapshot().player.hp).toBe(expected);
+      const hits = c.takeEvents().filter((e) => e.type === 'hit' && e.actor === snap.intents[0].uid);
+      expect(hits.reduce((sum, e) => sum + (e.type === 'hit' ? e.net : 0), 0)).toBe(expected);
     },
   );
 });
@@ -217,6 +202,7 @@ describe('stack, area and conditions', () => {
     const c = new CombatSystem({ seed: 'aoe', deck: five('OP-020'), playerStart: { q: 0, r: 1 }, enemyStart: { q: 0, r: 0 } });
     c.selectCard('OP-020');
     expect(c.snapshot().validTargetHexes.some((h) => sameHex(h, { q: 0, r: 1 }))).toBe(true);
+    internals(c).enemies[1].position = { q: 1, r: 0 };
     const [boss, minion] = c.snapshot().enemies;
     c.playCard('OP-020', bossHex(c));
     const after = c.snapshot().enemies;
@@ -364,15 +350,14 @@ describe('hex grid edge cases', () => {
 
   test('pushing at the border stops at the edge', () => {
     const edge = { q: 2, r: -2 };
-    expect(grid.pushPath({ q: 1, r: -1 }, edge, 3).at(-1)).toEqual(edge);
+    expect(grid.push({ q: 1, r: -1 }, edge, 3)).toEqual({ path: [edge], blocked: 3, obstacle: { q: 3, r: -3 } });
   });
 
   test('a push can be blocked by occupied hexes', () => {
     const target = { q: 0, r: -1 };
-    const free = grid.pushPath({ q: 0, r: 0 }, target, 1).at(-1)!;
-    expect(sameHex(free, target)).toBe(false);
-    const blocked = grid.neighbors(target).filter((n) => grid.distance({ q: 0, r: 0 }, n) > 1);
-    expect(grid.pushPath({ q: 0, r: 0 }, target, 1, blocked).at(-1)).toEqual(target);
+    const free = grid.push({ q: 0, r: 0 }, target, 1);
+    expect(free).toEqual({ path: [target, { q: 0, r: -2 }], blocked: 0, obstacle: null });
+    expect(grid.push({ q: 0, r: 0 }, target, 1, [{ q: 0, r: -2 }])).toEqual({ path: [target], blocked: 1, obstacle: { q: 0, r: -2 } });
   });
 
   test('stepToward gives up when every neighbour is blocked', () => {

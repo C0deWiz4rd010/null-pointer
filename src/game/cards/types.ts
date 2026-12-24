@@ -78,6 +78,8 @@ export interface CardDefinition {
   tags: string[];
   target: CardTarget;
   range?: CardRange;
+  /** Area cards: everything this close to the chosen hex is hit. Defaults to `range.max`. */
+  radius?: number;
   effects: CardEffect[];
   /** If true, removed permanently from the deck after being played (once-per-run). */
   exhaust?: boolean;

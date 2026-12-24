@@ -42,7 +42,7 @@ describe('CombatSystem', () => {
     expect(blocked.enemy.hp).toBe(opening.enemy.hp);
     expect(blocked.player.cpu).toBe(opening.player.cpu);
 
-    combat.playCard('OP-015', { q: 0, r: 0 });
+    combat.playCard('OP-015', { q: 1, r: -1 }); // (0,0) is 0x00, where the next card would fizzle
     combat.playCard('OP-001', enemyHex(combat));
 
     const updated = combat.snapshot();

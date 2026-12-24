@@ -5,7 +5,7 @@ import { ENEMIES } from '../src/game/combat/enemies';
 import { planKind, planText, type EnemyPlan } from '../src/game/combat/enemyPlans';
 import { parseRunSave } from '../src/game/run/runSave';
 
-const base: EnemyPlan = { label: 'X', kind: 'idle', steps: [], cpu: 0, starved: false, phaseTwo: false, advancesPattern: false };
+const base: EnemyPlan = { label: 'X', kind: 'idle', steps: [], aim: null, cpu: 0, starved: false, phaseTwo: false, advancesPattern: false };
 
 describe('enemy plans', () => {
   test('the category follows the most important step', () => {
@@ -23,7 +23,8 @@ describe('enemy plans', () => {
     [{ label: 'EXEC', steps: [{ type: 'attack', damage: 4, hits: 1 }], starved: true, phaseTwo: true }, 'EXEC :: 4 damage [STARVED] [PHASE 2]'],
     [{ label: 'KEY_EXCHANGE', starved: true }, 'KEY_EXCHANGE :: fizzles (drained)'],
     [{ label: 'ROOTED' }, 'ROOTED :: advance denied'],
-    [{ label: 'STALL', starved: true }, 'STALL :: insufficient CPU'],
+    [{ label: 'BRUTEFORCE', steps: [{ type: 'attack', damage: 4, hits: 2 }], aim: { mode: 'chase', range: 1 } }, 'BRUTEFORCE :: 2x4 damage @ chase 2'],
+    [{ label: 'TUNNEL', steps: [{ type: 'attack', damage: 9, hits: 1 }], aim: { mode: 'locked', shape: 'line', cells: [] } }, 'TUNNEL :: 9 damage @ line'],
   ] as Array<[Partial<EnemyPlan>, string]>)('text %#', (part, text) => {
     expect(planText({ ...base, ...part })).toBe(text);
   });
@@ -53,5 +54,5 @@ test('runs saved under other rules are not continued', () => {
   expect(parseRunSave(save)).not.toBeNull();
   expect(parseRunSave({ ...save, rules: save.rules + 1 })).toBeNull();
   const { rules: _rules, ...old } = save;
-  expect(parseRunSave(old)?.rules).toBe(1);
+  expect(parseRunSave(old)).toBeNull(); // saves without a number are from rules 1
 });

@@ -17,6 +17,10 @@
 - Fights play out step by step: beams start at the real attacker, the acting enemy is highlighted, any input skips the enemy
   turn, and the pace can be set to 1×, 2× or instant. Reward and defeat screens wait for the last blow.
 - Fix: the growing log pushed the hand down on wide screens.
+- **New combat rules:** one free step per round, enemies that chase you or hit marked hexes, straight pushes with collision
+  damage, friendly fire, tamer field zones, rising pressure from round 8. Runs saved under the old rules cannot be continued.
+- The board shows where you will be hit and for how much; the end turn button tells what the turn will cost.
+- Undo (`U`, `Ctrl+Z`) and full keyboard control of the board (arrow keys, `Enter`).
 - MIT license file.
 
 ## [0.2.0] — 2026-10-23

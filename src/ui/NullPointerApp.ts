@@ -3,8 +3,8 @@ import { soundSystem } from '../audio/SoundSystem';
 import type { AudioSettings } from '../audio/audioSettings';
 import { DEFAULT_AUDIO } from '../audio/audioSettings';
 import type { Mood } from '../audio/musicTheory';
-import { CombatSystem, type CardPreview, type CombatSnapshot, type DraftItem, type EnemyIntent } from '../game/combat/CombatSystem';
-import type { DeckCard } from '../game/combat/state';
+import { CombatSystem, blastRadius, type CardPreview, type CombatSnapshot, type DraftItem, type EnemyIntent } from '../game/combat/CombatSystem';
+import type { DeckCard, EngineState } from '../game/combat/state';
 import type { ModuleDefinition } from '../game/run/modules';
 import { RULES_VERSION } from '../game/run/rules';
 import type { CardDefinition } from '../game/cards/types';
@@ -32,6 +32,7 @@ import { buildHand } from './components/hand';
 import { buildBoardOverlay, buildBoot, buildLog, buildRelics, buildStats, buildTelemetry, describeBoard, fighterArchetype, intentText } from './components/hud';
 import { flashNotice, showCombatIntro, showRoundBanner } from './components/toasts';
 import { h, setChildren } from './dom';
+import { moveCursor, type CursorDirection } from '../renderer/boardAim';
 import { resolveKey, type KeyContext, type ModalKind } from './keyboard';
 import { buildDraftScreen } from './screens/draft';
 import { buildEventScreen } from './screens/event';
@@ -44,7 +45,7 @@ import { buildShopScreen } from './screens/shop';
 import type { KeyMap, Screen } from './screens/types';
 import { registerServiceWorker } from '../pwa';
 import { buildShareUrl, parseShareParams } from './share';
-import { CARD_MS, ENEMY_PHASE_MS, Playback, buildTimeline, type PlaySpeed } from './timeline';
+import { CARD_MS, ENEMY_PHASE_MS, Playback, buildTimeline, revealsAnything, type PlaySpeed } from './timeline';
 import { TooltipManager } from './tooltip';
 import { Tutorial } from './tutorial';
 
@@ -111,6 +112,11 @@ export class NullPointerApp {
   /** The enemy phase swallows input that skips it; the player's own cards do not. */
   private skipOnly = false;
   private swallowNext = false;
+  /** States before the actions of this turn that can still be taken back. */
+  private undoStack: EngineState[] = [];
+  /** Hex under the pointer or the keyboard cursor. */
+  private aimedHex: HexPos | null = null;
+  private hasCursor = false;
 
   constructor(private readonly root: HTMLElement) {}
 
@@ -361,6 +367,7 @@ export class NullPointerApp {
 
   private beginCombat(): void {
     this.draftItems = [];
+    this.undoStack = [];
     this.resetCombatTracking();
     this.render();
     const snap = this.combat.snapshot();
@@ -417,12 +424,17 @@ export class NullPointerApp {
     this.combat.takeEvents();
     const { selectedUid, intents } = this.combat.snapshot();
     if (selectedUid) this.combat.selectCard(selectedUid);
+    const before = this.combat.capture();
     const shown = this.combat.fork();
     command();
+    const events = this.combat.takeEvents();
+    if (skipOnly || revealsAnything(events, before, this.combat.capture())) this.undoStack = [];
+    else this.undoStack.push(before);
+    this.clearAim();
     this.recordOutcome();
     this.shownIntents = skipOnly ? intents : this.combat.snapshot().intents;
     this.playFocus = rememberFocus(this.rebuiltParts());
-    const beats = buildTimeline(this.combat.takeEvents(), limit, this.meta.settings.speed ?? 1);
+    const beats = buildTimeline(events, limit, this.meta.settings.speed ?? 1);
     this.shown = shown;
     this.skipOnly = skipOnly;
     this.layoutEl.classList.toggle('is-playing', skipOnly);
@@ -493,9 +505,11 @@ export class NullPointerApp {
     this.playback.finish();
     if (this.appState !== 'combat' || this.modal) return;
     const snap = this.combat.snapshot();
-    if (!snap.selectedUid) return;
     const card = snap.hand.find((c) => c.uid === snap.selectedUid);
-    if (!card) return;
+    if (!card) {
+      if (snap.stepTargets.some((h2) => sameHex(h2, hex))) this.step(hex);
+      return;
+    }
     if (!snap.validTargetHexes.some((h2) => sameHex(h2, hex))) {
       soundSystem.play('uiError');
       this.announcer.say(t('say.badTarget'));
@@ -504,7 +518,46 @@ export class NullPointerApp {
     this.playCard(card, hex);
   }
 
+  private step(hex: HexPos): void {
+    soundSystem.play('push');
+    this.perform(() => this.combat.stepTo(hex), CARD_MS, false, () => this.tutorial.notify('stepped'));
+  }
+
+  /** Takes the last card or step back, as long as it told the player nothing new. */
+  private undo(): void {
+    if (this.appState !== 'combat' || (this.skipOnly && this.playback.active)) return;
+    this.playback.finish();
+    const state = this.undoStack.pop();
+    if (!state) { soundSystem.play('uiError'); this.announcer.say(t('say.noUndo')); return; }
+    this.combat.load(state);
+    this.clearAim();
+    soundSystem.play('uiBack');
+    this.announcer.say(t('say.undone'));
+    this.render();
+  }
+
+  private clearAim(): void {
+    this.aimedHex = null;
+    this.hasCursor = false;
+    this.renderer.setHover(null);
+    this.renderer.showAim(null);
+    this.tooltip.hide();
+  }
+
+  /** Arrow keys walk over the board like a pointer; Enter plays the card or steps there. */
+  private moveBoardCursor(direction: CursorDirection): void {
+    const { grid, player } = this.combat.snapshot();
+    this.aimedHex = this.aimedHex ? moveCursor(grid, this.aimedHex, direction) : { ...player.position };
+    this.hasCursor = true;
+    this.renderer.setHover(this.aimedHex);
+    const { title, lines } = this.describeHex(this.aimedHex);
+    const { x, y } = this.renderer.hexToClient(this.aimedHex);
+    this.tooltip.showAtPoint(x, y + 6, title, lines.join('\n'));
+    this.announcer.say([title, ...lines].join('. '));
+  }
+
   private cancelSelection(): void {
+    if (this.hasCursor) this.clearAim();
     const snap = this.combat.snapshot();
     if (this.appState !== 'combat' || !snap.selectedUid) return;
     this.combat.selectCard(snap.selectedUid);
@@ -542,9 +595,44 @@ export class NullPointerApp {
   }
 
   private onHexHover(hex: HexPos | null, clientX: number, clientY: number): void {
-    if (!hex || this.appState !== 'combat') { this.tooltip.hide(); return; }
+    this.hasCursor = false;
+    this.aimedHex = hex;
+    if (!hex || this.appState !== 'combat') { this.clearAim(); return; }
+    const { title, lines } = this.describeHex(hex);
+    if (lines.length === 0) { this.tooltip.hide(); return; }
+    this.tooltip.showAtPoint(clientX, clientY + 6, title, lines.join('\n'));
+  }
+
+  /** What the selected card or a step would do on `hex`. Also draws it on the board. */
+  private describeAction(hex: HexPos): string[] {
+    this.renderer.showAim(null);
+    if (this.shown) return [];
+    const snap = this.combat.snapshot();
+    const card = snap.hand.find((c) => c.uid === snap.selectedUid);
+    if (card) {
+      if (!snap.validTargetHexes.some((h2) => sameHex(h2, hex))) return [];
+      const preview = this.combat.previewCard(card.uid, hex);
+      if (!preview) return [];
+      const cells = card.target === 'aoe' ? snap.grid.cells.filter((c) => snap.grid.distance(c, hex) <= blastRadius(card)) : [];
+      const { push } = preview;
+      this.renderer.showAim({ cells, push });
+      if (preview.fizzles) return [t('tip.fizzles', { card: card.name })];
+      return preview.hits.map(({ uid, net, kills }) => t(kills ? 'tip.kills' : 'tip.hits', { name: snap.enemies.find((e) => e.uid === uid)?.name ?? '', n: net }));
+    }
+    if (!snap.stepTargets.some((h2) => sameHex(h2, hex))) return [];
+    const trial = this.combat.fork();
+    trial.stepTo(hex);
+    const { damage, lethal } = trial.forecastTurn();
+    return [
+      snap.stepCost > 0 ? t('tip.stepCost', { n: snap.stepCost }) : t('tip.stepFree'),
+      lethal ? t('tip.stepLethal') : damage > 0 ? t('tip.stepDamage', { n: damage }) : t('tip.stepSafe'),
+    ];
+  }
+
+  private describeHex(hex: HexPos): { title: string; lines: string[] } {
     const snap = this.view();
-    const lines: string[] = [];
+    const lines: string[] = this.describeAction(hex);
+    const action = lines.length;
     let title = t('tip.hex', { q: hex.q, r: hex.r });
     if (sameHex(hex, snap.player.position)) {
       title = snap.player.name;
@@ -559,11 +647,10 @@ export class NullPointerApp {
     }
     const field = snap.fieldCells.find((fc) => sameHex(fc.pos, hex));
     if (field) {
-      if (lines.length === 0) title = t('tip.field', { address: field.address });
+      if (lines.length === action) title = t('tip.field', { address: field.address });
       lines.push(`${field.address}: ${fieldDescription(field.address, field.description)}`);
     }
-    if (lines.length === 0) { this.tooltip.hide(); return; }
-    this.tooltip.showAtPoint(clientX, clientY + 6, title, lines.join('\n'));
+    return { title, lines };
   }
 
   // ── Node resolution ────────────────────────────────────────────────────────
@@ -832,6 +919,7 @@ export class NullPointerApp {
       modal: this.modal,
       screenKeys: new Set(Object.keys(this.screenKeys)),
       hasSelection: this.combat.snapshot().selectedUid !== null,
+      hasCursor: this.hasCursor,
     };
     const action = resolveKey({ key: e.key, ctrl: e.ctrlKey, alt: e.altKey, meta: e.metaKey, repeat: e.repeat, typing }, ctx);
     if (action.type === 'none') return;
@@ -845,6 +933,9 @@ export class NullPointerApp {
       case 'deck': this.toggleModal('deck'); break;
       case 'endTurn': this.endTurn(); break;
       case 'cancel': this.cancelSelection(); break;
+      case 'undo': this.undo(); break;
+      case 'cursor': this.moveBoardCursor(action.direction); break;
+      case 'confirm': if (this.aimedHex) this.onHexClick(this.aimedHex); break;
       case 'card': {
         const card = this.combat.snapshot().hand[action.index];
         if (card) this.onCardClicked(card);
@@ -879,6 +970,7 @@ export class NullPointerApp {
   private view(): CombatSnapshot {
     if (!this.shown) return this.combat.snapshot();
     const snap = this.shown.snapshot();
+    snap.stepTargets = [];
     const alive = new Set(snap.enemies.filter((e) => e.hp > 0).map((e) => e.uid));
     return { ...snap, intents: this.shownIntents.filter((i) => alive.has(i.uid)) };
   }
@@ -972,6 +1064,10 @@ export class NullPointerApp {
       onCancel: () => this.cancelSelection(),
       onDeck: () => this.toggleModal('deck'),
       onEndTurn: () => this.endTurn(),
+      onUndo: () => this.undo(),
+    }, {
+      forecast: this.appState === 'combat' && !(this.shown && this.skipOnly) && this.combat.snapshot().canEndTurn ? this.combat.forecastTurn() : null,
+      canUndo: this.undoStack.length > 0,
     }));
     if (focus) restoreFocus(focus);
 

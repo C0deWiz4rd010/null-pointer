@@ -3,6 +3,7 @@ import type { CardDefinition, FieldAddress, StatusInstance } from '../cards/type
 import type { Relic } from '../data/relics';
 import type { HexPos } from '../grid/HexGrid';
 import type { FloorPlan, MapNode } from '../run/RunPlan';
+import type { EnemyPlan } from './enemyPlans';
 
 export interface RunStats {
   totalDamageDealt: number;
@@ -20,11 +21,11 @@ export interface FieldCellDef {
 }
 
 export const FIELD_CELLS: FieldCellDef[] = [
-  { address: '0x0D', pos: { q: -1, r: 0 }, description: 'CR :: on entry push enemy 1 hex, restore 2 HP' },
+  { address: '0x0D', pos: { q: -1, r: 0 }, description: 'CR :: on entry push all enemies 1 hex, restore 2 HP' },
   { address: '0x0A', pos: { q: 1, r: 0 }, description: 'LF :: on entry advance 1 extra step, gain 1 CPU' },
   { address: '0x80', pos: { q: 0, r: -1 }, description: 'HIGH BIT :: while occupied costs×2 and effects×2' },
-  { address: '0x00', pos: { q: 0, r: 0 }, description: 'NULL PTR :: 25% chance cards fail silently' },
-  { address: '0xFF', pos: { q: 1, r: -1 }, description: 'OVERFLOW :: +50% damage dealt, lose 10 HP/turn' },
+  { address: '0x00', pos: { q: 0, r: 0 }, description: 'NULL PTR :: first card played here each round fizzles, its CPU is refunded; an enemy shoved in loses all CPU' },
+  { address: '0xFF', pos: { q: 1, r: -1 }, description: 'OVERFLOW :: +50% damage dealt and taken, 4 damage on leaving or at the end of the turn' },
   { address: '0x7F', pos: { q: -1, r: 1 }, description: 'DEL :: first card played here each combat is permanently deleted' },
 ];
 
@@ -114,6 +115,12 @@ export interface CombatState {
   pendingTriggers: DamageTrigger[];
   firstCardThisRound: boolean;
   cardsPlayedThisTurn: number;
+  /** The free step of this round is taken; more steps cost CPU. */
+  stepUsed: boolean;
+  /** Special hexes that already acted on the player this round. */
+  fieldsUsed: FieldAddress[];
+  /** What each enemy does next, by uid. */
+  plans: Record<string, EnemyPlan>;
   watchdogArmed: boolean;
   swapArmed: boolean;
   jitArmed: boolean;
@@ -161,6 +168,8 @@ export function cloneCombat(combat: CombatState): CombatState {
     discardPile: [...combat.discardPile],
     hand: [...combat.hand],
     pendingTriggers: combat.pendingTriggers.map((t) => ({ ...t })),
+    fieldsUsed: [...combat.fieldsUsed],
+    plans: { ...combat.plans },
     log: [...combat.log],
   };
 }

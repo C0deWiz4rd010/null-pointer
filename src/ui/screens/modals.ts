@@ -32,6 +32,8 @@ export function buildDeckViewer(snap: CombatSnapshot, close: () => void): HTMLEl
 
 const SHORTCUTS: ReadonlyArray<[string, I18nKey]> = [
   ['[1]–[6]', 'help.k.cards'],
+  ['[←] [↑] [↓] [→] [Enter]', 'help.k.cursor'],
+  ['[U] / [Ctrl]+[Z]', 'help.k.undo'],
   ['[E]', 'help.k.end'],
   ['[Esc]', 'help.k.esc'],
   ['[D]', 'help.k.deck'],

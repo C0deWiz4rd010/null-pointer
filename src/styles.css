@@ -915,6 +915,8 @@ button { font: inherit; }
   .stats-grid, .telemetry { grid-template-columns: 1fr; }
   .hand-header { flex-direction: column; align-items: stretch; }
   .hand-actions { justify-content: stretch; }
+  .hand-actions .action-button { padding: 8px 4px; letter-spacing: 0; }
+  .hand-actions .end-turn { flex: 2; min-width: 0; }
   .action-button { flex: 1; }
   .run-stats { grid-template-columns: repeat(2, 1fr); }
   .outcome-screen { padding: 24px 18px; }
@@ -1924,3 +1926,13 @@ button[data-gloss], button[data-tip], .card, .map-node { cursor: pointer; }
 
 .challenge-banner { padding: 10px 14px; border: 1px solid rgba(255, 221, 0, 0.6); background: rgba(255, 221, 0, 0.07); color: var(--warn); font-size: 0.9rem; }
 .run-reward-actions { display: inline-flex; gap: 6px; flex-wrap: wrap; }
+
+/* ── What the enemy phase will do ────────────────────────────────────────── */
+.end-turn { display: grid; gap: 1px; min-width: 11.5rem; justify-items: center; }
+.end-turn-cost { font-size: 0.72rem; letter-spacing: 0; text-transform: none; color: var(--muted); }
+.end-turn.is-costly .end-turn-cost { color: #ff9aa6; }
+.end-turn.is-lethal { border-color: var(--danger); background: rgba(255, 51, 68, 0.28); }
+.end-turn.is-lethal .end-turn-cost { color: #fff; font-weight: 700; }
+.intent-result { margin-left: 0.6em; color: #ff9aa6; }
+.intent-missing { opacity: 0.72; border-style: dashed; }
+.intent-missing .intent-result { color: var(--text); }

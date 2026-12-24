@@ -219,7 +219,7 @@ describe('card face', () => {
   });
 
   test('wraps keywords for tooltips and shows previews', () => {
-    const el = buildCard({ card: cardById('OP-002'), preview: { damage: 6, armor: 0, heal: 0, selfDamage: 2 } });
+    const el = buildCard({ card: cardById('OP-002'), preview: { damage: 6, armor: 0, heal: 0, selfDamage: 2, fizzles: false, hits: [], push: null } });
     expect(el.querySelectorAll('.kw[data-gloss="burn"]').length).toBeGreaterThan(0);
     expect([...el.querySelectorAll('.preview-chip')].map((c) => c.textContent)).toEqual(['DMG 6', 'SELF -2']);
   });

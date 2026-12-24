@@ -46,6 +46,23 @@ export function hexPoints(center: Point, radius: number): number[] {
   return pts;
 }
 
+/** Diagonal lines that fill a hex, as [x0,y0,x1,y1]. */
+export function hatchLines(center: Point, radius: number, gap: number): Array<[number, number, number, number]> {
+  const pts = hexPoints({ x: 0, y: 0 }, radius);
+  const lines: Array<[number, number, number, number]> = [];
+  // Every line is x + y = c; it crosses the outline of the hex at exactly two points.
+  for (let c = -radius * 1.4 + gap / 2; c < radius * 1.4; c += gap) {
+    const hits: Point[] = [];
+    for (let i = 0; i < 12; i += 2) {
+      const [ax, ay, bx, by] = [pts[i], pts[i + 1], pts[(i + 2) % 12], pts[(i + 3) % 12]];
+      const t = (c - ax - ay) / (bx - ax + by - ay);
+      if (t >= 0 && t < 1) hits.push({ x: center.x + ax + (bx - ax) * t, y: center.y + ay + (by - ay) * t });
+    }
+    if (hits.length === 2) lines.push([hits[0].x, hits[0].y, hits[1].x, hits[1].y]);
+  }
+  return lines;
+}
+
 /**
  * Nearest hex to a canvas point, or null when the point is outside every hex.
  * Pass `inside` to also reject hexes that are not part of the board.

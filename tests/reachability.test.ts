@@ -106,16 +106,19 @@ describe('0x0D bounces only enemies that were pushed onto it', () => {
 
   test('walking across it is free', () => {
     const c = start('OP-018', { q: 1, r: 0 }, { q: -2, r: 0 });
-    internals(c).rng.float = () => 0.99;
+    c.takeEvents();
     c.endTurn();
-    expect(grid.distance(c.snapshot().enemy.position, { q: 1, r: 0 })).toBe(2);
+    const steps = c.takeEvents().flatMap((e) => (e.type === 'move' && e.target === 'e1' ? [e] : []));
+    expect(steps.some((e) => e.path.some((p) => sameHex(p, { q: -1, r: 0 })))).toBe(true);
+    expect(steps.every((e) => e.how === 'step')).toBe(true);
+    expect(grid.distance(c.snapshot().enemy.position, { q: 1, r: 0 })).toBe(1);
   });
 
   test('a push onto it still bounces one hex further', () => {
     const push = 'OP-036';
-    const c = start(push, { q: 0, r: 1 }, { q: -1, r: 1 });
+    const c = start(push, { q: -1, r: 2 }, { q: -1, r: 1 });
     c.playCard(push, { q: -1, r: 1 });
     expect(c.snapshot().log.join('|')).toContain('Field 0x0D CR');
-    expect(grid.distance(c.snapshot().enemy.position, { q: 0, r: 1 })).toBe(3);
+    expect(c.snapshot().enemy.position).toEqual({ q: -1, r: -1 });
   });
 });

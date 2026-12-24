@@ -17,15 +17,27 @@ export function isRngState(raw: unknown): raw is RngState {
 }
 
 export class RNG {
-  private readonly generator: seedrandom.StatefulPRNG<seedrandom.State.Arc4>;
+  private readonly seed: string;
+
+  /** Set until the first number is drawn: most copies of a fight never need any. Never changed in place. */
+  private resting: RngState | null;
+
+  private generator: seedrandom.StatefulPRNG<seedrandom.State.Arc4> | null = null;
 
   /** With `state`, the generator continues exactly where that state was taken; the seed is ignored. */
   constructor(seed: string, state?: RngState) {
-    this.generator = seedrandom(seed, { state: state ?? true });
+    this.seed = seed;
+    this.resting = state ? { ...state, S: [...state.S] } : null;
+  }
+
+  private get active(): seedrandom.StatefulPRNG<seedrandom.State.Arc4> {
+    this.generator ??= seedrandom(this.seed, { state: this.resting ?? true });
+    this.resting = null;
+    return this.generator;
   }
 
   getState(): RngState {
-    const { i, j, S } = this.generator.state();
+    const { i, j, S } = this.resting ?? this.active.state();
     return { i, j, S: [...S] };
   }
 
@@ -34,7 +46,7 @@ export class RNG {
   }
 
   float(): number {
-    return this.generator();
+    return this.active();
   }
 
   int(min: number, max: number): number {

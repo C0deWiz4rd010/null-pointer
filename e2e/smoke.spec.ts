@@ -276,7 +276,7 @@ test('after playing a focused card, focus moves to the next copy of it', async (
 });
 
 interface Hook {
-  combat: { snapshot: () => { round: number; hand: unknown[]; enemies: Array<{ hp: number; position: { q: number; r: number } }>; combatOutcome: string } };
+  combat: { snapshot: () => { round: number; hand: unknown[]; player: { position: { q: number; r: number } }; enemies: Array<{ hp: number; position: { q: number; r: number } }>; combatOutcome: string } };
   playback: { active: boolean };
   appState: string;
 }
@@ -378,4 +378,29 @@ test('the web app manifest is served and valid', async ({ page, request, baseURL
   const manifest = await response.json();
   expect(manifest.name).toBe('NULL_POINTER');
   expect(manifest.icons.length).toBeGreaterThanOrEqual(3);
+});
+
+test('step with the mouse or arrow keys, take it back, step again', async ({ page }) => {
+  await startRun(page);
+  await page.locator('.tutorial-actions .action-button:not(.primary)').click();
+  const pos = () => hook(page, (np) => JSON.stringify(np.combat.snapshot().player.position));
+  const start = await pos();
+  const undo = page.locator('[data-focus-key="undo"]');
+  await expect(undo).toBeDisabled();
+
+  await page.keyboard.press('ArrowUp'); // the cursor appears on the player ...
+  await page.keyboard.press('ArrowUp'); // ... and moves on
+  await expect(page.locator('#np-tooltip')).toContainText('Step here for free');
+  await page.keyboard.press('Enter');
+  await expect.poll(pos).not.toBe(start);
+  await undo.click();
+  await expect.poll(pos).toBe(start);
+
+  const target = await page.evaluate(() => {
+    const np = (window as unknown as { __np: { combat: { snapshot: () => { stepTargets: Array<{ q: number; r: number }> } }; renderer: { hexToClient: (h: unknown) => { x: number; y: number } } } }).__np;
+    return np.renderer.hexToClient(np.combat.snapshot().stepTargets[0]);
+  });
+  await page.mouse.click(target.x, target.y);
+  await expect.poll(pos).not.toBe(start);
+  await expect(page.locator('.end-turn-cost')).toHaveText(/lose \d+ HP|No damage|LETHAL/);
 });

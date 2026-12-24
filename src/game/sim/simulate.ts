@@ -2,6 +2,7 @@ import type { CardDefinition } from '../cards/types';
 import { CombatSystem, type CombatSnapshot } from '../combat/CombatSystem';
 import { MODULES } from '../run/modules';
 import { sameHex } from '../grid/HexGrid';
+import { playRoundByPosition } from './positionBot';
 
 export interface RunResult {
   moduleId: string;
@@ -13,7 +14,12 @@ export interface RunResult {
   rounds: number[];
   /** HP lost per encounter (including the fatal one). */
   hpLost: number[];
+  /** Enemy actions aimed at the player, and how many of them found nobody. */
+  aimed: number;
+  missed: number;
 }
+
+export type BotKind = 'greedy' | 'position';
 
 export interface ModuleSummary {
   moduleId: string;
@@ -22,6 +28,8 @@ export interface ModuleSummary {
   avgCleared: number;
   avgRounds: number;
   avgHpLostPerFight: number;
+  /** Share of enemy actions the player got out of the way of. */
+  dodged: number;
 }
 
 const MAX_ROUNDS = 40;
@@ -42,54 +50,60 @@ function cardValue(card: CardDefinition): number {
   return v / Math.max(1, card.cost);
 }
 
-/** Plays one combat greedily. Returns the combat outcome. */
-export function playCombat(combat: CombatSystem, onTurn?: TurnObserver): void {
+/** Plays the best-valued cards at the main enemy and ignores the board. */
+function playRoundGreedily(combat: CombatSystem): void {
+  let progress = true;
+  while (progress) {
+    progress = false;
+    const snap = combat.snapshot();
+    if (snap.combatOutcome !== 'ongoing') return;
+    const boss = snap.enemy.hp > 0 ? snap.enemy : snap.enemies.find((e) => e.hp > 0)!;
+    const hurt = snap.player.hp < snap.player.maxHp * 0.5;
+    const hand = [...snap.hand].sort((a, b) => {
+      const ba = hurt && a.effects.some((e) => e.type === 'armor' || e.type === 'heal') ? 100 : 0;
+      const bb = hurt && b.effects.some((e) => e.type === 'armor' || e.type === 'heal') ? 100 : 0;
+      return bb + cardValue(b) - (ba + cardValue(a));
+    });
+    const dist = snap.grid.distance(snap.player.position, boss.position);
+    const canStrike = hand.some((c) => {
+      if (c.target !== 'enemy' && c.target !== 'aoe') return false;
+      const r = c.range ?? { min: 1, max: 1 };
+      return snap.playability[c.id]?.canPlay && dist >= r.min && dist <= r.max;
+    });
+    for (const card of hand) {
+      if (!snap.playability[card.id]?.canPlay) continue;
+      combat.selectCard(card.id);
+      const targets = combat.snapshot().validTargetHexes;
+      const needsTarget = card.target === 'enemy' || card.target === 'aoe' || card.effects.some((e) => e.type === 'moveSelf');
+      let hex = undefined;
+      if (needsTarget) {
+        if (targets.length === 0) continue;
+        if (card.effects.some((e) => e.type === 'moveSelf')) {
+          // Only move when out of melee reach; step toward the boss.
+          if (canStrike || dist <= 1) continue;
+          hex = [...targets].sort((a, b) => snap.grid.distance(a, boss.position) - snap.grid.distance(b, boss.position))[0];
+        } else {
+          hex = targets.find((t) => sameHex(t, boss.position)) ?? targets[0];
+        }
+      }
+      const before = snap.runStats.totalCardsPlayed;
+      combat.playCard(card.uid, hex);
+      const after = combat.snapshot();
+      if (after.runStats.totalCardsPlayed !== before || after.combatOutcome !== 'ongoing') {
+        progress = true;
+        break;
+      }
+    }
+  }
+}
+
+/** Plays one combat to its end. */
+export function playCombat(combat: CombatSystem, onTurn?: TurnObserver, bot: BotKind = 'greedy'): void {
+  const playRound = bot === 'greedy' ? playRoundGreedily : playRoundByPosition;
   for (let guard = 0; guard < MAX_ROUNDS; guard += 1) {
     if (combat.snapshot().combatOutcome !== 'ongoing') return;
 
-    let progress = true;
-    while (progress) {
-      progress = false;
-      const snap = combat.snapshot();
-      if (snap.combatOutcome !== 'ongoing') return;
-      const boss = snap.enemy.hp > 0 ? snap.enemy : snap.enemies.find((e) => e.hp > 0)!;
-      const hurt = snap.player.hp < snap.player.maxHp * 0.5;
-      const hand = [...snap.hand].sort((a, b) => {
-        const ba = hurt && a.effects.some((e) => e.type === 'armor' || e.type === 'heal') ? 100 : 0;
-        const bb = hurt && b.effects.some((e) => e.type === 'armor' || e.type === 'heal') ? 100 : 0;
-        return bb + cardValue(b) - (ba + cardValue(a));
-      });
-      const dist = snap.grid.distance(snap.player.position, boss.position);
-      const canStrike = hand.some((c) => {
-        if (c.target !== 'enemy' && c.target !== 'aoe') return false;
-        const r = c.range ?? { min: 1, max: 1 };
-        return snap.playability[c.id]?.canPlay && dist >= r.min && dist <= r.max;
-      });
-      for (const card of hand) {
-        if (!snap.playability[card.id]?.canPlay) continue;
-        combat.selectCard(card.id);
-        const targets = combat.snapshot().validTargetHexes;
-        const needsTarget = card.target === 'enemy' || card.target === 'aoe' || card.effects.some((e) => e.type === 'moveSelf');
-        let hex = undefined;
-        if (needsTarget) {
-          if (targets.length === 0) continue;
-          if (card.effects.some((e) => e.type === 'moveSelf')) {
-            // Only move when out of melee reach; step toward the boss.
-            if (canStrike || dist <= 1) continue;
-            hex = [...targets].sort((a, b) => snap.grid.distance(a, boss.position) - snap.grid.distance(b, boss.position))[0];
-          } else {
-            hex = targets.find((t) => sameHex(t, boss.position)) ?? targets[0];
-          }
-        }
-        const before = snap.runStats.totalCardsPlayed;
-        combat.playCard(card.uid, hex);
-        const after = combat.snapshot();
-        if (after.runStats.totalCardsPlayed !== before || after.combatOutcome !== 'ongoing') {
-          progress = true;
-          break;
-        }
-      }
-    }
+    playRound(combat);
     const end = combat.snapshot();
     if (end.combatOutcome !== 'ongoing') return;
     onTurn?.(end);
@@ -133,16 +147,20 @@ function chooseNode(combat: CombatSystem): number {
   return elite >= 0 ? elite : 0;
 }
 
-export function simulateRun(moduleId: string, seed: string, onTurn?: TurnObserver, combat = new CombatSystem()): RunResult {
+export function simulateRun(moduleId: string, seed: string, onTurn?: TurnObserver, combat = new CombatSystem(), bot: BotKind = 'greedy'): RunResult {
   // Same order as the app, so a seed plays out the same way in both.
   combat.setSeed(seed);
   combat.setAscension(0);
   combat.selectModule(moduleId);
-  const result: RunResult = { moduleId, seed, won: false, cleared: 0, rounds: [], hpLost: [] };
+  const result: RunResult = { moduleId, seed, won: false, cleared: 0, rounds: [], hpLost: [], aimed: 0, missed: 0 };
 
   for (let guard = 0; guard < 40; guard += 1) {
     const startHp = combat.snapshot().player.hp;
-    playCombat(combat, onTurn);
+    playCombat(combat, onTurn, bot);
+    for (const event of combat.takeEvents()) {
+      if (event.type === 'action' && event.aimed) result.aimed += 1;
+      if (event.type === 'miss') result.missed += 1;
+    }
     const end = combat.snapshot();
     onTurn?.(end);
     result.hpLost.push(startHp - end.player.hp);
@@ -174,8 +192,9 @@ export function simulateRun(moduleId: string, seed: string, onTurn?: TurnObserve
   return result;
 }
 
-export function simulateModule(moduleId: string, runs: number, seedPrefix = 'sim'): ModuleSummary {
-  const results = Array.from({ length: runs }, (_, i) => simulateRun(moduleId, `${seedPrefix}-${moduleId}-${i}`));
+export function simulateModule(moduleId: string, runs: number, bot: BotKind = 'greedy', seedPrefix = 'sim'): ModuleSummary {
+  const results = Array.from({ length: runs }, (_, i) => simulateRun(moduleId, `${seedPrefix}-${moduleId}-${i}`, undefined, new CombatSystem(), bot));
+  const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
   const avg = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0);
   return {
     moduleId,
@@ -184,9 +203,10 @@ export function simulateModule(moduleId: string, runs: number, seedPrefix = 'sim
     avgCleared: avg(results.map((r) => r.cleared)),
     avgRounds: avg(results.flatMap((r) => r.rounds)),
     avgHpLostPerFight: avg(results.flatMap((r) => r.hpLost)),
+    dodged: sum(results.map((r) => r.missed)) / Math.max(1, sum(results.map((r) => r.aimed))),
   };
 }
 
-export function simulateAll(runs: number): ModuleSummary[] {
-  return MODULES.map((m) => simulateModule(m.id, runs));
+export function simulateAll(runs: number, bot: BotKind = 'greedy'): ModuleSummary[] {
+  return MODULES.map((m) => simulateModule(m.id, runs, bot));
 }
