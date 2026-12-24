@@ -302,7 +302,7 @@ test('any input skips the enemy turn and does nothing else', async ({ page }) =>
   for (const skip of ['e', 'click'] as const) {
     const round = await hook(page, (np) => np.combat.snapshot().round);
     await page.keyboard.press('e');
-    if (skip === 'click') await page.locator('.hand-actions .action-button.primary').click({ force: true });
+    if (skip === 'click') await page.locator('.end-turn').click({ force: true });
     else await page.keyboard.press(skip);
     expect(await hook(page, (np) => np.playback.active)).toBe(false);
     expect(await hook(page, (np) => np.combat.snapshot().round)).toBe(round + 1);

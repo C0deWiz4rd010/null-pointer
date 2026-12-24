@@ -871,6 +871,7 @@ button[data-gloss], button[data-tip], button [data-gloss] { cursor: pointer; }
   .hp-line .icon { font-size: 1.05rem; }
   .hp-line strong { font-size: 1.5rem; }
   .stat-card .bar { margin: 2px 0 0 -48px; height: 8px; }
+  .intent-label { display: none; }
   [data-text='large'] .intent-text, [data-text='large'] .status-cpu { display: none; }
   .end-turn-label { white-space: nowrap; }
   .field-note { margin-left: 6px; padding: 4px 8px; font-size: 0.76rem; line-height: 1.25; }

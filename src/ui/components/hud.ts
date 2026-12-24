@@ -113,6 +113,8 @@ export function buildLog(lines: string[]): HTMLElement {
 function enemyPanel(enemy: Fighter, intent: CombatSnapshot['intents'][number] | undefined, acting: boolean, draining: boolean): HTMLElement {
   const { kind = 'idle', aim = null, lands = false, total = 0, net = 0 } = intent ?? {};
   const text = intent ? describePlan(intent) : '…';
+  // Phones leave out the name of the action where its effect follows.
+  const named = text.includes(': ') ? intent?.label : undefined;
   const misses = aim !== null && !lands;
   // Burn and the like get through armor.
   const effects = intent?.steps.some((step) => step.type !== 'attack' && isHostile(step));
@@ -123,7 +125,7 @@ function enemyPanel(enemy: Fighter, intent: CombatSnapshot['intents'][number] | 
     h('div', { class: 'intent-body' },
       h('div', { class: 'intent-head' }, h('h3', { class: 'fighter-name', text: enemy.name }), enemy.phaseTwo && h('span', { class: 'phase-two-badge', dataset: { gloss: 'phase2' }, text: t('hud.phase2') }), h('span', { class: 'intent-hp', text: `${enemy.hp}/${enemy.maxHp}` })),
       healthBar(enemy, 'enemy'),
-      h('div', { class: 'intent-plan' }, icon(kind, 'intent-icon'), h('span', { class: 'intent-text', text }), result && h('strong', { class: 'intent-result', text: result }))),
+      h('div', { class: 'intent-plan' }, icon(kind, 'intent-icon'), h('span', { class: 'intent-text' }, named && h('span', { class: 'intent-label', text: `${named}: ` }), named ? text.slice(named.length + 2) : text), result && h('strong', { class: 'intent-result', text: result }))),
     attachments(enemy, draining || enemy.cpu < enemy.cpuMax));
 }
 
