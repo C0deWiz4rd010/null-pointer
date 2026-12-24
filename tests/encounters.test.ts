@@ -205,8 +205,8 @@ describe('watchdog.d', () => {
   test('halves blows on the enemy next to it, and only there', () => {
     const [near, far] = [strike(at(1, 0)), strike(at(0, -2))];
     expect(near.lost).toBe(Math.ceil(far.lost / 2));
-    expect(near.c.snapshot().guarded).toEqual(['e1']);
-    expect(far.c.snapshot().guarded).toEqual([]);
+    expect(near.c.snapshot().guarded).toEqual({ e1: 50 });
+    expect(far.c.snapshot().guarded).toEqual({});
   });
 
   test('does not protect itself, nor from burn, nor once it is dead', () => {
@@ -224,6 +224,6 @@ describe('watchdog.d', () => {
   test('runs back to whom it protects', () => {
     const c = group(['cron-d', 'watchdog-d'], (s) => { s.player.position = at(0, 2); s.enemies[0].position = at(0, -2); s.enemies[1].position = at(-2, 2); s.enemies[0].statuses = [{ kind: 'root', value: 1, duration: 9 }]; });
     for (let i = 0; i < 3; i += 1) c.endTurn();
-    expect(c.snapshot().guarded).toEqual(['e1']);
+    expect(c.snapshot().guarded).toEqual({ e1: 50 });
   });
 });

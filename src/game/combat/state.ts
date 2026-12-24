@@ -109,6 +109,10 @@ export interface CombatState {
   zones: readonly FieldCellDef[];
   /** Hexes nobody can enter; they also stop shoves and lines of fire. */
   walls: readonly HexPos[];
+  /** The part of `walls` where the board broke away. */
+  holes: readonly HexPos[];
+  /** This hex breaks away at the end of the round. */
+  falling: HexPos | null;
   round: number;
   drawPile: DeckCard[];
   discardPile: DeckCard[];

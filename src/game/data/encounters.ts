@@ -45,7 +45,7 @@ export const ENCOUNTERS: readonly Encounter[] = [
   { id: 'machine-guard', tier: 'elite', acts: [0, 1, 2], members: [{ id: 'mcelog' }, { id: 'watchdog-d', at: [0, -1] }] },
   // One boss per act.
   { id: 'boss-gc', tier: 'boss', acts: [0], members: [{ id: 'gc-daemon' }, { id: 'proc-leak' }] },
-  { id: 'boss-systemd', tier: 'boss', acts: [1], members: [{ id: 'systemd' }, { id: 'zombie-proc' }] },
+  { id: 'boss-systemd', tier: 'boss', acts: [1], members: [{ id: 'systemd' }, { id: 'service', at: [-1, -1] }, { id: 'service', at: [2, -2] }] },
   { id: 'boss-panic', tier: 'boss', acts: [2], members: [{ id: 'kernel-panic' }, { id: 'zombie-proc' }] },
 ];
 

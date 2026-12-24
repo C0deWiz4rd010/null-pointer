@@ -66,16 +66,16 @@ function healthBar(fighter: Fighter, tone: 'player' | 'enemy'): HTMLElement {
     h('div', { class: `bar-fill ${tone}${percent < 25 ? ' low-hp' : ''}`, style: { width: `${percent}%` } }));
 }
 
-const ROLE_ICON: Record<EnemyRole, IconName> = { leak: 'floor', revive: 'undo', fork: 'summon', guard: 'defend' };
+const ROLE_ICON: Record<EnemyRole, IconName> = { leak: 'floor', revive: 'undo', fork: 'summon', guard: 'defend', service: 'settings' };
 
 /** What a small enemy does besides its attack, and whether a guard protects this one. */
-function roleChips(enemy: Fighter, guarded: boolean): HTMLElement[] {
+function roleChips(enemy: Fighter, guarded: number): HTMLElement[] {
   const { role } = templateOf(enemy.id);
   // Phones show the short form.
   const chip = (gloss: EnemyRole, text: string, short = '', tone = 'role') => h('span', { class: `status-chip status-${tone}`, tabIndex: 0, dataset: { gloss }, aria: { label: text } },
     icon(ROLE_ICON[gloss]), h('span', { class: 'chip-long', text }), h('span', { class: 'chip-short', text: short }));
   return [
-    ...(guarded ? [chip('guard', t('role.guarded'), '½', 'guarded')] : []),
+    ...(guarded ? [chip(enemy.id === 'systemd' ? 'service' : 'guard', t('role.guarded', { n: guarded }), `-${guarded} %`, 'guarded')] : []),
     ...(role ? [chip(role, role === 'fork' ? (enemy.timer ? t('role.fork', { n: enemy.timer }) : t('role.forkNow')) : t(`role.${role}`), role === 'fork' ? String(enemy.timer ?? '') : '')] : []),
   ];
 }
@@ -125,7 +125,7 @@ export function buildLog(lines: string[]): HTMLElement {
 }
 
 /** One enemy with what it announces. `draining`: a card in hand takes CPU away, so the player needs to see it. */
-function enemyPanel(enemy: Fighter, intent: CombatSnapshot['intents'][number] | undefined, acting: boolean, draining: boolean, guarded: boolean): HTMLElement {
+function enemyPanel(enemy: Fighter, intent: CombatSnapshot['intents'][number] | undefined, acting: boolean, draining: boolean, guarded: number): HTMLElement {
   const { kind = 'idle', aim = null, lands = false, total = 0, net = 0 } = intent ?? {};
   const text = intent ? describePlan(intent) : '…';
   // Phones leave out the name of the action where its effect follows.
@@ -148,7 +148,7 @@ function enemyPanel(enemy: Fighter, intent: CombatSnapshot['intents'][number] | 
 export const returning = (snap: CombatSnapshot): Fighter[] => (snap.combatOutcome === 'ongoing' ? snap.enemies.filter((e) => e.hp <= 0 && e.timer !== null) : []);
 
 function returningPanel(enemy: Fighter): HTMLElement {
-  return h('article', { class: 'intent intent-idle intent-down', tabIndex: 0, dataset: { gloss: 'revive' }, aria: { label: t('hud.returnsAria', { name: enemy.name, n: enemy.timer ?? 0 }) } },
+  return h('article', { class: 'intent intent-idle intent-down', tabIndex: 0, dataset: { gloss: templateOf(enemy.id).role ?? 'revive' }, aria: { label: t('hud.returnsAria', { name: enemy.name, n: enemy.timer ?? 0 }) } },
     figure(enemy.id, 'portrait'),
     h('div', { class: 'intent-head' }, h('h3', { class: 'fighter-name', text: enemy.name }), h('span', { class: 'intent-hp', text: t('hud.returns', { n: enemy.timer ?? 0 }) })));
 }
@@ -157,7 +157,7 @@ function returningPanel(enemy: Fighter): HTMLElement {
 export function buildBoardOverlay(snap: CombatSnapshot, acting: string | null = null): HTMLElement[] {
   const draining = snap.hand.some((card) => card.effects.some((e) => e.type === 'enemyCpuLoss'));
   return [
-    ...snap.enemies.filter((e) => e.hp > 0).map((e) => enemyPanel(e, snap.intents.find((i) => i.uid === e.uid), e.uid === acting, draining, snap.guarded.includes(e.uid))),
+    ...snap.enemies.filter((e) => e.hp > 0).map((e) => enemyPanel(e, snap.intents.find((i) => i.uid === e.uid), e.uid === acting, draining, snap.guarded[e.uid] ?? 0)),
     ...returning(snap).map(returningPanel),
   ];
 }

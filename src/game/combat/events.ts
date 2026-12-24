@@ -54,8 +54,8 @@ export type EventBody =
   /** A fighter entered (or started its turn on) a special hex. */
   | { type: 'field'; target: string; address: FieldAddress }
   | { type: 'phase'; target: string }
-  /** The countdown of an enemy changed. */
-  | { type: 'timer'; target: string; rounds: number }
+  /** The countdown of an enemy changed, or ended for good (null). */
+  | { type: 'timer'; target: string; rounds: number | null }
   /** Somebody appears on the board: a copy, or a dead enemy that stands up again under its old uid. */
   | { type: 'spawn'; target: string; how: 'fork' | 'revive'; fighter: FighterState }
   | { type: 'death'; target: string; at: HexPos }
@@ -65,8 +65,8 @@ export type EventBody =
   | { type: 'ability'; moduleId: string }
   /** The DROP rules on the board changed. */
   | { type: 'drops'; drops: HexPos[] }
-  /** Special hexes or walls changed; both lists are the new totals. */
-  | { type: 'board'; zones: readonly FieldCellDef[]; walls: readonly HexPos[] }
+  /** Special hexes, walls or holes changed; all lists are the new totals. */
+  | { type: 'board'; zones: readonly FieldCellDef[]; walls: readonly HexPos[]; holes: readonly HexPos[]; falling: HexPos | null }
   /** The player's next round begins: the player's CPU refills and armor drops to `armorKept` at most. */
   | { type: 'round'; round: number; armorKept: number }
   | { type: 'end'; outcome: 'victory' | 'defeat' };
@@ -81,7 +81,7 @@ export type GameEvent = EventBody & {
 export type GameEventOf<T extends EventBody['type']> = Extract<GameEvent, { type: T }>;
 
 /** The part of the combat state that events describe. */
-export type EventView = Pick<CombatState, 'player' | 'enemies' | 'round' | 'drawPile' | 'hand' | 'discardPile' | 'plans' | 'drops' | 'zones' | 'walls'>;
+export type EventView = Pick<CombatState, 'player' | 'enemies' | 'round' | 'drawPile' | 'hand' | 'discardPile' | 'plans' | 'drops' | 'zones' | 'walls' | 'holes' | 'falling'>;
 
 export function findFighter(view: EventView, uid: string): FighterState {
   const found = uid === view.player.uid ? view.player : view.enemies.find((e) => e.uid === uid);
@@ -145,7 +145,7 @@ export function applyEvent(view: EventView, event: EventBody): void {
     }
     case 'statuses': findFighter(view, event.target).statuses = event.statuses.map((s) => ({ ...s })); break;
     case 'plan': view.plans = { ...view.plans, [event.target]: event.plan }; break;
-    case 'board': view.zones = event.zones; view.walls = event.walls; break;
+    case 'board': view.zones = event.zones; view.walls = event.walls; view.holes = event.holes; view.falling = event.falling; break;
     case 'drops': view.drops = event.drops; break;
     case 'phase': findFighter(view, event.target).phaseTwo = true; break;
     case 'action': if (event.advances) findFighter(view, event.target).patternStep += 1; break;

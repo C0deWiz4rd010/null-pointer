@@ -908,7 +908,10 @@ button[data-gloss], button[data-tip], button [data-gloss] { cursor: pointer; }
   .is-crowded .intent-body { grid-template-columns: minmax(0, 1fr) auto; }
   .is-crowded .intent-body > .intent-head, .is-crowded .intent .bar { grid-column: 1; }
   .is-crowded .intent-plan { grid-area: 1 / 2 / span 2 / 3; flex-wrap: nowrap; }
-  .is-crowded .intent-text, .is-crowded .status-cpu { display: none; }
+  .is-crowded .intent-text, .is-crowded .status-cpu, .is-crowded .phase-two-badge { display: none; }
+  .is-crowded .intent-p2 .fighter-name { color: #ff8f77; }
+  .is-crowded .intent-result { font-size: 0.86rem; white-space: nowrap; }
+  .is-crowded .intent-debuff .intent-result { display: none; }
   .is-crowded .intent-down .portrait { height: 24px; }
   .log { display: none; }
   .log-open .log { display: block; left: 16px; bottom: calc(342px + var(--more) * 90px); }
@@ -985,7 +988,10 @@ button[data-gloss], button[data-tip], button [data-gloss] { cursor: pointer; }
   .is-crowded .intent-body { grid-template-columns: minmax(0, 1fr) auto; }
   .is-crowded .intent-body > .intent-head, .is-crowded .intent .bar { grid-column: 1; }
   .is-crowded .intent-plan { grid-area: 1 / 2 / span 2 / 3; flex-wrap: nowrap; }
-  .is-crowded .intent-text, .is-crowded .status-cpu { display: none; }
+  .is-crowded .intent-text, .is-crowded .status-cpu, .is-crowded .phase-two-badge { display: none; }
+  .is-crowded .intent-p2 .fighter-name { color: #ff8f77; }
+  .is-crowded .intent-result { font-size: 0.86rem; white-space: nowrap; }
+  .is-crowded .intent-debuff .intent-result { display: none; }
   .is-crowded .intent-down .portrait { height: 24px; }
   .log-open .log { display: block; left: 180px; bottom: 112px; }
 

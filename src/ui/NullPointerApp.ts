@@ -22,7 +22,7 @@ import {
   type RunRecord,
 } from '../game/meta/Meta';
 import { SaveService, browserStorage } from '../game/meta/SaveService';
-import { templateOf } from '../game/combat/enemies';
+import { FALL_DAMAGE, templateOf } from '../game/combat/enemies';
 import { DROP_DAMAGE } from '../game/modules/moduleKits';
 import { sameHex, type HexPos } from '../game/grid/HexGrid';
 import { detectLang, getLang, setLang, t, type Lang } from '../i18n';
@@ -779,16 +779,18 @@ export class NullPointerApp {
       lines.push(`${fighterArchetype(e)}. ${t('tip.stats', { hp: e.hp, max: e.maxHp, armor: e.armor, cpu: e.cpu, cpuMax: e.cpuMax })}`);
       lines.push(t('tip.next', { intent: intentText(snap, e.uid) }));
       const { role } = templateOf(e.id);
-      if (snap.guarded.includes(e.uid)) lines.push(t('role.guarded'));
+      if (snap.guarded[e.uid]) lines.push(t('role.guarded', { n: snap.guarded[e.uid] }));
       if (role) lines.push(t(`gl.${role}.text`));
       for (const s of e.statuses) lines.push(t('tip.status', { kind: statusName(s.kind), value: s.value, turns: s.duration }));
     }
     for (const down of returning(snap).filter((en) => sameHex(en.position, hex))) lines.push(t('tip.returns', { name: down.name, n: down.timer ?? 0 }));
     const field = snap.fieldCells.find((fc) => sameHex(fc.pos, hex));
     if (snap.drops.some((drop) => sameHex(drop, hex))) lines.push(t('tip.drop', { n: DROP_DAMAGE }));
+    if (snap.falling && sameHex(snap.falling, hex)) lines.push(t('tip.falling', { n: FALL_DAMAGE }));
     if (snap.grid.isWall(hex)) {
-      title = t('tip.wallTitle');
-      lines.push(t('tip.wall'));
+      const hole = snap.holes.some((h2) => sameHex(h2, hex));
+      title = t(hole ? 'tip.holeTitle' : 'tip.wallTitle');
+      lines.push(t(hole ? 'tip.hole' : 'tip.wall'));
     }
     if (field) {
       if (lines.length === action.length) title = t('tip.field', { address: field.address });
@@ -1147,7 +1149,7 @@ export class NullPointerApp {
       this.prevRound = snap.round;
       showRoundBanner(this.shell, snap.round);
       soundSystem.play('roundStart');
-      this.announcer.say(t('say.round', { n: snap.round, intents: snap.intents.map((i) => intentText(snap, i.uid)).join('. ') }));
+      this.announcer.say(t('say.round', { n: snap.round, intents: [...snap.intents.map((i) => intentText(snap, i.uid)), ...(snap.falling ? [t('say.falling')] : [])].join('. ') }));
     }
 
     // Deaths

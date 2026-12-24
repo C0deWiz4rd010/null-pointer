@@ -3,8 +3,11 @@ import type { HexPos } from '../grid/HexGrid';
 
 export type EnemyTier = 'normal' | 'elite' | 'boss';
 
-/** Marked hexes of an attack: the player's hex, that plus its neighbours, a row, a cone, or all hexes around the enemy. */
-export type AttackShape = 'hex' | 'blast' | 'line' | 'cone' | 'ring';
+/**
+ * Marked hexes of an attack: the player's hex, that plus its neighbours, a line from the enemy, a cone,
+ * all hexes around the enemy, or one or two whole rows of the board through the player.
+ */
+export type AttackShape = 'hex' | 'blast' | 'line' | 'cone' | 'ring' | 'row' | 'cross';
 
 export type EnemyBehavior = 'scheduler' | 'sentinel' | 'collector' | 'panicker' | 'minion' | 'pattern';
 
@@ -37,9 +40,10 @@ export interface EnemyAction {
 
 /**
  * What a small enemy does besides its attack. `leak`: leaves 0x00 behind where it walks; `revive`:
- * stands up again while others fight on; `fork`: copies itself; `guard`: halves blows on its neighbours.
+ * stands up again while others fight on; `fork`: copies itself; `guard`: halves blows on its neighbours; `service`:
+ * every living one takes a part of the blows on `systemd`, which restarts them in phase two.
  */
-export type EnemyRole = 'leak' | 'revive' | 'fork' | 'guard';
+export type EnemyRole = 'leak' | 'revive' | 'fork' | 'guard' | 'service';
 
 export interface EnemyTemplate {
   id: string;
@@ -85,6 +89,12 @@ export const FORK_ROUNDS = 3;
 export const MAX_FORKS = 3;
 /** Share of a blow that still gets through to a neighbour of a `guard`. */
 export const GUARD_SHARE = 0.5;
+/** What each living unit takes off a blow on `systemd`, and the rounds one restart takes in phase two. */
+export const SERVICE_SHARE = 0.25;
+export const RESTART_ROUNDS = 3;
+/** `kernel.panic` in phase two: one hex at the edge breaks away each round until this many are left. */
+export const LAST_HEXES = 9;
+export const FALL_DAMAGE = 10;
 
 /** Minions. The first entry is the default (used outside runs and in tests). */
 export const MINIONS: EnemyTemplate[] = [
@@ -143,6 +153,20 @@ export const MINIONS: EnemyTemplate[] = [
     phase2Intro: '',
     minion: { dmg: 4, dmgP2: 6, cpu: 2, verb: 'bite' },
     role: 'guard',
+  },
+  {
+    id: 'service',
+    name: '*.service',
+    archetype: 'supervised unit',
+    hp: 24,
+    cpu: 3,
+    position: { q: -1, r: -1 },
+    behavior: 'minion',
+    tier: 'normal',
+    intro: '',
+    phase2Intro: '',
+    minion: { dmg: 3, dmgP2: 4, cpu: 2, verb: 'exec' },
+    role: 'service',
   },
 ];
 
@@ -302,7 +326,7 @@ export const PATTERN_ENEMIES: EnemyTemplate[] = [
     tier: 'boss',
     range: 2,
     intro: 'systemd PID 1 :: it manages every process. Including you.',
-    phase2Intro: 'PHASE 2 :: systemd enters rescue.target — all units hostile!',
+    phase2Intro: 'PHASE 2 :: systemd enters rescue.target — failed units restart!',
     pattern: [
       { kind: 'attack', label: 'START_UNIT', dmg: 8, cpu: 3 },
       { kind: 'armor', label: 'TARGET_REACHED', armor: 10 },
@@ -356,7 +380,7 @@ export const SCRIPTED_ENEMIES: EnemyTemplate[] = [
     tier: 'boss',
     act: 2,
     intro: 'gc.daemon online :: sweeping all allocated stack memory.',
-    phase2Intro: 'PHASE 2 :: gc.daemon frenzied — corrupting your hand!',
+    phase2Intro: 'PHASE 2 :: gc.daemon frenzied — two rows per sweep!',
   },
   {
     id: 'kernel-panic',
@@ -369,7 +393,7 @@ export const SCRIPTED_ENEMIES: EnemyTemplate[] = [
     tier: 'boss',
     act: 2,
     intro: 'kernel.panic triggered :: BSOD sequence initiated. FINAL BOSS.',
-    phase2Intro: 'PHASE 2 :: kernel.panic BERSERK — damage escalation doubled!',
+    phase2Intro: 'PHASE 2 :: kernel.panic BERSERK — the board falls apart!',
   },
 ];
 

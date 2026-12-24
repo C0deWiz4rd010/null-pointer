@@ -274,12 +274,16 @@ export const en = {
   'plan.aim.cone': 'marked cone',
   'plan.aim.ring': 'every hex around it',
   'plan.fork': 'copies itself',
+  'plan.wipe': 'frees the fields',
+  'plan.aim.row': 'whole marked row',
+  'plan.aim.cross': 'two marked rows',
   'role.leak': 'Leaks 0x00',
   'role.revive': 'Comes back',
   'role.fork': 'Copy in {n}',
   'role.forkNow': 'Copies itself now',
   'role.guard': 'Guard',
-  'role.guarded': 'Half damage',
+  'role.guarded': '−{n}% damage',
+  'role.service': 'Supports systemd',
 
   // ── Hand and cards ─────────────────────────────────────────────────────────
   'hand.cancel': 'Cancel [Esc]',
@@ -366,6 +370,7 @@ export const en = {
   'say.language': 'Language: {lang}.',
   'say.copied': '{name} copied itself.',
   'say.revived': '{name} stands up again.',
+  'say.falling': 'A hex at the edge breaks away at the end of this round.',
   'tip.hex': 'Hex {q},{r}',
   'tip.field': 'Field {address}',
   'tip.stats': 'HP {hp}/{max}, armor {armor}, CPU {cpu}/{cpuMax}.',
@@ -385,6 +390,9 @@ export const en = {
   'tip.next': 'Next: {intent}',
   'tip.status': '{kind} {value}, {turns} left',
   'tip.returns': '{name} stands up again here in {n} rounds.',
+  'tip.falling': 'Breaks away at the end of the round: {n} damage to whoever stands here.',
+  'tip.holeTitle': 'Hole',
+  'tip.hole': 'The board broke away here. Nobody can enter.',
 
   // ── Tutorial ───────────────────────────────────────────────────────────────
   'tut.count': 'TUTORIAL {n}/{total}',
@@ -473,6 +481,8 @@ export const en = {
   'gl.fork.text': 'Every three rounds it puts a copy with its current HP next to itself, until three are alive. Hurt it first and the copies are weak. Copies bring no reward.',
   'gl.guard.title': 'Guard',
   'gl.guard.text': 'Enemies on the hexes next to a guard take only half damage from every blow. Shove or pull one of them away, lure the guard out, or take it down first. Burn is not affected.',
+  'gl.service.title': 'Unit of systemd',
+  'gl.service.text': 'While it lives, every blow on systemd does 25% less damage. In phase 2 systemd restarts a fallen unit every three rounds.',
   // Regular expressions (as strings) that find each keyword in card text. Order matters: longer phrases first.
   'kw.shieldbreak': '\\bshield[ -]?break\\b',
   'kw.vulnerable': '\\bvulnerable\\b',

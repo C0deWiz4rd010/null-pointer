@@ -5,7 +5,7 @@ import { getLang, t, type I18nKey } from '../i18n';
 export const GLOSSARY_KEYS = [
   'cpu', 'armor', 'hp', 'burn', 'root', 'vulnerable', 'regen', 'shieldbreak', 'stack', 'exhaust', 'draw',
   'drain', 'push', 'pull', 'intent', 'phase2', 'chain', 'cycles', 'aoe', 'relic', 'field',
-  'leak', 'revive', 'fork', 'guard',
+  'leak', 'revive', 'fork', 'guard', 'service',
 ] as const;
 
 export type GlossaryKey = (typeof GLOSSARY_KEYS)[number];

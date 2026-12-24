@@ -200,6 +200,14 @@ export function hexLine(from: HexPos, to: HexPos, inside: (cell: HexPos) => bool
   return cells;
 }
 
+/** Whole rows of the board through `to`: the first along the way from `from`, then the next ones clockwise. */
+export function hexRows(grid: HexGrid, from: HexPos, to: HexPos, count: number): HexPos[] {
+  const { q, r } = pushDirection(from, to);
+  const first = DIRECTIONS.findIndex((d) => d.q === q && d.r === r);
+  const axes = Array.from({ length: count }, (_, i) => DIRECTIONS[(first + i) % 6]);
+  return grid.cells.filter((cell) => axes.some((d) => (cell.q - to.q) * d.r === (cell.r - to.r) * d.q));
+}
+
 /** The hex in front of `from` towards `to`, and the three behind it. Always contains a `to` within two hexes. */
 export function hexCone(from: HexPos, to: HexPos): HexPos[] {
   const dir = pushDirection(from, to);

@@ -171,7 +171,13 @@ export class EventEffects {
     });
   }
 
-  private board({ zones, walls }: GameEventOf<'board'>): void {
+  private board({ zones, walls, holes }: GameEventOf<'board'>): void {
+    for (const hole of holes.filter((h) => !this.snapshot?.holes.some((old) => sameHex(old, h)))) {
+      const at = axialToPixel(hole, this.layout);
+      this.effects.burst(at, COLOR.amber, 18, 160);
+      this.effects.ring(at, COLOR.danger, this.layout.radius, 0.9);
+      this.effects.shake(5);
+    }
     const { grid, fieldCells } = this.snapshot as CombatSnapshot;
     const address = (cell: HexPos, list: typeof fieldCells) => list.find((zone) => sameHex(zone.pos, cell))?.address;
     this.changed([...grid.cells, ...grid.walls].filter((cell) => address(cell, zones) !== address(cell, fieldCells)

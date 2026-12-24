@@ -1,5 +1,5 @@
 import type { StatusKind } from '../cards/types';
-import { hexCone, hexLine, sameHex, type HexGrid, type HexPos } from '../grid/HexGrid';
+import { hexCone, hexLine, hexRows, sameHex, type HexGrid, type HexPos } from '../grid/HexGrid';
 import { findMinion, templateOf, type AttackShape, type EnemyAction, type EnemyTemplate } from './enemies';
 import type { FighterState } from './state';
 
@@ -19,6 +19,8 @@ export type PlanStep =
     perStack?: number;
   }
   | { type: 'status'; status: StatusKind; value: number; duration: number }
+  /** Special hexes on the marked ones vanish, whoever stands there. */
+  | { type: 'wipe' }
   /** Puts a copy of itself on the next free hex. */
   | { type: 'fork' }
   /** `denied`: the enemy has shield break and will not get it. */
@@ -108,6 +110,8 @@ export function shapeCells(grid: HexGrid, shape: AttackShape, from: HexPos, to: 
     case 'blast': return [{ ...to }, ...grid.neighbors(to)];
     case 'ring': return grid.neighbors(from);
     case 'line': return hexLine(from, to, (cell) => grid.isInside(cell));
+    case 'row': return hexRows(grid, from, to, 1);
+    case 'cross': return hexRows(grid, from, to, 2);
     case 'cone': return hexCone(from, to).filter((cell) => grid.isInside(cell));
   }
 }
@@ -149,17 +153,18 @@ function planSentinel(ctx: PlanContext): EnemyPlan {
   ], { cpu: 3, aim: locked(ctx, 'cone') });
 }
 
-/** gc.daemon: sweeps the row the player stands in, hardest for stack entries that lie around. */
+/** gc.daemon: marks the whole row the player stands in (two in phase two) and empties it. Entries on the stack make it worse. */
 function planCollector(ctx: PlanContext): EnemyPlan {
   const { phaseTwo: p2 } = ctx;
-  if (distance(ctx) > 3) return approach(ctx);
   if (ctx.player.stackCount > 0 || ctx.round % 2 === 0) {
     return plan(ctx, 'GC_SWEEP', [
       { type: 'sweep' },
       { type: 'attack', damage: ctx.damage(p2 ? 9 : 7, 1, true), hits: 1, perStack: 1 },
+      { type: 'wipe' },
       ...(p2 ? [{ type: 'discard' } as const] : []),
-    ], { cpu: 5, aim: locked(ctx, 'line') });
+    ], { cpu: 5, aim: locked(ctx, p2 ? 'cross' : 'row') });
   }
+  if (distance(ctx) > 3) return approach(ctx);
   return plan(ctx, 'CORRUPT', [{ type: 'attack', damage: ctx.damage(4, 1, false), hits: 1 }, status('burn', p2 ? 3 : 2, 2)], { cpu: 2, aim: chase(2) });
 }
 
@@ -266,6 +271,7 @@ function stepText(step: PlanStep): string {
     case 'discard': return 'discard 1 card';
     case 'advance': return 'close distance';
     case 'fork': return 'copy itself';
+    case 'wipe': return 'free fields';
   }
 }
 

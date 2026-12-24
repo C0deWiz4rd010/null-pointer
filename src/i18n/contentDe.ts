@@ -270,6 +270,7 @@ export const contentDe: ContentDict = {
     'proc-leak': { archetype: 'verwaister Prozess', intro: '' },
     'zombie-proc': { archetype: 'Zombie-Prozess', intro: '' },
     'fork-bomb': { archetype: 'sich vermehrender Prozess', intro: '' },
+    service: { archetype: 'überwachte Einheit', intro: '' },
     'watchdog-d': { archetype: 'Prozesswächter', intro: '' },
     'ssh-agent': { archetype: 'Remote-Session-Broker', intro: 'ssh.agent verbunden :: leitet feindliche Zugangsdaten weiter.' },
     dockerd: { archetype: 'Container-Laufzeit', intro: 'dockerd erwacht :: kapselt alles ein, auch dich.' },
