@@ -12,7 +12,10 @@
     "typecheck": "tsc -b",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "check": "node scripts/check.mjs",
+    "bot": "vite-node tools/bot-report.ts",
+    "screens": "node scripts/screens.mjs"
   },
   "dependencies": {
     "@fontsource/fira-code": "^5.3.0",

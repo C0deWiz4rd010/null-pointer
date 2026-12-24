@@ -36,3 +36,6 @@ npm-debug.log*
 test-results/
 playwright-report/
 .claude/
+
+# Captured with npm run screens
+screenshots/
