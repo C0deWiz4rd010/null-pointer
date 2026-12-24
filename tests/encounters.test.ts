@@ -8,6 +8,7 @@ import { BOARDS } from '../src/game/data/boards';
 import { ENCOUNTERS } from '../src/game/data/encounters';
 import { sameHex, type HexPos } from '../src/game/grid/HexGrid';
 import { ACTS, generateRunPlan } from '../src/game/run/RunPlan';
+import { describePlan } from '../src/ui/engineText';
 
 const at = (q: number, r: number): HexPos => ({ q, r });
 
@@ -41,6 +42,15 @@ describe('encounters', () => {
       expect(known.find((e) => e.id === members[0].id)?.tier, id).toBe(tier);
     }
     expect(new Set(ENCOUNTERS.map((e) => e.members.length))).toEqual(new Set([1, 2, 3, 4]));
+  });
+
+  test('no floor offers the same group twice', () => {
+    for (let i = 0; i < 400; i += 1) {
+      for (const { nodes } of generateRunPlan(new RNG(`s${i}:plan`), ENCOUNTERS)) {
+        const ids = nodes.flatMap((n) => n.encounterId ?? []);
+        expect(new Set(ids).size, `s${i}`).toBe(ids.length);
+      }
+    }
   });
 
   test('every act has fights, elites and a boss, and run plans respect the acts', () => {
@@ -225,5 +235,44 @@ describe('watchdog.d', () => {
     const c = group(['cron-d', 'watchdog-d'], (s) => { s.player.position = at(0, 2); s.enemies[0].position = at(0, -2); s.enemies[1].position = at(-2, 2); s.enemies[0].statuses = [{ kind: 'root', value: 1, duration: 9 }]; });
     for (let i = 0; i < 3; i += 1) c.endTurn();
     expect(c.snapshot().guarded).toEqual({ e1: 50 });
+  });
+});
+
+describe('what groups announce', () => {
+  test('a destroyed fork.bomb has no countdown left, so nothing says it returns', () => {
+    const c = group(['ksoftirqd', 'fork-bomb'], (s) => {
+      s.player.position = at(0, 2);
+      s.enemies[0].position = at(0, -2);
+      Object.assign(s.enemies[1], { position: at(0, 1), hp: 1 });
+    });
+    c.playCard('OP-001', at(0, 1));
+    expect(c.snapshot().enemies[1]).toMatchObject({ hp: 0, timer: null });
+  });
+
+  test('marks count the vulnerable that an earlier enemy of the group adds', () => {
+    let checked = 0;
+    for (const board of BOARDS) {
+      const c = new CombatSystem({ seed: 'marks', encounterId: 'split-brain', boardId: board.id });
+      for (let i = 0; i < 6; i += 1) {
+        const state = c.capture();
+        state.run.moduleId = 'ext4';
+        state.combat.player.hp = state.combat.player.maxHp = 9999;
+        c.load(state);
+        const { intents, player } = c.snapshot();
+        for (const { aim, damageAt, lands, total } of intents) {
+          const mark = aim?.mode === 'locked' ? aim.cells.findIndex((cell) => sameHex(cell, player.position)) : -1;
+          if (mark === -1 || !lands || total === 0) continue;
+          expect(damageAt[mark], `${board.id} round ${i + 1}`).toBe(total);
+          checked += 1;
+        }
+        c.endTurn();
+      }
+    }
+    expect(checked).toBeGreaterThan(3);
+  });
+
+  test('a guard on its way back does not claim to come closer', () => {
+    const plan = { label: 'HEEL', kind: 'move', steps: [{ type: 'advance' }], aim: null, cpu: 0, starved: false, phaseTwo: false, advancesPattern: false } as const;
+    expect(describePlan(plan)).toBe('HEEL: runs back to its ward');
   });
 });

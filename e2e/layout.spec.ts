@@ -146,3 +146,81 @@ test('a raised card shows its whole text on a phone held sideways', async ({ pag
     }
   }
 });
+
+/** Fights a group of the given size: four different enemies and copies of the first ones. */
+async function crowd(page: Page, size: number): Promise<void> {
+  await page.evaluate((count) => {
+    interface Enemy { uid: string; position: { q: number; r: number } }
+    interface Hook { combat: { startCombatNode: (node: unknown, floor: number) => void; capture: () => { combat: { enemies: Enemy[] } }; load: (state: unknown) => void }; render: () => void }
+    const np = (window as unknown as { __np: Hook }).__np;
+    np.combat.startCombatNode({ type: 'fight', enemyId: 'zombie-proc', encounterId: 'process-tree', boardId: 'page-zero' }, 0);
+    const state = np.combat.capture();
+    const { enemies } = state.combat;
+    const free = [{ q: -2, r: 0 }, { q: 2, r: -1 }];
+    for (let i = enemies.length; i < count; i += 1) enemies.push({ ...enemies[i - 4], uid: `e${i + 1}`, position: free[i - 4] });
+    np.combat.load(state);
+    np.render();
+  }, size);
+  await expect(page.locator('.intent')).toHaveCount(size);
+}
+
+test('six enemies leave room for the board and the buttons', async ({ page, isMobile }) => {
+  for (const [width, height] of isMobile ? [[393, 727], [375, 667], [360, 640], [667, 375]] : [[1440, 900], [1280, 720], [1024, 768]]) {
+    await page.setViewportSize({ width, height });
+    await startFight(page, { lang: 'de' });
+    for (const size of [4, 6]) {
+      await crowd(page, size);
+      const at = `${size} enemies, ${width}x${height}`;
+      expect(await hidden(page), at).toEqual([]);
+      // Every hex can be reached.
+      const covered = () => page.evaluate(() => {
+        interface Layout { centerX: number; centerY: number; radius: number }
+        const { layout } = (window as unknown as { __np: { renderer: { layout: Layout } } }).__np.renderer;
+        const box = document.querySelector('canvas')!.getBoundingClientRect();
+        const cells = [[0, 2], [-1, 2], [-2, 2], [0, -2], [1, -2], [2, -2], [-2, 0], [2, 0], [0, 0]];
+        return cells.filter(([q, r]) => {
+          const x = box.left + layout.centerX + layout.radius * Math.sqrt(3) * (q + r / 2);
+          const y = box.top + layout.centerY + layout.radius * 1.5 * r * 0.75;
+          return document.elementFromPoint(x, y)?.tagName !== 'CANVAS';
+        });
+      });
+      await expect.poll(covered, at).toEqual([]);
+    }
+  }
+});
+
+test('by touch, an attack shows its damage first where a guard makes it differ', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'touch only');
+  await startFight(page);
+  await crowd(page, 4);
+  const spot = await page.evaluate(() => {
+    interface Enemy { id: string; position: { q: number; r: number }; hp: number }
+    interface Hook {
+      combat: { capture: () => { combat: { enemies: Enemy[]; player: { position: { q: number; r: number } }; hand: Array<{ id: string; uid: string }>; zones: unknown[]; walls: unknown[] } }; load: (s: unknown) => void };
+      render: () => void; renderer: { layout: { centerX: number; centerY: number; radius: number } };
+    }
+    const np = (window as unknown as { __np: Hook }).__np;
+    const s = np.combat.capture();
+    s.combat.zones = [];
+    s.combat.walls = [];
+    s.combat.player.position = { q: 0, r: 0 };
+    const places: Record<string, { q: number; r: number }> = { 'zombie-proc': { q: -1, r: 0 }, 'proc-leak': { q: 1, r: 0 }, 'watchdog-d': { q: 2, r: 0 }, 'fork-bomb': { q: 0, r: -2 } };
+    for (const e of s.combat.enemies) e.position = places[e.id];
+    s.combat.hand[0] = { ...s.combat.hand[0], ...{ id: 'OP-001', name: 'MOV', cost: 1, target: 'enemy', range: { min: 1, max: 1 }, effects: [{ type: 'damage', value: 4 }] } };
+    np.combat.load(s);
+    np.render();
+    const { layout } = np.renderer;
+    const box = document.querySelector('canvas')!.getBoundingClientRect();
+    return { x: box.left + layout.centerX + layout.radius * Math.sqrt(3), y: box.top + layout.centerY };
+  });
+  const leak = () => page.evaluate(() => {
+    const { enemies } = (window as unknown as { __np: { combat: { snapshot: () => { enemies: Array<{ id: string; hp: number; maxHp: number }> } } } }).__np.combat.snapshot();
+    const e = enemies.find((x) => x.id === 'proc-leak')!;
+    return e.maxHp - e.hp;
+  });
+  await page.locator('.hand-grid .card').first().tap();
+  await page.touchscreen.tap(spot.x, spot.y);
+  expect(await leak()).toBe(0);
+  await page.touchscreen.tap(spot.x, spot.y);
+  await expect.poll(leak).toBe(2);
+});

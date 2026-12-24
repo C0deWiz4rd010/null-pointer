@@ -22,7 +22,7 @@ import {
   type RunRecord,
 } from '../game/meta/Meta';
 import { SaveService, browserStorage } from '../game/meta/SaveService';
-import { FALL_DAMAGE, templateOf } from '../game/combat/enemies';
+import { templateOf } from '../game/combat/enemies';
 import { DROP_DAMAGE } from '../game/modules/moduleKits';
 import { sameHex, type HexPos } from '../game/grid/HexGrid';
 import { detectLang, getLang, setLang, t, type Lang } from '../i18n';
@@ -31,7 +31,7 @@ import { PixiRenderer } from '../renderer/PixiRenderer';
 import { Announcer, captureFocusIndex, focusFirst, makeDialog, restoreFocusIndex, trapTab, rememberFocus, restoreFocus, type FocusMemory } from './a11y';
 import { canTransition, isInRun, type AppState } from './appState';
 import { buildHand, fitCards } from './components/hand';
-import { buildBoardOverlay, buildBoot, buildLog, buildStats, describeBoard, fighterArchetype, intentText, returning } from './components/hud';
+import { buildBoardOverlay, buildBoot, buildLog, buildStats, describeBoard, fallingText, fighterArchetype, intentText, returning } from './components/hud';
 import { reasonText, statusName } from './engineText';
 import { flashNotice, showCombatIntro, showRoundBanner } from './components/toasts';
 import { h, setChildren } from './dom';
@@ -135,6 +135,7 @@ export class NullPointerApp {
   private booted: Promise<void> = Promise.resolve();
   /** Space the panels of this fight take at the top of an upright phone; it only grows, so the board stays put. */
   private topInset = 0;
+  private panelCount = 0;
   /** What the hand was built from; most steps of an enemy phase do not change it. */
   private handKey = '';
 
@@ -596,7 +597,8 @@ export class NullPointerApp {
   private previewsFirst(snap: CombatSnapshot, hex: HexPos): boolean {
     const card = snap.hand.find((c) => c.uid === snap.selectedUid);
     const targets = this.aimingAbility ? snap.ability.targets : card ? snap.validTargetHexes : snap.stepTargets;
-    if (!this.touch || card?.target === 'enemy') return false;
+    // The damage is on the card, unless guards and the like make it differ from enemy to enemy.
+    if (!this.touch || (card?.target === 'enemy' && new Set(targets.map((h2) => this.combat.previewCard(card.uid, h2)?.damage)).size <= 1)) return false;
     if (!targets.some((h2) => sameHex(h2, hex)) || (this.tappedHex && sameHex(this.tappedHex, hex))) return false;
     this.tappedHex = hex;
     this.aimedHex = hex;
@@ -786,7 +788,7 @@ export class NullPointerApp {
     for (const down of returning(snap).filter((en) => sameHex(en.position, hex))) lines.push(t('tip.returns', { name: down.name, n: down.timer ?? 0 }));
     const field = snap.fieldCells.find((fc) => sameHex(fc.pos, hex));
     if (snap.drops.some((drop) => sameHex(drop, hex))) lines.push(t('tip.drop', { n: DROP_DAMAGE }));
-    if (snap.falling && sameHex(snap.falling, hex)) lines.push(t('tip.falling', { n: FALL_DAMAGE }));
+    if (snap.falling && sameHex(snap.falling, hex)) lines.push(t('tip.falling', { n: snap.fallDamage }));
     if (snap.grid.isWall(hex)) {
       const hole = snap.holes.some((h2) => sameHex(h2, hex));
       title = t(hole ? 'tip.holeTitle' : 'tip.wallTitle');
@@ -1149,7 +1151,7 @@ export class NullPointerApp {
       this.prevRound = snap.round;
       showRoundBanner(this.shell, snap.round);
       soundSystem.play('roundStart');
-      this.announcer.say(t('say.round', { n: snap.round, intents: [...snap.intents.map((i) => intentText(snap, i.uid)), ...(snap.falling ? [t('say.falling')] : [])].join('. ') }));
+      this.announcer.say(t('say.round', { n: snap.round, intents: [...snap.intents.map((i) => intentText(snap, i.uid)), ...(snap.falling ? [fallingText(snap)] : [])].join('. ') }));
     }
 
     // Deaths
@@ -1223,6 +1225,10 @@ export class NullPointerApp {
       buildLog(live.log));
     const panels = buildBoardOverlay(live, this.acting);
     top.classList.toggle('is-crowded', panels.length > 2);
+    top.classList.toggle('is-packed', panels.length > 3);
+    top.classList.toggle('is-full', panels.length > 4);
+    if (panels.length !== this.panelCount) this.topInset = 0;
+    this.panelCount = panels.length;
     setChildren(top, ...panels);
     this.renderHand(live, hand);
     if (focus) restoreFocus(focus);

@@ -241,7 +241,7 @@ export function planAction(ctx: PlanContext): EnemyPlan {
 export function settlePlan(fixed: EnemyPlan, enemy: FighterState, player: FighterState, damageMul = 1): EnemyPlan {
   if (has(enemy, 'root') && fixed.steps.some((s) => s.type === 'advance')) return { ...fixed, label: 'ROOTED', steps: [] };
   const starved = fixed.cpu > enemy.cpu;
-  const steps = fixed.steps.filter((s) => !starved || s.type === 'attack' || !isHostile(s)).map((s): PlanStep => {
+  const steps = fixed.steps.filter((s) => !starved || s.type === 'attack' || (!isHostile(s) && s.type !== 'wipe')).map((s): PlanStep => {
     if (s.type === 'armor') return { ...s, denied: has(enemy, 'shieldBreak') };
     if (s.type !== 'attack') return s;
     let damage = s.damage + (s.perStack ?? 0) * player.stackCount;
@@ -279,7 +279,7 @@ const EMPTY_TEXT: Record<string, string> = { ROOTED: 'advance denied', HALTED: '
 
 /** The announcement in the terminal language, e.g. "EXEC :: 8 damage @ chase 2 [PHASE 2]". */
 export function planText(plan: EnemyPlan): string {
-  const what = plan.steps.map(stepText).join(' + ') || EMPTY_TEXT[plan.label] || (plan.starved ? 'fizzles (drained)' : '');
+  const what = plan.steps.map((s) => (plan.label === 'HEEL' && s.type === 'advance' ? 'return to ward' : stepText(s))).join(' + ') || EMPTY_TEXT[plan.label] || (plan.starved ? 'fizzles (drained)' : '');
   let where = '';
   if (plan.aim && plan.steps.length > 0) where = plan.aim.mode === 'chase' ? ` @ chase ${plan.aim.range + 1}` : ` @ ${plan.aim.shape}`;
   const tags = `${plan.starved && plan.steps.length > 0 ? ' [STARVED]' : ''}${plan.phaseTwo ? ' [PHASE 2]' : ''}`;

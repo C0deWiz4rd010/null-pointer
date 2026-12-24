@@ -764,6 +764,19 @@ button[data-gloss], button[data-tip], button [data-gloss] { cursor: pointer; }
 
 /* ── Smaller windows ─────────────────────────────────────────────────────── */
 
+/* Five enemies and more on large windows: short rows, or they reach the buttons below. */
+@media (min-width: 861px) and (min-height: 521px) {
+  .is-full.overlay-top { gap: 5px; }
+  .is-full .intent { padding: 5px 10px 5px 8px; gap: 2px 8px; }
+  .is-full .intent .portrait { width: 44px; height: 46px; margin: 0 0 0 6px; }
+  .is-full .intent-body { grid-template-columns: minmax(0, 1fr) auto; gap: 3px 8px; }
+  .is-full .intent-body > .intent-head, .is-full .intent .bar { grid-column: 1; }
+  .is-full .intent-plan { grid-area: 1 / 2 / span 2 / 3; flex-wrap: nowrap; }
+  .is-full .intent-text, .is-full .status-cpu, .is-full .phase-two-badge { display: none; }
+  .is-full .intent-p2 .fighter-name { color: #ff8f77; }
+  .is-full .intent-result { white-space: nowrap; }
+}
+
 @media (max-width: 1240px) {
   .module-grid { flex-wrap: wrap; row-gap: 104px; }
   .module-card { flex: 0 1 280px; }
@@ -913,6 +926,15 @@ button[data-gloss], button[data-tip], button [data-gloss] { cursor: pointer; }
   .is-crowded .intent-result { font-size: 0.86rem; white-space: nowrap; }
   .is-crowded .intent-debuff .intent-result { display: none; }
   .is-crowded .intent-down .portrait { height: 24px; }
+  /* Four and more: two columns with picture, health and damage only. */
+  .overlay-top.is-packed { grid-template-columns: 1fr 1fr; gap: 4px; }
+  .is-packed .intent { grid-template-columns: 24px minmax(0, 1fr); gap: 1px 4px; padding: 3px 5px 4px 6px; align-content: center; }
+  .is-packed .intent .portrait, .is-packed .intent-down .portrait { width: 26px; height: 28px; }
+  .is-packed .fighter-name, .is-packed .chips { display: none; }
+  .is-packed .intent-hp { margin: 0; }
+  .is-packed .intent-body { grid-template-columns: minmax(0, 1fr); }
+  .is-packed .intent-plan { grid-area: auto; min-height: 14px; }
+  .is-packed .intent-result { font-size: 0.8rem; overflow: hidden; text-overflow: ellipsis; }
   .log { display: none; }
   .log-open .log { display: block; left: 16px; bottom: calc(342px + var(--more) * 90px); }
 

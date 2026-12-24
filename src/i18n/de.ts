@@ -141,7 +141,7 @@ export const de: Record<I18nKey, string> = {
   'deck.title': '{n} Karten im Speicher',
   'deck.close': 'Schließen [D / Esc]',
   'help.title': 'Tastatur',
-  'help.note': 'Auf Touchscreens zeigt der erste Tipp auf ein Feld, was dort passieren würde, der zweite führt es aus. Angriffe gehen mit einem Tipp auf den Gegner los; ihr Schaden steht auf der Karte. Halte ein hervorgehobenes Wort gedrückt, um es erklärt zu bekommen.',
+  'help.note': 'Auf Touchscreens zeigt der erste Tipp auf ein Feld, was dort passieren würde, der zweite führt es aus. Angriffe gehen mit einem Tipp auf den Gegner los; ihr Schaden steht auf der Karte. Trifft es die Gegner verschieden hart, zeigt der erste Tipp den Schaden. Halte ein hervorgehobenes Wort gedrückt, um es erklärt zu bekommen.',
   'confirm.newRunTitle': 'Gespeicherten Run aufgeben?',
   'confirm.newRunBody': 'Du hast einen gespeicherten Run auf Etage {floor}. Ein neuer Run löscht ihn.',
   'confirm.newRunYes': 'Neuen Run starten',
@@ -238,6 +238,8 @@ export const de: Record<I18nKey, string> = {
   'hud.boardEnemy': '{name} auf {x},{y} mit {hp} von {max} HP ({intent})',
   'hud.returns': 'zurück in {n}',
   'hud.returnsAria': '{name} liegt am Boden und steht in {n} Runden wieder auf, falls dann noch ein anderer Gegner lebt.',
+  'hud.boardHoles': 'Löcher: {list}.',
+  'hud.boardReturns': '{name} steht in {n} Runden auf {x},{y} wieder auf.',
 
   // ── Warum etwas gesperrt ist ────────────────────────────────────────────────
   'why.over': 'der Kampf ist vorbei',
@@ -275,6 +277,7 @@ export const de: Record<I18nKey, string> = {
   'plan.wipe': 'leert die Felder',
   'plan.aim.row': 'ganze markierte Reihe',
   'plan.aim.cross': 'zwei markierte Reihen',
+  'plan.heel': 'läuft zu seinem Schützling zurück',
   'role.leak': 'Hinterlässt 0x00',
   'role.revive': 'Kehrt zurück',
   'role.fork': 'Kopie in {n}',
@@ -282,6 +285,7 @@ export const de: Record<I18nKey, string> = {
   'role.guard': 'Wache',
   'role.guarded': '−{n} % Schaden',
   'role.service': 'Stützt systemd',
+  'role.forkWaits': 'Wartet mit der Kopie',
 
   // ── Hand und Karten ────────────────────────────────────────────────────────
   'hand.cancel': 'Abbrechen [Esc]',
@@ -368,7 +372,8 @@ export const de: Record<I18nKey, string> = {
   'say.language': 'Sprache: {lang}.',
   'say.copied': '{name} hat sich kopiert.',
   'say.revived': '{name} steht wieder auf.',
-  'say.falling': 'Am Ende dieser Runde bricht ein Randfeld weg.',
+  'say.falling': 'Feld {x},{y} bricht am Ende dieser Runde weg.',
+  'say.fallingHere': 'Du stehst darauf.',
   'tip.hex': 'Feld {q},{r}',
   'tip.field': 'Feld {address}',
   'tip.stats': 'HP {hp}/{max}, Rüstung {armor}, CPU {cpu}/{cpuMax}.',

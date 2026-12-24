@@ -4,7 +4,7 @@ import { CombatSystem } from '../src/game/combat/CombatSystem';
 import { FALL_DAMAGE, LAST_HEXES } from '../src/game/combat/enemies';
 import type { EngineState } from '../src/game/combat/state';
 import { BOARDS } from '../src/game/data/boards';
-import { sameHex, type HexPos } from '../src/game/grid/HexGrid';
+import { HexGrid, sameHex, type HexPos } from '../src/game/grid/HexGrid';
 
 const at = (q: number, r: number): HexPos => ({ q, r });
 
@@ -61,6 +61,15 @@ describe('gc.daemon', () => {
     const after = c.snapshot().fieldCells;
     expect(after).toEqual(before.filter((z) => !cells.some((cell) => sameHex(cell, z.pos))));
   });
+
+  test('a drained sweep frees no field', () => {
+    const c = sweeping(false);
+    edit(c, (s) => { s.enemies[0].cpu = 0; });
+    const before = c.snapshot().fieldCells;
+    expect(plan(c).steps.map((s) => s.type)).toEqual(['attack']);
+    c.endTurn();
+    expect(c.snapshot().fieldCells).toEqual(before);
+  });
 });
 
 describe('systemd', () => {
@@ -90,7 +99,13 @@ describe('systemd', () => {
     edit(c, (s) => { s.enemies[0].hp = 60; s.enemies[0].phaseTwo = true; });
     const seen: number[] = [];
     for (let i = 0; i < 8; i += 1) { c.endTurn(); seen.push(units()); }
-    expect(seen).toEqual([0, 0, 0, 1, 1, 1, 1, 2]);
+    expect(seen).toEqual([0, 0, 0, 1, 1, 1, 2, 2]);
+  });
+
+  test('a restarted unit is back in phase one', () => {
+    const c = boss('boss-systemd', (s) => { s.enemies[0].hp = 60; s.enemies[0].phaseTwo = true; s.enemies[1].hp = 0; s.enemies[1].phaseTwo = true; s.enemies[1].timer = 1; });
+    c.endTurn();
+    expect(c.snapshot().enemies[1]).toMatchObject({ hp: 24, phaseTwo: false });
   });
 
   test('its fall ends every restart', () => {
@@ -157,6 +172,47 @@ describe('kernel.panic', () => {
     const { hp } = c.snapshot().enemy;
     c.endTurn();
     expect(hp - c.snapshot().enemy.hp).toBe(FALL_DAMAGE);
+  });
+
+  test('a fight that is won in the enemy phase stays won', () => {
+    const c = panic();
+    c.endTurn();
+    const overflow = c.snapshot().fieldCells.find((z) => z.address === '0xFF')!.pos;
+    edit(c, (s) => {
+      Object.assign(s.enemies[0], { hp: 3, position: overflow, statuses: [{ kind: 'root', value: 1, duration: 5 }] });
+      Object.assign(s.player, { hp: 8, position: at(0, 2) });
+      s.falling = at(0, 2);
+      s.plans = {};
+    });
+    c.takeEvents();
+    c.endTurn();
+    expect(c.snapshot().combatOutcome).toBe('victory');
+    expect(c.takeEvents().some((e) => e.type === 'hit' && e.cause.id === 'fall')).toBe(false);
+  });
+
+  test('the number on the falling hex counts the field and the relic', () => {
+    const c = panic();
+    const state = c.capture();
+    state.combat.falling = at(0, 2);
+    state.combat.zones = [];
+    c.load(state);
+    expect(c.snapshot().fallDamage).toBe(FALL_DAMAGE);
+    state.combat.zones = [{ ...new CombatSystem({ boardId: 'page-zero' }).snapshot().fieldCells.find((z) => z.address === '0xFF')!, pos: at(0, 2) }];
+    c.load(state);
+    expect(c.snapshot().fallDamage).toBe(FALL_DAMAGE * 1.5);
+  });
+
+  test.each(BOARDS.map((b) => b.id))('%s: no legal wall cuts the board in two once the announced hex is gone', (boardId) => {
+    const c = panic(boardId);
+    const card = cardById('EX-047');
+    for (let i = 0; i < 8; i += 1) {
+      c.endTurn();
+      const { falling, grid } = c.snapshot();
+      if (!falling) continue;
+      const walls = (c as unknown as { changeableHexes(card: unknown): HexPos[] }).changeableHexes(card);
+      for (const wall of walls) expect(new HexGrid(2, [...grid.walls, falling, wall]).connected).toBe(true);
+      expect(walls.some((w) => sameHex(w, falling))).toBe(false);
+    }
   });
 
   test('munmap cannot mend a hole', () => {

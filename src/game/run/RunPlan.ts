@@ -85,15 +85,18 @@ export function generateRunPlan(rng: RNG, encounters: readonly Encounter[]): Flo
   for (let act = 0; act < ACTS; act += 1) {
     const here = encounters.filter((e) => e.acts.includes(act));
     const used = new Set<Encounter>();
-    /** Nothing comes back within an act before everything was offered. */
+    let onFloor = new Set<Encounter>();
+    /** Nothing comes back within an act before everything was offered, and never twice on one floor. */
     const pick = (type: 'fight' | 'elite' | 'boss', from = here.filter((e) => e.tier === (type === 'fight' ? 'normal' : type))): MapNode => {
       const fresh = from.filter((e) => !used.has(e));
-      const encounter = rng.pick(fresh.length > 0 ? fresh : from);
+      const encounter = rng.pick(fresh.length > 0 ? fresh : from.filter((e) => !onFloor.has(e)));
       used.add(encounter);
+      onFloor.add(encounter);
       return { type, enemyId: encounter.members[0].id, encounterId: encounter.id };
     };
 
     for (let actFloor = 0; actFloor < FLOORS_PER_ACT; actFloor += 1) {
+      onFloor = new Set();
       if (actFloor === FLOORS_PER_ACT - 1) {
         plan.push({ act, actFloor, nodes: [pick('boss')] });
         continue;

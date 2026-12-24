@@ -135,6 +135,8 @@ export interface CombatSnapshot {
   guarded: Record<string, number>;
   holes: readonly HexPos[];
   falling: HexPos | null;
+  /** What the player loses on the hex that breaks away, before armor. */
+  fallDamage: number;
   nextChoices: MapNode[];
   shopStock: ShopItem[];
   ascension: number;
@@ -380,6 +382,7 @@ export class CombatSystem {
       guarded: Object.fromEntries(this.enemies.filter((e) => e.hp > 0 && this.shareOf(e) < 1).map((e) => [e.uid, Math.round((1 - this.shareOf(e)) * 100)])),
       holes: this.combat.holes,
       falling: this.combat.falling,
+      fallDamage: this.combat.falling ? this.damageOn(this.combat.falling, FALL_DAMAGE) : 0,
     };
   }
 
@@ -1263,7 +1266,8 @@ export class CombatSystem {
       this.combat.enemySkipCooldown = false;
       this.runEnemyTurn();
     }
-    if (this.player.hp > 0) this.breakAway();
+    // With the last enemy gone the fight is won, and nothing breaks away any more.
+    if (this.outcome === 'ongoing') this.breakAway();
     if (this.player.hp <= 0) return;
     this.combat.lastPhaseLoss = Math.max(0, hpBefore - this.player.hp);
 
@@ -1271,8 +1275,8 @@ export class CombatSystem {
 
     if (this.enemies.some((e) => e.hp > 0)) {
       this.emit({ type: 'round', round: this.combat.round + 1, armorKept: this.run.moduleId === 'ext4' ? JOURNAL_ARMOR : 0 });
-      this.tickTimers();
       this.announceFall();
+      this.tickTimers();
       this.combat.abilityUses.round = 0;
       this.combat.costMode = this.combat.costMode === 'half' ? 'plusOne' : 'normal';
       this.run.stats.totalRoundsSurvived += 1;
@@ -1743,12 +1747,6 @@ export class CombatSystem {
 
   /** Counts down copies and returns from the dead. The fight must still be on. */
   private tickTimers(): void {
-    // In phase two systemd restarts its units, one at a time.
-    const units = this.enemies.filter((e) => e.hp <= 0 && roleOf(e) === 'service');
-    if (units.length > 0) {
-      if (!this.enemies.some((e) => e.hp > 0 && e.phaseTwo && e.id === 'systemd')) return;
-      if (units.every((e) => e.timer === null)) this.emit({ type: 'timer', target: units[0].uid, rounds: RESTART_ROUNDS + 1 });
-    }
     for (const enemy of [...this.enemies]) {
       if (enemy.timer === null || (enemy.hp > 0) !== (roleOf(enemy) === 'fork')) continue;
       this.withActor(enemy, { kind: 'enemy', id: enemy.id }, () => {
@@ -1757,6 +1755,10 @@ export class CombatSystem {
         if (enemy.hp <= 0 && rounds === 0) this.revive(enemy);
       });
     }
+    // In phase two systemd restarts its units, one at a time.
+    const units = this.enemies.filter((e) => e.hp <= 0 && roleOf(e) === 'service');
+    if (units.length === 0 || units.some((e) => e.timer !== null)) return;
+    if (this.enemies.some((e) => e.hp > 0 && e.phaseTwo && e.id === 'systemd')) this.emit({ type: 'timer', target: units[0].uid, rounds: RESTART_ROUNDS });
   }
 
   /** The free hex next to `from`, the lower one of two that are equally close. */
@@ -1770,7 +1772,7 @@ export class CombatSystem {
     const position = this.freeHexNear(enemy.position);
     if (!position) return;
     const hp = roleOf(enemy) === 'service' ? enemy.maxHp : Math.max(1, Math.round(enemy.maxHp * REVIVE_HP));
-    this.emit({ type: 'spawn', target: enemy.uid, how: 'revive', fighter: { ...cloneFighter(enemy), hp, position, armor: 0, cpu: enemy.cpuMax, statuses: [], timer: null, extra: true } });
+    this.emit({ type: 'spawn', target: enemy.uid, how: 'revive', fighter: { ...cloneFighter(enemy), hp, phaseTwo: hp <= enemy.maxHp * 0.5, position, armor: 0, cpu: enemy.cpuMax, statuses: [], timer: null, extra: true } });
     this.pushLog(`REAPED? :: ${enemy.name} stands up again with ${hp} HP.`);
   }
 
@@ -1820,7 +1822,10 @@ export class CombatSystem {
       const plan = halted ? haltedPlan(this.isPhaseTwo(enemy)) : this.planFor(enemy);
       const attack = plan.steps.find((s) => s.type === 'attack');
       const hits = events.flatMap((e) => (e.type === 'hit' && e.target === this.player.uid && e.actor === enemy.uid && e.cause.kind === 'enemy' ? [e] : []));
-      const acts = events.some((e) => e.type === 'action' && e.target === enemy.uid);
+      const turn = events.findIndex((e) => e.type === 'action' && e.target === enemy.uid);
+      const acts = turn !== -1;
+      // What the enemies before this one do to the player counts for its marks as well.
+      const added = events.slice(0, Math.max(0, turn)).flatMap((e) => (e.type === 'status' && e.target === this.player.uid ? [{ kind: e.status, value: e.value, duration: e.duration }] : []));
       return {
         ...plan,
         uid: enemy.uid,
@@ -1828,7 +1833,7 @@ export class CombatSystem {
         lands: acts && plan.aim !== null && plan.steps.some(isHostile) && !events.some((e) => e.type === 'miss' && e.target === enemy.uid),
         total: hits.reduce((sum, hit) => sum + hit.raw, 0),
         net: hits.reduce((sum, hit) => sum + hit.net, 0),
-        damageAt: attack?.type === 'attack' && plan.aim?.mode === 'locked' ? plan.aim.cells.map((cell) => attack.hits * this.damageOn(cell, attack.damage)) : [],
+        damageAt: attack?.type === 'attack' && plan.aim?.mode === 'locked' ? plan.aim.cells.map((cell) => attack.hits * this.damageOn(cell, attack.damage, added)) : [],
       };
     });
   }
@@ -1933,13 +1938,16 @@ export class CombatSystem {
     this.pushLog('KERNEL PANIC :: Segment_0x00 terminated.');
   }
 
-  /** Damage after everything on the target's side except armor: vulnerable, OVERFLOW field, relic. */
-  /** A hit on the player during the enemy phase, if they stood on `cell`. What ends before that does not count. */
-  private damageOn(cell: HexPos, amount: number): number {
-    const statuses = this.player.statuses.filter((s) => s.duration > 1);
-    return this.modifiedDamage({ ...this.player, position: cell, statuses }, amount);
+  /**
+   * A hit on the player during the enemy phase, if they stood on `cell`. Statuses that end before that
+   * do not count, those `added` on the way replace the old ones.
+   */
+  private damageOn(cell: HexPos, amount: number, added: readonly StatusInstance[] = []): number {
+    const statuses = new Map([...this.player.statuses.filter((s) => s.duration > 1), ...added].map((s) => [s.kind, s]));
+    return this.modifiedDamage({ ...this.player, position: cell, statuses: [...statuses.values()] }, amount);
   }
 
+  /** Damage after everything on the target's side except armor: vulnerable, OVERFLOW field, relic. */
   private modifiedDamage(target: FighterState, amount: number): number {
     const vulnerable = Math.ceil(amount * 0.5 * this.statusValue(target, 'vulnerable'));
     const overflow = this.getFieldAddress(target.position) === '0xFF' && this.origin.cause.kind !== 'field' ? Math.ceil(amount * (OVERFLOW_MUL - 1)) : 0;
@@ -1984,6 +1992,7 @@ export class CombatSystem {
         // Nobody is left to restart its units.
         if (target.id === 'systemd') for (const e of this.enemies.filter((u) => u.timer !== null)) this.emit({ type: 'timer', target: e.uid, rounds: null });
         if (roleOf(target) === 'revive') this.emit({ type: 'timer', target: target.uid, rounds: REVIVE_ROUNDS });
+        if (roleOf(target) === 'fork') this.emit({ type: 'timer', target: target.uid, rounds: null });
         if (!target.extra) {
           this.run.stats.enemiesDefeated += 1;
           if (this.hasRelic('core_dump')) {
@@ -2258,12 +2267,13 @@ export class CombatSystem {
 
   /** Hexes whose content a `hex` card can change. */
   private changeableHexes(card: CardDefinition): readonly HexPos[] {
-    const { zones, walls, drops } = this.combat;
+    const { zones, walls, drops, falling } = this.combat;
     if (card.effects.some((e) => e.type === 'freeCell')) return [...zones.map((z) => z.pos), ...walls.filter((w) => !this.combat.holes.some((hole) => sameHex(hole, w)))];
     if (!card.effects.some((e) => e.type === 'writeWall')) return this.grid.cells;
-    // A wall needs a free hex and must not cut the board in two.
-    const taken = [this.player.position, ...this.livingEnemyHexes(), ...drops];
-    return this.grid.cells.filter((cell) => !taken.some((t) => sameHex(t, cell)) && new HexGrid(2, [...walls, cell]).connected);
+    // A wall needs a free hex and must not cut the board in two, not even once the announced hex is gone.
+    const taken = [this.player.position, ...this.livingEnemyHexes(), ...drops, ...(falling ? [falling] : [])];
+    const gone = falling ? [...walls, falling] : walls;
+    return this.grid.cells.filter((cell) => !taken.some((t) => sameHex(t, cell)) && new HexGrid(2, [...gone, cell]).connected);
   }
 
   private validateTargetSelection(card: CardDefinition, targetHex?: HexPos): string | null {

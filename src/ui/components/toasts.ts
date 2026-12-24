@@ -12,7 +12,6 @@ function fadeOut(el: HTMLElement, afterMs: number, removeMs = 600): void {
 
 /** Banner announcing the enemy at the start of a fight. */
 export function showCombatIntro(host: HTMLElement, snap: CombatSnapshot): void {
-  if (!snap.enemyIntroText) return;
   const boss = snap.enemies[0];
   const intro = boss ? enemyText(boss.id, { archetype: boss.archetype, intro: snap.enemyIntroText }).intro || snap.enemyIntroText : snap.enemyIntroText;
   const tier = snap.enemyTier === 'normal' ? '' : ` · ${snap.enemyTier.toUpperCase()}`;
@@ -20,7 +19,7 @@ export function showCombatIntro(host: HTMLElement, snap: CombatSnapshot): void {
     h('div', { class: 'combat-toast-inner' },
       h('span', { class: 'toast-enc-label', text: t('toast.floor', { act: snap.act + 1, floor: snap.encounterNumber, total: snap.maxEncounters, tier }) }),
       h('span', { class: 'toast-enemy-name', text: boss?.name ?? '???' }),
-      h('span', { class: 'toast-intro-text', text: intro })));
+      intro && h('span', { class: 'toast-intro-text', text: intro })));
   host.appendChild(toast);
   fadeOut(toast, 2800);
 }

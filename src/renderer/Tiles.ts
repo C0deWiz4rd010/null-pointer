@@ -59,7 +59,7 @@ export class Tiles {
   private time = 0;
 
   sync(snapshot: CombatSnapshot, layout: HexLayout, focus: TileFocus): void {
-    const danger = dangerMap(snapshot.intents, snapshot.falling);
+    const danger = dangerMap(snapshot.intents, snapshot.falling, snapshot.fallDamage);
     for (const cell of [...snapshot.grid.cells, ...snapshot.grid.walls]) {
       const id = hexKey(cell);
       const view = this.views.get(id) ?? this.create(cell);
@@ -67,8 +67,10 @@ export class Tiles {
       const p = axialToPixel(cell, layout);
       const hole = snapshot.holes.some((h) => sameHex(h, cell));
       if (!hole || !view.gone) view.gone = hole ? { since: view.key === '' ? null : this.time } : null;
-      view.root.visible = !hole || view.gone?.since !== null;
-      view.root.alpha = view.root.scale.x = view.root.scale.y = 1;
+      if (!hole) {
+        view.root.visible = true;
+        view.root.alpha = view.root.scale.x = view.root.scale.y = 1;
+      } else if (view.gone?.since === null) view.root.visible = false;
       view.root.position.set(p.x, p.y);
       view.front.position.set(p.x, p.y);
       const texture = artTexture(`tile-${snapshot.grid.isWall(cell) ? 'wall' : field?.address ?? Math.abs(cell.q * 5 + cell.r * 3) % 3}`);
@@ -83,6 +85,15 @@ export class Tiles {
     }
   }
 
+  /** Ends every fall at once. */
+  settle(): void {
+    for (const { root, gone } of this.views.values()) {
+      if (!gone) continue;
+      gone.since = null;
+      root.visible = false;
+    }
+  }
+
   /** Breathing light and pulsing targets. */
   animate(time: number, lively: boolean): void {
     this.time = time;
@@ -90,6 +101,7 @@ export class Tiles {
       if (!gone || !root.visible) continue;
       const t = lively && gone.since !== null ? (time - gone.since) / FALL_S : 1;
       root.visible = t < 1;
+      if (t >= 1) gone.since = null;
       root.alpha = 1 - t * t;
       root.scale.set(1 - 0.45 * t * t);
     }

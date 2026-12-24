@@ -186,6 +186,7 @@ export class PixiRenderer {
     this.tweens.finishAll();
     this.effects.clear();
     this.figures.snap();
+    this.tiles.settle();
   }
 
   /** Takes the figures of the last fight off the board; the next ones arrive as new. */

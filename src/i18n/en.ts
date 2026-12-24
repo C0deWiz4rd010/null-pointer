@@ -143,7 +143,7 @@ export const en = {
   'deck.title': '{n} cards in memory',
   'deck.close': 'Close [D / Esc]',
   'help.title': 'Keyboard',
-  'help.note': 'On touch screens the first tap on a hex shows what would happen there, the second one does it. Attacks start with one tap on the enemy; their damage is on the card. Press and hold a highlighted word for its explanation.',
+  'help.note': 'On touch screens the first tap on a hex shows what would happen there, the second one does it. Attacks start with one tap on the enemy; their damage is on the card. Where it differs between enemies, the first tap shows it. Press and hold a highlighted word for its explanation.',
   'confirm.newRunTitle': 'Abandon saved run?',
   'confirm.newRunBody': 'You have a saved run on floor {floor}. Starting a new run deletes it.',
   'confirm.newRunYes': 'Start new run',
@@ -240,6 +240,8 @@ export const en = {
   'hud.boardEnemy': '{name} at {x},{y} with {hp} of {max} HP ({intent})',
   'hud.returns': 'back in {n}',
   'hud.returnsAria': '{name} is down and stands up again in {n} rounds if another enemy is still alive.',
+  'hud.boardHoles': 'Holes: {list}.',
+  'hud.boardReturns': '{name} stands up again at {x},{y} in {n} rounds.',
 
   // ── Why something is locked ─────────────────────────────────────────────────
   'why.over': 'the fight is over',
@@ -277,6 +279,7 @@ export const en = {
   'plan.wipe': 'frees the fields',
   'plan.aim.row': 'whole marked row',
   'plan.aim.cross': 'two marked rows',
+  'plan.heel': 'runs back to its ward',
   'role.leak': 'Leaks 0x00',
   'role.revive': 'Comes back',
   'role.fork': 'Copy in {n}',
@@ -284,6 +287,7 @@ export const en = {
   'role.guard': 'Guard',
   'role.guarded': '−{n}% damage',
   'role.service': 'Supports systemd',
+  'role.forkWaits': 'Waits with its copy',
 
   // ── Hand and cards ─────────────────────────────────────────────────────────
   'hand.cancel': 'Cancel [Esc]',
@@ -370,7 +374,8 @@ export const en = {
   'say.language': 'Language: {lang}.',
   'say.copied': '{name} copied itself.',
   'say.revived': '{name} stands up again.',
-  'say.falling': 'A hex at the edge breaks away at the end of this round.',
+  'say.falling': 'Hex {x},{y} breaks away at the end of this round.',
+  'say.fallingHere': 'You stand on it.',
   'tip.hex': 'Hex {q},{r}',
   'tip.field': 'Field {address}',
   'tip.stats': 'HP {hp}/{max}, armor {armor}, CPU {cpu}/{cpuMax}.',
