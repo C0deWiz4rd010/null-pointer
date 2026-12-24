@@ -29,8 +29,9 @@ import { fieldDescription } from '../i18n/content';
 import { PixiRenderer } from '../renderer/PixiRenderer';
 import { Announcer, captureFocusIndex, focusFirst, makeDialog, restoreFocusIndex, trapTab, rememberFocus, restoreFocus, type FocusMemory } from './a11y';
 import { canTransition, isInRun, type AppState } from './appState';
-import { buildHand } from './components/hand';
+import { buildHand, fitCards } from './components/hand';
 import { buildBoardOverlay, buildBoot, buildLog, buildStats, describeBoard, fighterArchetype, intentText } from './components/hud';
+import { reasonText, statusName } from './engineText';
 import { flashNotice, showCombatIntro, showRoundBanner } from './components/toasts';
 import { h, setChildren } from './dom';
 import { moveCursor, type CursorDirection } from '../renderer/boardAim';
@@ -52,8 +53,9 @@ import { Tutorial } from './tutorial';
 
 const OVERLAY_STATES: ReadonlySet<AppState> = new Set<AppState>(['draft', 'map', 'event', 'rest', 'shop', 'gameover', 'victory']);
 
-/** Below this width the panels sit above the board instead of beside it (same value in styles.css). */
-const NARROW = 860;
+/** The upright phone layout, same query as in styles.css: panels above the board instead of beside it. */
+const UPRIGHT = '(max-width: 860px) and (min-height: 521px), (max-width: 559px)';
+const matches = (query: string): boolean => typeof window.matchMedia === 'function' && window.matchMedia(query).matches;
 
 export class NullPointerApp {
   private readonly combat = new CombatSystem({ seed: `NP-${Date.now().toString(36)}` });
@@ -123,6 +125,17 @@ export class NullPointerApp {
   /** The module ability waits for a click on the board. */
   private aimingAbility = false;
   private hasCursor = false;
+  /** Touch: the hex whose effect was shown by the first tap; the second one goes ahead. */
+  private tappedHex: HexPos | null = null;
+  /** The hexes an aimed area card covers. */
+  private aimedCells: HexPos[] = [];
+  private logOpen = false;
+  private touch = false;
+  private booted: Promise<void> = Promise.resolve();
+  /** Space the panels of this fight take at the top of an upright phone; it only grows, so the board stays put. */
+  private topInset = 0;
+  /** What the hand was built from; most steps of an enemy phase do not change it. */
+  private handKey = '';
 
   constructor(private readonly root: HTMLElement) {}
 
@@ -135,6 +148,7 @@ export class NullPointerApp {
     soundSystem.init();
     soundSystem.configure(this.meta.settings.audio, this.meta.settings.muted);
     this.applyTextScale(this.meta.settings.textScale ?? 1);
+    document.documentElement.dataset.fx = this.currentFxLevel();
 
     const overlayTop = h('div', { class: 'overlay-top' });
     this.boardHost.appendChild(overlayTop);
@@ -157,6 +171,12 @@ export class NullPointerApp {
     this.attachUiSounds();
     this.modalOverlay.addEventListener('click', (e) => { if (e.target === this.modalOverlay) this.closeModal(); });
 
+    // The menu is there at once; the board loads behind it. A click that comes earlier waits for it.
+    let ready = () => {};
+    this.booted = new Promise((resolve) => { ready = resolve; });
+    this.renderModuleSelect();
+    document.addEventListener('keydown', (e) => this.onKeyDown(e));
+    this.attachSkip();
     await this.renderer.attach(this.boardHost);
     this.renderer.setFxLevel(this.currentFxLevel());
     this.renderer.setTextScale(this.meta.settings.textScale ?? 1);
@@ -164,14 +184,14 @@ export class NullPointerApp {
     canvas?.setAttribute('role', 'img');
     canvas?.addEventListener('contextmenu', (e) => { e.preventDefault(); this.cancelSelection(); });
 
-    window.addEventListener('resize', () => this.fitBoard());
+    window.addEventListener('resize', () => { this.topInset = 0; this.fitBoard(); });
     this.renderer.onHexClick((hex) => this.onHexClick(hex));
     this.renderer.onHexHover((hex, x, y) => this.onHexHover(hex, x, y));
-    document.addEventListener('keydown', (e) => this.onKeyDown(e));
-    this.attachSkip();
+    this.renderer.onHexHold((hex, x, y) => this.onHexHover(hex, x, y));
 
     registerServiceWorker({ onUpdateReady: () => flashNotice(this.shell, t('toast.update'), t('toast.updateBody')) });
     this.render();
+    ready();
   }
 
   /** `?seed=...&module=...&asc=...` pre-fills the module screen; the address bar is cleaned afterwards. */
@@ -376,6 +396,9 @@ export class NullPointerApp {
     this.draftItems = [];
     this.undoStack = [];
     this.resetCombatTracking();
+    this.topInset = 0;
+    this.setLogOpen(false);
+    this.renderer.resetFight();
     this.render();
     const snap = this.combat.snapshot();
     showCombatIntro(this.shell, snap);
@@ -398,7 +421,7 @@ export class NullPointerApp {
     const play = snap.playability[card.id];
     if (!play?.canPlay) {
       soundSystem.play('uiError');
-      this.announcer.say(t('say.cantPlay', { card: card.name, reason: play?.reason ?? '…' }));
+      this.announcer.say(t('say.cantPlay', { card: card.name, reason: reasonText(play?.reason) }));
       return;
     }
     if (!this.needsTarget(card)) {
@@ -433,7 +456,7 @@ export class NullPointerApp {
     const { ability, selectedUid } = this.combat.snapshot();
     if (!ability.ready) {
       soundSystem.play('uiError');
-      this.announcer.say(t('say.cantPlay', { card: ability.name, reason: ability.reason ?? '…' }));
+      this.announcer.say(t('say.cantPlay', { card: ability.name, reason: reasonText(ability.reason) }));
       return;
     }
     if (!ability.aim) { this.runAbility(); return; }
@@ -520,6 +543,8 @@ export class NullPointerApp {
     }, { capture: true });
     document.addEventListener('keyup', release, { capture: true });
     document.addEventListener('pointerdown', (e) => {
+      this.touch = e.pointerType === 'touch';
+      if (this.touch) this.tooltip.hide();
       this.swallowNext = skip(e);
       if (!this.swallowNext) this.playback.hold();
     }, { capture: true });
@@ -539,6 +564,7 @@ export class NullPointerApp {
     this.playback.finish();
     if (this.appState !== 'combat' || this.modal) return;
     const snap = this.combat.snapshot();
+    if (this.previewsFirst(snap, hex)) return;
     if (this.aimingAbility) {
       if (snap.ability.targets.some((h2) => sameHex(h2, hex))) { this.runAbility(hex); return; }
       soundSystem.play('uiError');
@@ -548,6 +574,7 @@ export class NullPointerApp {
     const card = snap.hand.find((c) => c.uid === snap.selectedUid);
     if (!card) {
       if (snap.stepTargets.some((h2) => sameHex(h2, hex))) this.step(hex);
+      else if (this.touch) this.showHexInfo(hex);
       return;
     }
     if (!snap.validTargetHexes.some((h2) => sameHex(h2, hex))) {
@@ -556,6 +583,26 @@ export class NullPointerApp {
       return;
     }
     this.playCard(card, hex);
+  }
+
+  /** Touch has no hovering: the first tap shows what a card would do on a hex, the second does it. */
+  private previewsFirst(snap: CombatSnapshot, hex: HexPos): boolean {
+    const card = snap.hand.find((c) => c.uid === snap.selectedUid);
+    const targets = this.aimingAbility ? snap.ability.targets : snap.validTargetHexes;
+    if (!this.touch || (!card && !this.aimingAbility) || card?.target === 'enemy') return false;
+    if (!targets.some((h2) => sameHex(h2, hex)) || (this.tappedHex && sameHex(this.tappedHex, hex))) return false;
+    this.tappedHex = hex;
+    this.aimedHex = hex;
+    this.renderer.setHover(hex);
+    const { lines } = this.showHexInfo(hex);
+    this.announcer.say(lines.join('. '));
+    return true;
+  }
+
+  private setLogOpen(open: boolean): void {
+    this.logOpen = open;
+    this.layoutEl.classList.toggle('log-open', open);
+    this.layoutEl.querySelector('.log-button')?.setAttribute('aria-expanded', String(open));
   }
 
   private step(hex: HexPos): void {
@@ -583,6 +630,7 @@ export class NullPointerApp {
 
   private clearAim(): void {
     this.aimedHex = null;
+    this.tappedHex = null;
     this.hasCursor = false;
     this.renderer.setHover(null);
     this.renderer.showAim(null);
@@ -624,18 +672,18 @@ export class NullPointerApp {
     const player = this.combat.snapshot().player.uid;
     let taken = 0;
     for (const ev of events) {
-      if (ev.type === 'action') this.acting = ev.target;
+      if (ev.type === 'action') {
+        // Once the next enemy acts, the marks of the last one are history.
+        if (this.skipOnly) this.shownIntents = this.shownIntents.filter((i) => i.uid !== this.acting || i.uid === ev.target);
+        this.acting = ev.target;
+      }
       if (ev.type === 'round' || ev.type === 'end') this.acting = null;
       if (ev.type === 'hit' && ev.target === player) taken += ev.net;
       if (rushed) continue;
-      if (ev.type === 'heal') {
-        this.renderer.addFloatingText(ev.at, ev.amount, 'heal');
-        soundSystem.play('heal');
-      } else if (ev.type === 'hit' && ev.net > 0) {
-        const onPlayer = ev.target === player;
-        this.renderer.addFloatingText(ev.at, ev.net, onPlayer && ev.actor === player ? 'self' : 'hit', ev.actor);
-        soundSystem.playDamage(ev.net, onPlayer);
-      }
+      this.renderer.showEvent(ev, player);
+      if (ev.type === 'heal') soundSystem.play('heal');
+      else if (ev.type === 'hit' && ev.net > 0) soundSystem.playDamage(ev.net, ev.target === player);
+      else if (ev.type === 'hit' || (ev.type === 'armor' && ev.delta > 0 && ev.target !== player)) soundSystem.play('armor');
     }
     return taken;
   }
@@ -648,14 +696,32 @@ export class NullPointerApp {
   }
 
   private showHexInfo(hex: HexPos, at = this.renderer.hexToClient(hex)): { title: string; lines: string[] } {
-    const info = this.describeHex(hex);
+    const action = this.describeAction(hex);
+    const again = this.tappedHex && sameHex(this.tappedHex, hex) ? [t('confirm.tapAgain')] : [];
+    if ((this.aimingAbility || this.combat.snapshot().selectedUid) && action.length > 0) {
+      // Only the result, and beside what is hit: the target itself has to stay visible.
+      this.tooltip.showResult(this.boundsOf(this.aimedCells.length > 0 ? this.aimedCells : [hex]), [...action, ...again].join('\n'));
+      return { title: '', lines: [...action, ...again] };
+    }
+    const info = this.describeHex(hex, action);
+    info.lines.push(...again);
     if (info.lines.length === 0) this.tooltip.hide();
     else this.tooltip.showAtPoint(at.x, at.y + 6, info.title, info.lines.join('\n'));
     return info;
   }
 
+  /** The window area of some hexes, figures on them included. */
+  private boundsOf(cells: HexPos[]): { left: number; top: number; width: number; height: number } {
+    const points = cells.map((cell) => this.renderer.hexToClient(cell));
+    const side = this.renderer.hexToClient({ q: cells[0].q + 1, r: cells[0].r }).x - points[0].x;
+    const left = Math.min(...points.map((p) => p.x)) - side / 2;
+    const top = Math.min(...points.map((p) => p.y)) - side * 1.1;
+    return { left, top, width: Math.max(...points.map((p) => p.x)) + side / 2 - left, height: Math.max(...points.map((p) => p.y)) + side * 0.6 - top };
+  }
+
   /** What the selected card or a step would do on `hex`. Also draws it on the board. */
   private describeAction(hex: HexPos): string[] {
+    this.aimedCells = [];
     this.renderer.showAim(null);
     if (this.shown) return [];
     const snap = this.combat.snapshot();
@@ -674,6 +740,7 @@ export class NullPointerApp {
       if (!preview) return [];
       const cells = card.target === 'aoe' ? snap.grid.cells.filter((c) => snap.grid.distance(c, hex) <= blastRadius(card)) : [];
       const { push } = preview;
+      this.aimedCells = cells;
       this.renderer.showAim({ cells, push });
       if (preview.fizzles) return [t('tip.fizzles', { card: card.name })];
       return preview.hits.map(({ uid, net, kills }) => t(kills ? 'tip.kills' : 'tip.hits', { name: snap.enemies.find((e) => e.uid === uid)?.name ?? '', n: net }));
@@ -691,10 +758,9 @@ export class NullPointerApp {
     ];
   }
 
-  private describeHex(hex: HexPos): { title: string; lines: string[] } {
+  private describeHex(hex: HexPos, action: string[]): { title: string; lines: string[] } {
     const snap = this.view();
-    const lines: string[] = this.describeAction(hex);
-    const action = lines.length;
+    const lines = [...action];
     let title = t('tip.hex', { q: hex.q, r: hex.r });
     if (sameHex(hex, snap.player.position)) {
       title = snap.player.name;
@@ -705,7 +771,7 @@ export class NullPointerApp {
       title = e.name;
       lines.push(`${fighterArchetype(e)}. ${t('tip.stats', { hp: e.hp, max: e.maxHp, armor: e.armor, cpu: e.cpu, cpuMax: e.cpuMax })}`);
       lines.push(t('tip.next', { intent: intentText(snap, e.uid) }));
-      for (const s of e.statuses) lines.push(t('tip.status', { kind: s.kind, value: s.value, turns: s.duration }));
+      for (const s of e.statuses) lines.push(t('tip.status', { kind: statusName(s.kind), value: s.value, turns: s.duration }));
     }
     const field = snap.fieldCells.find((fc) => sameHex(fc.pos, hex));
     if (snap.drops.some((drop) => sameHex(drop, hex))) lines.push(t('tip.drop', { n: DROP_DAMAGE }));
@@ -714,7 +780,7 @@ export class NullPointerApp {
       lines.push(t('tip.wall'));
     }
     if (field) {
-      if (lines.length === action) title = t('tip.field', { address: field.address });
+      if (lines.length === action.length) title = t('tip.field', { address: field.address });
       lines.push(`${field.address}: ${fieldDescription(field.address, field.description)}`);
     }
     return { title, lines };
@@ -813,6 +879,7 @@ export class NullPointerApp {
 
   private applyTextScale(scale: number): void {
     document.documentElement.style.setProperty('--text-scale', String(scale));
+    document.documentElement.dataset.text = scale > 1.2 ? 'large' : 'normal';
   }
 
   private currentAudio(): AudioSettings {
@@ -837,6 +904,7 @@ export class NullPointerApp {
   private setFx(level: FxLevel): void {
     this.updateMeta((m) => ({ ...m, settings: { ...m.settings, fx: level } }));
     this.renderer.setFxLevel(level);
+    document.documentElement.dataset.fx = level;
     if (this.modal === 'settings') this.openModal('settings');
   }
 
@@ -857,6 +925,8 @@ export class NullPointerApp {
     this.updateMeta((m) => ({ ...m, settings: { ...m.settings, textScale: scale } }));
     this.applyTextScale(scale);
     this.renderer.setTextScale(scale);
+    this.topInset = 0;
+    this.fitBoard();
   }
 
   private setAutoTarget(on: boolean): void {
@@ -924,12 +994,18 @@ export class NullPointerApp {
         close: () => this.closeModal(),
       });
     }
+    // A setting rebuilds its own dialog: stay where the player is.
+    const same = this.modalOverlay.dataset.kind === kind;
+    const focusAt = same ? captureFocusIndex(this.modalOverlay) : -1;
+    this.modalOverlay.dataset.kind = kind;
     setChildren(this.modalOverlay, panel);
     this.modalOverlay.classList.remove('hidden');
     makeDialog(this.modalOverlay, 'modal-title');
     this.syncInert();
     if (!alreadyOpen) soundSystem.play('uiClick');
-    focusFirst(this.modalOverlay);
+    if (!same) this.modalOverlay.scrollTop = 0;
+    if (focusAt >= 0) restoreFocusIndex(this.modalOverlay, focusAt);
+    else focusFirst(this.modalOverlay);
   }
 
   private askConfirm(view: ConfirmView): void {
@@ -942,6 +1018,7 @@ export class NullPointerApp {
     this.modal = null;
     this.confirmView = null;
     this.modalOverlay.classList.add('hidden');
+    delete this.modalOverlay.dataset.kind;
     setChildren(this.modalOverlay);
     this.syncInert();
     soundSystem.play('uiBack');
@@ -985,6 +1062,7 @@ export class NullPointerApp {
       state: this.appState,
       modal: this.modal,
       screenKeys: new Set(Object.keys(this.screenKeys)),
+      logOpen: this.logOpen,
       hasSelection: this.aimingAbility || this.combat.snapshot().selectedUid !== null,
       hasCursor: this.hasCursor && document.activeElement === document.body,
     };
@@ -1002,6 +1080,8 @@ export class NullPointerApp {
       case 'ability': this.onAbility(); break;
       case 'cancel': this.cancelSelection(); break;
       case 'undo': this.undo(); break;
+      case 'log': this.setLogOpen(!this.logOpen); break;
+      case 'closeLog': this.setLogOpen(false); break;
       case 'cursor': this.moveBoardCursor(action.direction); break;
       case 'confirm': if (this.aimedHex) this.onHexClick(this.aimedHex); break;
       case 'card': {
@@ -1044,8 +1124,6 @@ export class NullPointerApp {
   }
 
   private observeCombat(snap: CombatSnapshot): void {
-    // Player damage feedback
-    if (snap.player.hp < this.prevPlayerHp && this.prevPlayerHp - snap.player.hp >= 8) this.renderer.screenShake(5);
     const maxHp = snap.player.maxHp;
     if (this.appState === 'combat' && snap.player.hp > 0 && snap.player.hp / maxHp < 0.25 && this.prevPlayerHp / maxHp >= 0.25) {
       soundSystem.play('lowHp');
@@ -1058,14 +1136,13 @@ export class NullPointerApp {
       this.prevRound = snap.round;
       showRoundBanner(this.shell, snap.round);
       soundSystem.play('roundStart');
-      this.announcer.say(t('say.round', { n: snap.round, intents: snap.intents.map((i) => i.text).join('. ') }));
+      this.announcer.say(t('say.round', { n: snap.round, intents: snap.intents.map((i) => intentText(snap, i.uid)).join('. ') }));
     }
 
     // Deaths
     for (const enemy of snap.enemies) {
       const prev = this.prevEnemyHps.get(enemy.uid) ?? enemy.maxHp;
       if (prev > 0 && enemy.hp === 0) {
-        this.renderer.triggerDeathFlash(enemy.position);
         soundSystem.play(enemy.uid === snap.enemy.uid && snap.enemyTier !== 'normal' ? 'bossDeath' : 'enemyDeath');
         this.announcer.say(t('say.destroyed', { name: enemy.name }));
       }
@@ -1077,7 +1154,6 @@ export class NullPointerApp {
       if (enemy.phaseTwo && !this.prevEnemyPhaseTwo.has(enemy.uid)) {
         this.prevEnemyPhaseTwo.add(enemy.uid);
         soundSystem.play('phaseTwo');
-        this.renderer.phaseShift(enemy.position);
         this.announcer.say(t('say.phaseTwo', { name: enemy.name }));
       }
     }
@@ -1114,6 +1190,10 @@ export class NullPointerApp {
     this.observeCombat(snap);
     const state = this.appState;
     const live = snap;
+    const music = this.musicMood(live);
+    soundSystem.setMusicMood(music.mood, music.intensity);
+    this.renderer.setActive(this.appState === 'combat');
+    if (this.appState === 'module-select') { this.renderOverlay(live); return; }
 
     const [hud, top, hand] = this.rebuiltParts();
 
@@ -1125,19 +1205,7 @@ export class NullPointerApp {
       buildStats(live),
       buildLog(live.log));
     setChildren(top, ...buildBoardOverlay(live, this.acting));
-    setChildren(hand, buildHand(live, (card) => this.previewFor(card, live), {
-      onCard: (card) => this.onCardClicked(card),
-      onCancel: () => this.cancelSelection(),
-      onDeck: () => this.toggleModal('deck'),
-      onEndTurn: () => this.endTurn(),
-      onUndo: () => this.undo(),
-      onAbility: () => this.onAbility(),
-      onLog: () => { this.layoutEl.classList.toggle('log-open'); },
-    }, {
-      forecast: this.appState === 'combat' && !(this.shown && this.skipOnly) && this.combat.snapshot().canEndTurn ? this.combat.forecastTurn() : null,
-      canUndo: this.undoStack.length > 0,
-      aiming: this.aimingAbility,
-    }));
+    this.renderHand(live, hand);
     if (focus) restoreFocus(focus);
 
     this.fitBoard();
@@ -1146,11 +1214,44 @@ export class NullPointerApp {
     else this.renderer.render(live, live.validTargetHexes);
     this.boardHost.querySelector('canvas')?.setAttribute('aria-label', describeBoard(live));
 
-    const music = this.musicMood(live);
-    soundSystem.setMusicMood(music.mood, music.intensity);
-
     this.renderOverlay(state === this.appState ? live : this.combat.snapshot());
     this.tutorial.refresh();
+  }
+
+  private renderHand(live: CombatSnapshot, hand: HTMLElement): void {
+    const enemyTurn = this.shown !== null && this.skipOnly;
+    const uids = live.hand.map((c) => c.uid);
+    // Hardly any step of an enemy phase changes the hand, and building it is slow on phones.
+    const key = enemyTurn ? [getLang(), this.logOpen, live.player.cpu, ...uids].join('|') : '';
+    if (key !== '' && key === this.handKey) return;
+    this.handKey = key;
+    const before = hand.querySelector<HTMLElement>('.hand-grid');
+    const kept = before?.querySelector(uids.map((uid) => `[data-card-uid="${uid}"]`).join(',') || ':not(*)');
+    const scrolled = kept ? before?.scrollLeft ?? 0 : 0;
+
+    setChildren(hand, buildHand(live, (card) => this.previewFor(card, live), {
+      onCard: (card) => this.onCardClicked(card),
+      onCancel: () => this.cancelSelection(),
+      onDeck: () => this.toggleModal('deck'),
+      onEndTurn: () => this.endTurn(),
+      onUndo: () => this.undo(),
+      onAbility: () => this.onAbility(),
+      onLog: () => this.setLogOpen(!this.logOpen),
+    }, {
+      forecast: this.appState === 'combat' && !enemyTurn && this.combat.snapshot().canEndTurn ? this.combat.forecastTurn() : null,
+      canUndo: this.undoStack.length > 0,
+      aiming: this.aimingAbility,
+      logOpen: this.logOpen,
+      enemyTurn,
+    }));
+
+    // Phones scroll the hand sideways: it stays where it was, with the chosen card in view.
+    const grid = hand.querySelector<HTMLElement>('.hand-grid');
+    if (grid) fitCards(grid);
+    const chosen = grid?.querySelector<HTMLElement>('.selected');
+    if (!grid || grid.scrollWidth <= grid.clientWidth) return;
+    const right = chosen ? chosen.offsetLeft + chosen.offsetWidth + 10 - grid.clientWidth : 0;
+    grid.scrollLeft = chosen ? Math.min(Math.max(scrolled, right), chosen.offsetLeft - 10) : scrolled;
   }
 
   /** The board fills the window; the figures and plates keep to the part that nothing covers. */
@@ -1161,8 +1262,9 @@ export class NullPointerApp {
     const player = box(hud.querySelector('.stat-card'));
     const enemies = box(top);
     const bottom = window.innerHeight - box(hand).top;
-    if (window.innerWidth > NARROW) this.renderer.setInsets({ top: boot.bottom, left: player.right, right: window.innerWidth - enemies.left, bottom });
-    else this.renderer.setInsets({ top: Math.max(player.bottom, enemies.bottom), left: 0, right: 0, bottom });
+    if (!matches(UPRIGHT)) { this.renderer.setInsets({ top: boot.bottom, left: player.right, right: window.innerWidth - enemies.left, bottom }); return; }
+    this.topInset = Math.max(this.topInset, player.bottom, enemies.bottom);
+    this.renderer.setInsets({ top: this.topInset, left: 0, right: 0, bottom });
   }
 
   private renderOverlay(snap: CombatSnapshot): void {
@@ -1263,8 +1365,8 @@ export class NullPointerApp {
       challengeSeed: this.challengeSeed,
       challengeOutdated: this.challengeOutdated,
     }, {
-      pick: (mod) => this.pickModule(mod),
-      continueRun: () => this.continueRun(),
+      pick: (mod) => { void this.booted.then(() => this.pickModule(mod)); },
+      continueRun: () => { void this.booted.then(() => this.continueRun()); },
       changeAscension: (d) => {
         this.ascensionLevel = Math.max(0, Math.min(this.meta.maxAscension, this.ascensionLevel + d));
         soundSystem.play('uiClick');
