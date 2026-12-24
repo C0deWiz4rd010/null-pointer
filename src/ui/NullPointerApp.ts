@@ -1,716 +1,1446 @@
-import { CombatSystem } from '../game/combat/CombatSystem';
-import type { DraftItem, RunStats, CombatSnapshot } from '../game/combat/CombatSystem';
-import { PixiRenderer } from '../renderer/PixiRenderer';
+import { nextFxLevel, type FxLevel } from '../core/fx';
 import { soundSystem } from '../audio/SoundSystem';
+import type { AudioSettings } from '../audio/audioSettings';
+import { DEFAULT_AUDIO } from '../audio/audioSettings';
+import type { Mood } from '../audio/musicTheory';
+import { CombatSystem, blastRadius, type CardPreview, type CombatSnapshot, type DraftItem, type EnemyIntent } from '../game/combat/CombatSystem';
+import type { DeckCard, EngineState } from '../game/combat/state';
+import type { ModuleDefinition } from '../game/run/modules';
+import { RULES_VERSION } from '../game/run/rules';
+import type { CardDefinition } from '../game/cards/types';
+import type { GameEvent as CombatEvent } from '../game/combat/events';
+import { GAME_EVENTS, type GameEvent } from '../game/data/events';
+import {
+  applyRunResult,
+  dailyDateOfSeed,
+  dailySeed,
+  isModuleUnlocked,
+  todayKey,
+  unlockModule,
+  type MetaState,
+  type RunOutcome,
+  type RunRecord,
+} from '../game/meta/Meta';
+import { SaveService, browserStorage } from '../game/meta/SaveService';
+import { templateOf } from '../game/combat/enemies';
+import { DROP_DAMAGE } from '../game/modules/moduleKits';
+import { sameHex, type HexPos } from '../game/grid/HexGrid';
+import { detectLang, getLang, setLang, t, type Lang } from '../i18n';
+import { fieldDescription } from '../i18n/content';
+import { PixiRenderer } from '../renderer/PixiRenderer';
+import { Announcer, captureFocusIndex, focusFirst, makeDialog, restoreFocusIndex, trapTab, rememberFocus, restoreFocus, type FocusMemory } from './a11y';
+import { canTransition, isInRun, type AppState } from './appState';
+import { buildHand, fitCards } from './components/hand';
+import { buildBoardOverlay, buildBoot, buildLog, buildStats, describeBoard, fallingText, fighterArchetype, intentText, returning } from './components/hud';
+import { reasonText, statusName } from './engineText';
+import { flashNotice, showCombatIntro, showRoundBanner } from './components/toasts';
+import { h, setChildren } from './dom';
+import { moveCursor, type CursorDirection } from '../renderer/boardAim';
+import { resolveKey, type KeyContext, type ModalKind } from './keyboard';
+import { buildDraftScreen } from './screens/draft';
+import { buildEventScreen } from './screens/event';
+import { buildGameOver, buildVictory, type EndView } from './screens/endScreens';
+import { buildMapScreen } from './screens/map';
+import { buildConfirm, buildDeckViewer, buildHelp, buildSettings, type ConfirmView } from './screens/modals';
+import { buildModuleSelect } from './screens/moduleSelect';
+import { buildRestScreen } from './screens/rest';
+import { buildShopScreen } from './screens/shop';
+import type { KeyMap, Screen } from './screens/types';
+import { registerServiceWorker } from '../pwa';
+import { buildShareUrl, parseShareParams } from './share';
+import { CARD_MS, ENEMY_PHASE_MS, Playback, buildTimeline, revealsAnything, type PlaySpeed } from './timeline';
+import { TooltipManager } from './tooltip';
+import { Tutorial } from './tutorial';
 
-type AppState = 'combat' | 'draft' | 'gameover' | 'victory' | 'deckviewer';
+const OVERLAY_STATES: ReadonlySet<AppState> = new Set<AppState>(['draft', 'map', 'event', 'rest', 'shop', 'gameover', 'victory']);
+
+/** The upright phone layout, same query as in styles.css: panels above the board instead of beside it. */
+const UPRIGHT = '(max-width: 860px) and (min-height: 521px), (max-width: 559px)';
+const matches = (query: string): boolean => typeof window.matchMedia === 'function' && window.matchMedia(query).matches;
 
 export class NullPointerApp {
-  private readonly combat = new CombatSystem();
-
+  private readonly combat = new CombatSystem({ seed: `NP-${Date.now().toString(36)}` });
   private readonly renderer = new PixiRenderer();
+  private readonly save = new SaveService(browserStorage());
+  private meta: MetaState = this.save.loadMeta();
 
-  private readonly boardHost = document.createElement('div');
+  // DOM
+  private readonly shell = h('div', { class: 'shell' });
+  private readonly boardHost = h('div', { class: 'board-shell' });
+  private readonly layoutEl = h('div', { class: 'layout' });
+  private readonly screenOverlay = h('div', { class: 'outcome-overlay hidden' });
+  private readonly moduleSelectOverlay = h('div', { class: 'module-select-overlay' });
+  private readonly modalOverlay = h('div', { class: 'modal-overlay hidden' });
+  private readonly tooltip = new TooltipManager(this.shell);
+  private readonly announcer = new Announcer();
+  private readonly tutorial = new Tutorial((completed) => this.onTutorialFinished(completed));
 
-  private readonly shell = document.createElement('div');
+  // Navigation
+  private appState: AppState = 'module-select';
+  private modal: ModalKind | null = null;
+  private modalReturnFocus: HTMLElement | null = null;
+  private confirmView: ConfirmView | null = null;
+  private screenKeys: KeyMap = {};
+  private screenId = '';
 
-  private readonly outcomeOverlay = document.createElement('div');
-
-  private readonly deckViewerOverlay = document.createElement('div');
-
-  private appState: AppState = 'combat';
-
+  // Screen state
   private draftItems: DraftItem[] = [];
+  private currentEvent: GameEvent = GAME_EVENTS[0];
+  private shopRemoveIndex: number | null = null;
+  private restPicking = false;
+  private ascensionLevel = 0;
+  private seedText = '';
+  /** Seed from a shared challenge link, shown as a banner on the module screen. */
+  private challengeSeed: string | undefined;
+  /** The link was made with other rules, so the run will not play out like the sender's. */
+  private challengeOutdated = false;
 
+  // Run state
+  private runDaily: string | undefined;
+  private runRecorded = false;
+  private lastOutcome: RunOutcome | null = null;
+  private newAscensionUnlocked: number | null = null;
+
+  // Combat observation (for sounds and effects)
   private prevOutcome: 'ongoing' | 'victory' | 'defeat' = 'ongoing';
+  private prevPlayerHp = 0;
+  private prevRound = 1;
+  private prevEnemyHps = new Map<string, number>();
+  private prevEnemyPhaseTwo = new Set<string>();
 
-  constructor(private readonly root: HTMLElement) {
-    this.boardHost.className = 'board-shell panel';
-    this.shell.className = 'shell';
-    this.outcomeOverlay.className = 'outcome-overlay hidden';
-    this.deckViewerOverlay.className = 'deck-viewer-overlay hidden';
-  }
+  // Playback: the engine is already ahead, the screen catches up on a copy of the fight.
+  private readonly playback = new Playback();
+  private shown: CombatSystem | null = null;
+  private acting: string | null = null;
+  /** Announcements shown during a playback: those from before the enemy phase until the round begins. */
+  private shownIntents: EnemyIntent[] = [];
+  /** Where the keyboard was when the playback began. */
+  private playFocus: FocusMemory | null = null;
+  /** The enemy phase swallows input that skips it; the player's own cards do not. */
+  private skipOnly = false;
+  private swallowNext = false;
+  /** States before the actions of this turn that can still be taken back. */
+  private undoStack: EngineState[] = [];
+  /** Hex under the pointer or the keyboard cursor. */
+  private aimedHex: HexPos | null = null;
+  /** The module ability waits for a click on the board. */
+  private aimingAbility = false;
+  private hasCursor = false;
+  /** Touch: the hex whose effect was shown by the first tap; the second one goes ahead. */
+  private tappedHex: HexPos | null = null;
+  /** The hexes an aimed area card covers. */
+  private aimedCells: HexPos[] = [];
+  private logOpen = false;
+  private touch = false;
+  private booted: Promise<void> = Promise.resolve();
+  /** Space the panels of this fight take at the top of an upright phone; it only grows, so the board stays put. */
+  private topInset = 0;
+  private panelCount = 0;
+  /** What the hand was built from; most steps of an enemy phase do not change it. */
+  private handKey = '';
+
+  constructor(private readonly root: HTMLElement) {}
+
+  // ── Lifecycle ──────────────────────────────────────────────────────────────
 
   async mount(): Promise<void> {
+    setLang(detectLang(this.meta.settings.lang));
+    document.documentElement.lang = getLang();
+    this.readChallengeLink();
     soundSystem.init();
+    soundSystem.configure(this.meta.settings.audio, this.meta.settings.muted);
+    this.applyTextScale(this.meta.settings.textScale ?? 1);
+    document.documentElement.dataset.fx = this.currentFxLevel();
+
+    const overlayTop = h('div', { class: 'overlay-top' });
+    this.boardHost.appendChild(overlayTop);
+    const hud = h('aside', { class: 'hud', dataset: { role: 'hud' }, aria: { label: 'Status' } });
+    const hand = h('div', { class: 'hand-panel', dataset: { role: 'hand' }, aria: { label: 'Hand' } });
+    setChildren(this.layoutEl, this.boardHost, hud, hand);
+
+    setChildren(
+      this.shell,
+      this.layoutEl,
+      this.screenOverlay,
+      this.moduleSelectOverlay,
+      this.modalOverlay,
+      this.tooltip.el,
+      this.tutorial.el,
+      this.announcer.el,
+    );
     this.root.replaceChildren(this.shell);
-    this.shell.appendChild(this.buildLayout());
-    this.shell.appendChild(this.outcomeOverlay);
-    this.shell.appendChild(this.deckViewerOverlay);
+    this.tooltip.attach();
+    this.attachUiSounds();
+    this.modalOverlay.addEventListener('click', (e) => { if (e.target === this.modalOverlay) this.closeModal(); });
+
+    // The menu is there at once; the board loads behind it. A click that comes earlier waits for it.
+    let ready = () => {};
+    this.booted = new Promise((resolve) => { ready = resolve; });
+    this.renderModuleSelect();
+    document.addEventListener('keydown', (e) => this.onKeyDown(e));
+    this.attachSkip();
     await this.renderer.attach(this.boardHost);
+    this.renderer.setFxLevel(this.currentFxLevel());
+    this.renderer.setTextScale(this.meta.settings.textScale ?? 1);
+    const canvas = this.boardHost.querySelector('canvas');
+    canvas?.setAttribute('role', 'img');
+    canvas?.addEventListener('contextmenu', (e) => { e.preventDefault(); this.cancelSelection(); });
 
-    this.renderer.onHexClick((hex) => {
-      const snap = this.combat.snapshot();
-      if (!snap.selectedCardId) return;
+    window.addEventListener('resize', () => { this.topInset = 0; this.fitBoard(); });
+    this.renderer.onHexClick((hex) => this.onHexClick(hex));
+    this.renderer.onHexHover((hex, x, y) => this.onHexHover(hex, x, y));
+    this.renderer.onHexHold((hex, x, y) => this.onHexHover(hex, x, y));
 
-      const isValid = snap.validTargetHexes.some((h) => h.q === hex.q && h.r === hex.r);
-      if (!isValid) {
-        this.combat.selectCard(snap.selectedCardId);
-        this.render();
-        return;
-      }
-      this.combat.playCard(snap.selectedCardId, hex);
-      soundSystem.playHit();
-      this.flushDamageEvents();
-      this.render();
-    });
-
-    // ── Keyboard shortcuts ────────────────────────────────────────────────────
-    document.addEventListener('keydown', (e) => {
-      // Escape: cancel selection or close deck viewer
-      if (e.key === 'Escape') {
-        if (this.appState === 'deckviewer') {
-          this.appState = 'combat';
-          this.renderDeckViewer();
-          return;
-        }
-        if (this.appState === 'combat') {
-          const snapEsc = this.combat.snapshot();
-          if (snapEsc.selectedCardId) {
-            this.combat.selectCard(snapEsc.selectedCardId);
-            this.render();
-          }
-        }
-        return;
-      }
-
-      // D: toggle deck viewer
-      if (e.key === 'd' || e.key === 'D') {
-        const newState: AppState = this.appState === 'deckviewer' ? 'combat' : 'deckviewer';
-        this.appState = newState;
-        this.renderDeckViewer();
-        return;
-      }
-
-      // Only handle remaining shortcuts in active combat
-      if (this.appState !== 'combat') return;
-      const snap = this.combat.snapshot();
-
-      if (e.key === 'e' || e.key === 'E') {
-        if (snap.canEndTurn) {
-          this.combat.endTurn();
-          soundSystem.playEndTurn();
-          this.flushDamageEvents();
-          this.render();
-        }
-        return;
-      }
-
-      const num = parseInt(e.key, 10);
-      if (num >= 1 && num <= 5) {
-        const card = snap.hand[num - 1];
-        if (!card) return;
-        const playability = snap.playability[card.id];
-        if (!playability?.canPlay) { soundSystem.playError(); return; }
-
-        const needsTarget = card.target === 'enemy'
-          || card.target === 'aoe'
-          || (card.target === 'self' && card.effects.some((ef) => ef.type === 'moveSelf'));
-
-        if (needsTarget) {
-          this.combat.selectCard(card.id);
-        } else {
-          this.combat.playCard(card.id);
-          soundSystem.playCardPlay();
-          this.flushDamageEvents();
-        }
-        this.render();
-      }
-    });
-
+    registerServiceWorker({ onUpdateReady: () => flashNotice(this.shell, t('toast.update'), t('toast.updateBody')) });
     this.render();
+    ready();
   }
 
-  private flushDamageEvents(): void {
-    for (const ev of this.combat.takeDamageEvents()) {
-      this.renderer.addFloatingText(ev.pos, ev.amount, ev.kind);
-      if (ev.kind === 'heal') soundSystem.playHeal();
+  /** `?seed=...&module=...&asc=...` pre-fills the module screen; the address bar is cleaned afterwards. */
+  private readChallengeLink(): void {
+    const challenge = parseShareParams(window.location.search);
+    if (!challenge) return;
+    this.seedText = challenge.seed;
+    this.challengeSeed = challenge.seed;
+    this.challengeOutdated = (challenge.rules ?? 1) !== RULES_VERSION;
+    if (challenge.ascension !== undefined) this.ascensionLevel = Math.min(challenge.ascension, this.meta.maxAscension);
+    try {
+      window.history.replaceState(null, '', window.location.pathname);
+    } catch {
+      // Some embedded contexts forbid history changes; the banner still works.
     }
   }
 
-  private buildLayout(): HTMLElement {
-    const layout = document.createElement('div');
-    layout.className = 'layout';
-    layout.append(this.buildHud(), this.buildBattleColumn());
-    return layout;
+  /** Hover and click feedback for buttons. Cards and shop items have their own, more specific sounds. */
+  private attachUiSounds(): void {
+    const own = '.card, .draft-card, .shop-item, .shop-remove-card';
+    this.shell.addEventListener('pointerover', (e) => {
+      // Rebuilt buttons under a resting mouse fire again while a turn plays out.
+      if ((e as PointerEvent).pointerType === 'touch' || this.playback.active) return;
+      const button = (e.target as Element).closest('button');
+      if (!button || (button as HTMLButtonElement).disabled) return;
+      if (button.contains(e.relatedTarget as Node | null)) return;
+      soundSystem.play('uiHover');
+    });
+    this.shell.addEventListener('click', (e) => {
+      const button = (e.target as Element).closest('button');
+      if (!button || (button as HTMLButtonElement).disabled || button.matches(own)) return;
+      soundSystem.play('uiClick');
+    });
   }
 
-  private buildHud(): HTMLElement {
-    const hud = document.createElement('aside');
-    hud.className = 'hud panel';
-    hud.dataset.role = 'hud';
-    return hud;
+  // ── State machine ──────────────────────────────────────────────────────────
+
+  private setState(next: AppState): boolean {
+    if (!canTransition(this.appState, next)) {
+      console.warn(`Blocked illegal screen transition ${this.appState} -> ${next}`);
+      return false;
+    }
+    this.appState = next;
+    this.tooltip.hide();
+    return true;
   }
 
-  private buildBattleColumn(): HTMLElement {
-    const column = document.createElement('section');
-    column.className = 'battle-column';
+  // ── Run lifecycle ──────────────────────────────────────────────────────────
 
-    const overlayTop = document.createElement('div');
-    overlayTop.className = 'overlay-top';
-    this.boardHost.appendChild(overlayTop);
-
-    const handPanel = document.createElement('div');
-    handPanel.className = 'hand-panel panel';
-    handPanel.dataset.role = 'hand';
-
-    column.append(this.boardHost, handPanel);
-    return column;
+  private resolveSeed(): string {
+    const typed = this.seedText.trim();
+    return typed || `NP-${Date.now().toString(36)}-${Math.floor(Math.random() * 36 ** 3).toString(36)}`;
   }
 
-  private render(): void {
+  private resetCombatTracking(): void {
+    this.playback.cancel();
+    this.shown = null;
+    this.acting = null;
+    this.combat.takeEvents(); // the opening hand is simply there
+    this.prevOutcome = 'ongoing';
+    this.prevRound = 1;
+    this.prevEnemyHps.clear();
+    this.prevEnemyPhaseTwo.clear();
+    this.prevPlayerHp = this.combat.snapshot().player.hp;
+  }
+
+  /** A click on a module: unlock it, or start a run. Both ask first if something would be lost. */
+  private pickModule(mod: ModuleDefinition): void {
+    // Clicks during loading queue up; the first one counts.
+    if (this.appState !== 'module-select') return;
+    if (!isModuleUnlocked(this.meta, mod.id)) {
+      const cost = mod.unlockCost ?? 0;
+      if (this.meta.bounty < cost) { this.tryUnlockModule(mod); return; }
+      this.askConfirm({
+        title: t('confirm.unlockTitle', { name: mod.name }),
+        body: t('confirm.unlockBody', { cost, bounty: this.meta.bounty }),
+        confirmLabel: t('confirm.unlockYes'),
+        onConfirm: () => this.tryUnlockModule(mod),
+      });
+      return;
+    }
+    const saved = this.save.loadRun();
+    if (!saved) { this.startRun(mod); return; }
+    this.askConfirm({
+      title: t('confirm.newRunTitle'),
+      body: t('confirm.newRunBody', { floor: saved.floorIndex + 1 }),
+      confirmLabel: t('confirm.newRunYes'),
+      onConfirm: () => this.startRun(mod),
+    });
+  }
+
+  private startRun(mod: ModuleDefinition): void {
+    const seed = this.resolveSeed();
+    this.runDaily = dailyDateOfSeed(seed);
+    this.runRecorded = false;
+    this.lastOutcome = null;
+    this.newAscensionUnlocked = null;
+    this.save.clearRun();
+    this.combat.setSeed(seed);
+    this.combat.setAscension(this.runDaily ? 0 : this.ascensionLevel);
+    this.combat.selectModule(mod.id);
+    this.draftItems = [];
+    if (!this.setState('combat')) return;
+    this.beginCombat();
+  }
+
+  private tryUnlockModule(mod: ModuleDefinition): void {
+    const next = unlockModule(this.meta, mod.id, mod.unlockCost ?? 0);
+    if (!next) { soundSystem.play('uiError'); this.announcer.say(t('say.locked', { name: mod.name, cost: mod.unlockCost ?? 0 })); return; }
+    this.updateMeta(() => next);
+    soundSystem.play('unlock');
+    this.announcer.say(t('say.unlocked', { name: mod.name }));
+    this.renderModuleSelect();
+  }
+
+  private continueRun(): void {
+    if (this.appState !== 'module-select') return;
+    const run = this.save.loadRun();
+    if (!run || !this.combat.restoreRun(run)) {
+      this.save.clearRun();
+      soundSystem.play('uiError');
+      this.renderModuleSelect();
+      return;
+    }
+    this.runDaily = dailyDateOfSeed(run.seed);
+    this.runRecorded = false;
+    this.lastOutcome = null;
+    this.ascensionLevel = Math.min(run.ascension, this.meta.maxAscension);
+    this.resetCombatTracking();
+    if (!this.setState('map')) return;
+    this.renderModuleSelect();
+    this.render();
+  }
+
+  /** Folds the finished run into the persistent meta state (once per run). */
+  private finishRun(snap: CombatSnapshot, won: boolean): void {
+    if (this.runRecorded) return;
+    this.runRecorded = true;
+    const record: RunRecord = {
+      at: Date.now(),
+      moduleId: snap.selectedModuleId,
+      ascension: snap.ascension,
+      seed: this.combat.getSeed(),
+      won,
+      floors: won ? snap.maxEncounters : Math.max(0, snap.encounterNumber - 1),
+      cycles: snap.cycles,
+      daily: this.runDaily,
+    };
+    const outcome = applyRunResult(this.meta, { record, stats: snap.runStats, deckSize: snap.deckSize, relicCount: snap.relics.length });
+    this.lastOutcome = outcome;
+    this.newAscensionUnlocked = outcome.meta.maxAscension > this.meta.maxAscension ? outcome.meta.maxAscension : null;
+    this.updateMeta(() => outcome.meta);
+    this.save.clearRun();
+    if (outcome.newAchievements.length > 0) soundSystem.play('achievement');
+  }
+
+  private abandonRun(): void {
+    this.playback.finish();
+    if (!isInRun(this.appState)) return;
     const snap = this.combat.snapshot();
+    this.finishRun(snap, false);
+    this.closeModal();
+    this.backToModuleSelect(true);
+  }
 
-    // Detect outcome transitions
+  private backToModuleSelect(force = false): void {
+    if (force) this.appState = 'module-select';
+    else if (!this.setState('module-select')) return;
+    this.tooltip.hide();
+    this.tutorial.skip();
+    this.resetCombatTracking();
+    this.render();
+    this.renderModuleSelect();
+  }
+
+  // ── Navigation actions ─────────────────────────────────────────────────────
+
+  private chooseNode(index: number): void {
+    const node = this.combat.enterNode(index);
+    if (!node) return;
+    soundSystem.play('enterNode');
+    if (node.enemyId) {
+      if (this.setState('combat')) this.beginCombat();
+    } else if (node.type === 'rest') {
+      this.restPicking = false;
+      if (this.setState('rest')) this.render();
+    } else if (node.type === 'event') {
+      this.currentEvent = GAME_EVENTS[this.combat.rollInt(GAME_EVENTS.length)];
+      if (this.setState('event')) this.render();
+    } else if (node.type === 'shop') {
+      this.combat.openShop();
+      this.shopRemoveIndex = null;
+      if (this.setState('shop')) this.render();
+    }
+  }
+
+  /** Back to the route map after a non-combat node was resolved (also autosaves). */
+  private afterNode(): void {
+    if (!this.setState('map')) return;
+    this.save.saveRun(this.combat.serializeRun());
+    this.render();
+  }
+
+  private beginCombat(): void {
+    this.draftItems = [];
+    this.undoStack = [];
+    this.resetCombatTracking();
+    this.topInset = 0;
+    this.setLogOpen(false);
+    this.renderer.resetFight();
+    this.render();
+    const snap = this.combat.snapshot();
+    showCombatIntro(this.shell, snap);
+    this.announcer.say(t('say.engaged', { enemy: snap.enemies[0]?.name ?? t('hud.enemy'), floor: snap.encounterNumber, total: snap.maxEncounters }));
+    if (!this.meta.settings.tutorialDone && snap.encounterNumber === 1 && !this.tutorial.active) {
+      setTimeout(() => { if (this.appState === 'combat') this.tutorial.start(); }, 900);
+    }
+  }
+
+  // ── Combat actions ─────────────────────────────────────────────────────────
+
+  private needsTarget(card: CardDefinition): boolean {
+    return this.combat.needsTarget(card);
+  }
+
+  private onCardClicked(card: DeckCard): void {
+    this.playback.finish();
+    if (this.appState !== 'combat') return;
+    const snap = this.combat.snapshot();
+    const play = snap.playability[card.id];
+    if (!play?.canPlay) {
+      soundSystem.play('uiError');
+      this.announcer.say(t('say.cantPlay', { card: card.name, reason: reasonText(play?.reason) }));
+      return;
+    }
+    if (!this.needsTarget(card)) {
+      this.playCard(card);
+      return;
+    }
+    if (this.touch) this.clearAim();
+    this.aimingAbility = false;
+    const wasSelected = snap.selectedUid === card.uid;
+    this.combat.selectCard(card.uid);
+    if (wasSelected) { soundSystem.play('uiBack'); this.render(); return; }
+    soundSystem.play('cardSelect');
+    this.tutorial.notify('cardSelected');
+    const after = this.combat.snapshot();
+    const auto = this.meta.settings.autoTarget !== false && card.target === 'enemy' && after.validTargetHexes.length === 1;
+    if (auto) {
+      this.playCard(card, after.validTargetHexes[0]);
+      return;
+    }
+    this.announcer.say(t('say.selected', { card: card.name, n: after.validTargetHexes.length }));
+    this.render();
+  }
+
+  private playCard(card: DeckCard, hex?: HexPos): void {
+    soundSystem.playCard(card);
+    this.perform(() => this.combat.playCard(card.uid, hex), CARD_MS, false, () => this.tutorial.notify('cardPlayed'));
+  }
+
+  /** Uses the ability of the module; if it needs a hex, the next click on the board chooses it. */
+  private onAbility(): void {
+    this.playback.finish();
+    if (this.appState !== 'combat' || this.modal) return;
+    const { ability, selectedUid } = this.combat.snapshot();
+    if (!ability.ready) {
+      soundSystem.play('uiError');
+      this.announcer.say(t('say.cantPlay', { card: ability.name, reason: reasonText(ability.reason) }));
+      return;
+    }
+    if (!ability.aim) { this.runAbility(); return; }
+    if (this.aimingAbility) { this.cancelSelection(); return; }
+    if (this.touch) this.clearAim();
+    if (selectedUid) this.combat.selectCard(selectedUid);
+    this.aimingAbility = true;
+    soundSystem.play('cardSelect');
+    this.announcer.say(t('say.selected', { card: ability.name, n: ability.targets.length }));
+    this.render();
+  }
+
+  private runAbility(hex?: HexPos): void {
+    soundSystem.play(this.combat.snapshot().ability.moduleId === 'wireguard' ? 'push' : 'cpu');
+    this.perform(() => this.combat.useAbility(hex), CARD_MS, false, () => undefined);
+  }
+
+  /** Runs an engine command at once and then shows its events one after the other. */
+  private perform(command: () => void, limit: number, skipOnly: boolean, after: () => void): void {
+    this.playback.finish();
+    this.aimingAbility = false;
+    this.combat.takeEvents();
+    const { selectedUid, intents } = this.combat.snapshot();
+    if (selectedUid) this.combat.selectCard(selectedUid);
+    const before = this.combat.capture();
+    const shown = this.combat.fork();
+    command();
+    const events = this.combat.takeEvents();
+    if (skipOnly || revealsAnything(events, before, this.combat.capture())) this.undoStack = [];
+    else this.undoStack.push(before);
+    this.clearAim();
+    this.recordOutcome();
+    this.shownIntents = skipOnly ? intents : this.combat.snapshot().intents;
+    this.playFocus = rememberFocus(this.rebuiltParts());
+    const beats = buildTimeline(events, limit, this.meta.settings.speed ?? 1);
+    this.shown = shown;
+    this.skipOnly = skipOnly;
+    this.layoutEl.classList.toggle('is-playing', skipOnly);
+    let taken = 0;
+    const sayDamage = () => {
+      if (taken > 0) this.announcer.say(t('say.damage', { n: taken }));
+      taken = 0;
+    };
+    this.playback.start(beats, {
+      onBeat: (events, rushed) => {
+        shown.replay(events);
+        taken += this.showEvents(events, rushed);
+        if (events.some((e) => e.type === 'round')) {
+          this.shownIntents = this.combat.snapshot().intents;
+          sayDamage();
+        }
+        this.render();
+      },
+      onDone: () => {
+        this.shown = null;
+        this.acting = null;
+        this.layoutEl.classList.remove('is-playing');
+        sayDamage();
+        after();
+        this.render();
+        this.playFocus = null;
+        if (this.aimedHex && this.appState === 'combat') this.showHexInfo(this.aimedHex);
+      },
+    });
+  }
+
+  /**
+   * Any key or press during the enemy phase shows the rest of it at once and does nothing else,
+   * so an impatient tap never plays a card by accident.
+   */
+  private attachSkip(): void {
+    const skip = (e: Event) => {
+      if (!this.playback.active || !this.skipOnly) return false;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      // The key that ended the turn is often still down: its repeats do not count as impatience.
+      if (!(e instanceof KeyboardEvent && e.repeat)) this.playback.finish();
+      return true;
+    };
+    const release = () => { setTimeout(() => this.playback.release(), 0); };
+    document.addEventListener('keydown', (e) => {
+      this.swallowNext = false;
+      this.touch = false;
+      if (['Shift', 'Control', 'Alt', 'Meta', 'Tab'].includes(e.key) || /^F\d+$/.test(e.key) || e.ctrlKey || e.altKey || e.metaKey) return;
+      if (!skip(e) && e.key === ' ') this.playback.hold(); // Space clicks a button when it is released
+    }, { capture: true });
+    document.addEventListener('keyup', release, { capture: true });
+    document.addEventListener('pointerdown', (e) => {
+      this.touch = e.pointerType === 'touch';
+      if (this.touch) this.tooltip.hide();
+      this.swallowNext = skip(e);
+      if (!this.swallowNext) this.playback.hold();
+    }, { capture: true });
+    for (const type of ['pointerup', 'pointercancel']) document.addEventListener(type, release, { capture: true });
+    window.addEventListener('blur', release);
+    for (const type of ['click', 'contextmenu']) {
+      document.addEventListener(type, (e) => {
+        if (!this.swallowNext) return;
+        this.swallowNext = false;
+        e.preventDefault();
+        e.stopPropagation();
+      }, { capture: true });
+    }
+  }
+
+  private onHexClick(hex: HexPos): void {
+    this.playback.finish();
+    if (this.appState !== 'combat' || this.modal) return;
+    const snap = this.combat.snapshot();
+    if (this.previewsFirst(snap, hex)) return;
+    if (this.aimingAbility) {
+      if (snap.ability.targets.some((h2) => sameHex(h2, hex))) { this.runAbility(hex); return; }
+      soundSystem.play('uiError');
+      this.announcer.say(t('say.badTarget'));
+      return;
+    }
+    const card = snap.hand.find((c) => c.uid === snap.selectedUid);
+    if (!card) {
+      if (snap.stepTargets.some((h2) => sameHex(h2, hex))) this.step(hex);
+      else if (this.touch) this.showHexInfo(hex);
+      return;
+    }
+    if (!snap.validTargetHexes.some((h2) => sameHex(h2, hex))) {
+      soundSystem.play('uiError');
+      this.announcer.say(t('say.badTarget'));
+      return;
+    }
+    this.playCard(card, hex);
+  }
+
+  /** Touch has no hovering: the first tap shows what a card or a step would do on a hex, the second does it. Attacks show it on the card already. */
+  private previewsFirst(snap: CombatSnapshot, hex: HexPos): boolean {
+    const card = snap.hand.find((c) => c.uid === snap.selectedUid);
+    const targets = this.aimingAbility ? snap.ability.targets : card ? snap.validTargetHexes : snap.stepTargets;
+    // The damage is on the card, unless guards and the like make it differ from enemy to enemy.
+    if (!this.touch || (card?.target === 'enemy' && new Set(targets.map((h2) => this.combat.previewCard(card.uid, h2)?.damage)).size <= 1)) return false;
+    if (!targets.some((h2) => sameHex(h2, hex)) || (this.tappedHex && sameHex(this.tappedHex, hex))) return false;
+    this.tappedHex = hex;
+    this.aimedHex = hex;
+    this.renderer.setHover(hex);
+    const { lines } = this.showHexInfo(hex);
+    this.announcer.say(lines.join('. '));
+    return true;
+  }
+
+  private setLogOpen(open: boolean): void {
+    this.logOpen = open;
+    this.layoutEl.classList.toggle('log-open', open);
+    this.layoutEl.querySelector('.log-button')?.setAttribute('aria-expanded', String(open));
+  }
+
+  private step(hex: HexPos): void {
+    soundSystem.play('push');
+    this.perform(() => this.combat.stepTo(hex), CARD_MS, false, () => this.tutorial.notify('stepped'));
+  }
+
+  /** Takes the last card or step back, as long as it told the player nothing new. */
+  private undo(): void {
+    if (this.appState !== 'combat' || (this.skipOnly && this.playback.active)) return;
+    this.playback.finish();
+    const state = this.undoStack.pop();
+    if (!state) { soundSystem.play('uiError'); this.announcer.say(t('say.noUndo')); return; }
+    this.aimingAbility = false;
+    this.combat.load(state);
+    const { player, enemies } = this.combat.snapshot();
+    this.prevPlayerHp = player.hp;
+    this.prevEnemyHps = new Map(enemies.map((e) => [e.uid, e.hp]));
+    this.prevEnemyPhaseTwo = new Set(enemies.filter((e) => e.phaseTwo).map((e) => e.uid));
+    this.clearAim();
+    soundSystem.play('uiBack');
+    this.announcer.say(t('say.undone'));
+    this.render();
+  }
+
+  private clearAim(): void {
+    this.aimedHex = null;
+    this.tappedHex = null;
+    this.hasCursor = false;
+    this.renderer.setHover(null);
+    this.renderer.showAim(null);
+    this.tooltip.hide();
+  }
+
+  /** Arrow keys walk over the board like a pointer; Enter plays the card or steps there. */
+  private moveBoardCursor(direction: CursorDirection): void {
+    const { grid, player } = this.combat.snapshot();
+    this.aimedHex = this.aimedHex ? moveCursor(grid, this.aimedHex, direction) : { ...player.position };
+    this.hasCursor = true;
+    // From here on Enter belongs to the board, until the focus moves to a control again.
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    this.renderer.setHover(this.aimedHex);
+    const { title, lines } = this.showHexInfo(this.aimedHex);
+    this.announcer.say([title, ...lines].join('. '));
+  }
+
+  private cancelSelection(): void {
+    this.clearAim();
+    const snap = this.combat.snapshot();
+    if (this.appState !== 'combat' || (!snap.selectedUid && !this.aimingAbility)) return;
+    this.aimingAbility = false;
+    if (snap.selectedUid) this.combat.selectCard(snap.selectedUid);
+    soundSystem.play('uiBack');
+    this.render();
+  }
+
+  private endTurn(): void {
+    if (this.skipOnly && this.playback.active) return;
+    this.playback.finish();
+    if (this.appState !== 'combat' || !this.combat.snapshot().canEndTurn) return;
+    soundSystem.play('endTurn');
+    this.perform(() => this.combat.endTurn(), ENEMY_PHASE_MS, true, () => this.tutorial.notify('turnEnded'));
+  }
+
+  /** Numbers, sounds and highlights for one beat. Returns the damage the player took. */
+  private showEvents(events: readonly CombatEvent[], rushed: boolean): number {
+    const player = this.combat.snapshot().player.uid;
+    let taken = 0;
+    for (const ev of events) {
+      if (ev.type === 'action') {
+        // Once the next enemy acts, the marks of the last one are history.
+        if (this.skipOnly) this.shownIntents = this.shownIntents.filter((i) => i.uid !== this.acting || i.uid === ev.target);
+        this.acting = ev.target;
+      }
+      if (ev.type === 'round' || ev.type === 'end') this.acting = null;
+      if (ev.type === 'hit' && ev.target === player) taken += ev.net;
+      if (rushed) continue;
+      this.renderer.showEvent(ev, player);
+      if (ev.type === 'heal') soundSystem.play('heal');
+      else if (ev.type === 'hit' && ev.net > 0) soundSystem.playDamage(ev.net, ev.target === player);
+      else if (ev.type === 'hit' || (ev.type === 'armor' && ev.delta > 0 && ev.target !== player)) soundSystem.play('armor');
+    }
+    return taken;
+  }
+
+  private onHexHover(hex: HexPos | null, clientX: number, clientY: number): void {
+    this.hasCursor = false;
+    this.aimedHex = hex;
+    if (!hex || this.appState !== 'combat') { this.clearAim(); return; }
+    this.showHexInfo(hex, { x: clientX, y: clientY });
+  }
+
+  private showHexInfo(hex: HexPos, at = this.renderer.hexToClient(hex)): { title: string; lines: string[] } {
+    const action = this.describeAction(hex);
+    const again = this.tappedHex && sameHex(this.tappedHex, hex) ? [t('confirm.tapAgain')] : [];
+    if ((this.aimingAbility || this.combat.snapshot().selectedUid) && action.length > 0) {
+      // Only the result, and beside what is hit: the target itself has to stay visible.
+      this.tooltip.showResult(this.boundsOf(this.aimedCells.length > 0 ? this.aimedCells : [hex]), [...action, ...again].join('\n'));
+      return { title: '', lines: [...action, ...again] };
+    }
+    const info = this.describeHex(hex, action);
+    info.lines.push(...again);
+    if (info.lines.length === 0) this.tooltip.hide();
+    else this.tooltip.showAtPoint(at.x, at.y + 6, info.title, info.lines.join('\n'));
+    return info;
+  }
+
+  /** The window area of some hexes, figures on them included. */
+  private boundsOf(cells: HexPos[]): { left: number; top: number; width: number; height: number } {
+    const points = cells.map((cell) => this.renderer.hexToClient(cell));
+    const side = this.renderer.hexToClient({ q: cells[0].q + 1, r: cells[0].r }).x - points[0].x;
+    const left = Math.min(...points.map((p) => p.x)) - side / 2;
+    const top = Math.min(...points.map((p) => p.y)) - side * 1.1;
+    return { left, top, width: Math.max(...points.map((p) => p.x)) + side / 2 - left, height: Math.max(...points.map((p) => p.y)) + side * 0.6 - top };
+  }
+
+  /** What the selected card or a step would do on `hex`. Also draws it on the board. */
+  private describeAction(hex: HexPos): string[] {
+    this.aimedCells = [];
+    this.renderer.showAim(null);
+    if (this.shown) return [];
+    const snap = this.combat.snapshot();
+    if (this.aimingAbility) {
+      if (!snap.ability.targets.some((h2) => sameHex(h2, hex))) return [];
+      if (snap.ability.moduleId !== 'wireguard') return [t('tip.dropHere', { n: DROP_DAMAGE })];
+      const trial = this.combat.fork();
+      trial.useAbility(hex);
+      const { damage, lethal } = trial.forecastTurn();
+      return [t('tip.swap'), lethal ? t('tip.stepLethal') : damage > 0 ? t('tip.stepDamage', { n: damage }) : t('tip.stepSafe')];
+    }
+    const card = snap.hand.find((c) => c.uid === snap.selectedUid);
+    if (card) {
+      if (!snap.validTargetHexes.some((h2) => sameHex(h2, hex))) return [];
+      const preview = this.combat.previewCard(card.uid, hex);
+      if (!preview) return [];
+      const cells = card.target === 'aoe' ? snap.grid.cells.filter((c) => snap.grid.distance(c, hex) <= blastRadius(card)) : [];
+      const { push } = preview;
+      this.aimedCells = cells;
+      this.renderer.showAim({ cells, push });
+      if (preview.fizzles) return [t('tip.fizzles', { card: card.name })];
+      return preview.hits.map(({ uid, net, kills }) => t(kills ? 'tip.kills' : 'tip.hits', { name: snap.enemies.find((e) => e.uid === uid)?.name ?? '', n: net }));
+    }
+    if (!snap.stepTargets.some((h2) => sameHex(h2, hex))) return [];
+    const trial = this.combat.fork();
+    trial.stepTo(hex);
+    const stepLoss = snap.player.hp - trial.peek().player.hp;
+    const forecast = trial.forecastTurn();
+    const damage = stepLoss + forecast.damage;
+    const lethal = forecast.lethal || trial.peek().player.hp <= 0;
+    return [
+      snap.stepCost > 0 ? t('tip.stepCost', { n: snap.stepCost }) : t('tip.stepFree'),
+      lethal ? t('tip.stepLethal') : damage > 0 ? t('tip.stepDamage', { n: damage }) : t('tip.stepSafe'),
+    ];
+  }
+
+  private describeHex(hex: HexPos, action: string[]): { title: string; lines: string[] } {
+    const snap = this.view();
+    const lines = [...action];
+    let title = t('tip.hex', { q: hex.q, r: hex.r });
+    if (sameHex(hex, snap.player.position)) {
+      title = snap.player.name;
+      lines.push(t('tip.stats', { hp: snap.player.hp, max: snap.player.maxHp, armor: snap.player.armor, cpu: snap.player.cpu, cpuMax: snap.player.cpuMax }));
+    }
+    const e = snap.enemies.find((en) => en.hp > 0 && sameHex(en.position, hex));
+    if (e) {
+      title = e.name;
+      lines.push(`${fighterArchetype(e)}. ${t('tip.stats', { hp: e.hp, max: e.maxHp, armor: e.armor, cpu: e.cpu, cpuMax: e.cpuMax })}`);
+      lines.push(t('tip.next', { intent: intentText(snap, e.uid) }));
+      const { role } = templateOf(e.id);
+      if (snap.guarded[e.uid]) lines.push(t('role.guarded', { n: snap.guarded[e.uid] }));
+      if (role) lines.push(t(`gl.${role}.text`));
+      for (const s of e.statuses) lines.push(t('tip.status', { kind: statusName(s.kind), value: s.value, turns: s.duration }));
+    }
+    for (const down of returning(snap).filter((en) => sameHex(en.position, hex))) lines.push(t('tip.returns', { name: down.name, n: down.timer ?? 0 }));
+    const field = snap.fieldCells.find((fc) => sameHex(fc.pos, hex));
+    if (snap.drops.some((drop) => sameHex(drop, hex))) lines.push(t('tip.drop', { n: DROP_DAMAGE }));
+    if (snap.falling && sameHex(snap.falling, hex)) lines.push(t('tip.falling', { n: snap.fallDamage }));
+    if (snap.grid.isWall(hex)) {
+      const hole = snap.holes.some((h2) => sameHex(h2, hex));
+      title = t(hole ? 'tip.holeTitle' : 'tip.wallTitle');
+      lines.push(t(hole ? 'tip.hole' : 'tip.wall'));
+    }
+    if (field) {
+      if (lines.length === action.length) title = t('tip.field', { address: field.address });
+      lines.push(`${field.address}: ${fieldDescription(field.address, field.description)}`);
+    }
+    return { title, lines };
+  }
+
+  // ── Node resolution ────────────────────────────────────────────────────────
+
+  private pickEventChoice(index: number): void {
+    const choice = this.currentEvent.choices[index];
+    if (!choice) return;
+    if (choice.requiresCycles !== undefined && this.combat.snapshot().cycles < choice.requiresCycles) {
+      soundSystem.play('uiError');
+      return;
+    }
+    this.combat.applyEventEffects(choice.effects);
+    soundSystem.play(choice.effects.some((e) => e.type === 'damage') ? 'hitPlayer' : 'uiConfirm');
+    this.afterNode();
+  }
+
+  private restHeal(): void {
+    const snap = this.combat.snapshot();
+    if (snap.player.hp >= snap.player.maxHp) { soundSystem.play('uiError'); return; }
+    const amount = this.combat.restHealAmount();
+    this.combat.healPlayer(amount);
+    soundSystem.play('rest');
+    flashNotice(this.shell, t('toast.defrag'), t('toast.healed', { n: amount }));
+    this.afterNode();
+  }
+
+  private restBeginUpgrade(): void {
+    if (this.combat.upgradeableCards().length === 0) { soundSystem.play('uiError'); return; }
+    this.restPicking = true;
+    soundSystem.play('uiClick');
+    this.render();
+  }
+
+  private restUpgrade(cardId: string): void {
+    const upgraded = this.combat.upgradeCardInDeck(cardId);
+    if (!upgraded) { soundSystem.play('uiError'); return; }
+    soundSystem.play('upgrade');
+    flashNotice(this.shell, t('toast.compiled'), t('toast.upgraded', { name: upgraded.name }));
+    this.restPicking = false;
+    this.afterNode();
+  }
+
+  private shopBuy(index: number): void {
+    const snap = this.combat.snapshot();
+    const item = snap.shopStock[index];
+    if (!item) return;
+    if (snap.cycles < item.price) { soundSystem.play('uiError'); this.announcer.say(t('shop.notEnough')); return; }
+    if (item.kind === 'remove') {
+      this.shopRemoveIndex = index;
+      soundSystem.play('uiClick');
+      this.render();
+      return;
+    }
+    const result = this.combat.buyShopItem(index);
+    soundSystem.play(result.ok ? 'buy' : 'uiError');
+    this.render();
+  }
+
+  private shopRemove(cardId: string): void {
+    if (this.shopRemoveIndex === null) return;
+    const result = this.combat.buyShopItem(this.shopRemoveIndex, cardId);
+    this.shopRemoveIndex = null;
+    soundSystem.play(result.ok ? 'buy' : 'uiError');
+    this.render();
+  }
+
+  private pickDraft(item: DraftItem): void {
+    if (item.kind === 'card') { this.combat.addCardToDeck(item.card); soundSystem.play('cardPlay'); }
+    else { this.combat.addRelic(item.relic); soundSystem.play('relic'); }
+    this.afterNode();
+  }
+
+  private rerollDraft(): void {
+    const items = this.combat.rerollDraft();
+    if (!items) { soundSystem.play('uiError'); return; }
+    this.draftItems = items;
+    soundSystem.play('shuffle');
+    this.render();
+  }
+
+  // ── Settings ───────────────────────────────────────────────────────────────
+
+  private updateMeta(update: (meta: MetaState) => MetaState): void {
+    this.meta = update(this.meta);
+    this.save.saveMeta(this.meta);
+  }
+
+  private currentFxLevel(): FxLevel {
+    if (this.meta.settings.fx) return this.meta.settings.fx;
+    const reduce = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    return reduce ? 'off' : 'full';
+  }
+
+  private applyTextScale(scale: number): void {
+    document.documentElement.style.setProperty('--text-scale', String(scale));
+    document.documentElement.dataset.text = scale > 1.2 ? 'large' : 'normal';
+  }
+
+  private currentAudio(): AudioSettings {
+    return { ...DEFAULT_AUDIO, ...(this.meta.settings.audio ?? {}) };
+  }
+
+  private setVolume(key: keyof AudioSettings, value: number): void {
+    const audio = { ...this.currentAudio(), [key]: value };
+    this.updateMeta((m) => ({ ...m, settings: { ...m.settings, audio } }));
+    soundSystem.configure(audio, this.meta.settings.muted);
+    if (key === 'sfx' || key === 'master') soundSystem.play('uiClick');
+  }
+
+  private toggleMute(): void {
+    const muted = soundSystem.toggleMute();
+    this.updateMeta((m) => ({ ...m, settings: { ...m.settings, muted } }));
+    this.announcer.say(muted ? t('say.muted') : t('say.soundOn'));
+    if (this.modal === 'settings') this.openModal('settings');
+    if (!muted) soundSystem.play('uiConfirm');
+  }
+
+  private setFx(level: FxLevel): void {
+    this.updateMeta((m) => ({ ...m, settings: { ...m.settings, fx: level } }));
+    this.renderer.setFxLevel(level);
+    document.documentElement.dataset.fx = level;
+    if (this.modal === 'settings') this.openModal('settings');
+  }
+
+  /** Switches the UI language and rebuilds everything that shows text. */
+  private setLanguage(lang: Lang): void {
+    if (lang === getLang()) return;
+    setLang(lang);
+    this.updateMeta((m) => ({ ...m, settings: { ...m.settings, lang } }));
+    this.tooltip.hide();
+    this.tutorial.relocalize();
+    this.screenId = '';
+    this.render();
+    if (this.modal) this.openModal(this.modal);
+    this.announcer.say(t('say.language', { lang: t(`lang.${lang}`) }));
+  }
+
+  private setTextScale(scale: number): void {
+    this.updateMeta((m) => ({ ...m, settings: { ...m.settings, textScale: scale } }));
+    this.applyTextScale(scale);
+    this.renderer.setTextScale(scale);
+    this.topInset = 0;
+    this.fitBoard();
+  }
+
+  private setAutoTarget(on: boolean): void {
+    this.updateMeta((m) => ({ ...m, settings: { ...m.settings, autoTarget: on } }));
+  }
+
+  private setSpeed(speed: PlaySpeed): void {
+    this.updateMeta((m) => ({ ...m, settings: { ...m.settings, speed } }));
+    if (this.modal === 'settings') this.openModal('settings');
+  }
+
+  private replayTutorial(): void {
+    this.closeModal();
+    if (this.appState === 'combat') {
+      this.tutorial.start();
+    } else {
+      flashNotice(this.shell, t('toast.tutorial'), t('toast.tutorialLater'));
+      this.updateMeta((m) => ({ ...m, settings: { ...m.settings, tutorialDone: false } }));
+    }
+  }
+
+  private onTutorialFinished(completed: boolean): void {
+    this.updateMeta((m) => ({ ...m, settings: { ...m.settings, tutorialDone: true } }));
+    if (completed) this.announcer.say(t('say.tutorialDone'));
+  }
+
+  // ── Modals ─────────────────────────────────────────────────────────────────
+
+  private openModal(kind: ModalKind): void {
+    if (kind === 'deck' && this.appState === 'module-select') return;
+    this.playback.finish();
+    const alreadyOpen = this.modal !== null;
+    if (!alreadyOpen) this.modalReturnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    this.modal = kind;
+    this.tooltip.hide();
+
+    let panel: HTMLElement;
+    if (kind === 'confirm' && this.confirmView) {
+      panel = buildConfirm(this.confirmView, () => this.closeModal());
+    } else if (kind === 'help') {
+      panel = buildHelp(() => this.closeModal());
+    } else if (kind === 'deck') {
+      panel = buildDeckViewer(this.combat.snapshot(), () => this.closeModal());
+    } else {
+      panel = buildSettings({
+        audio: this.currentAudio(),
+        muted: soundSystem.isMuted,
+        fx: this.currentFxLevel(),
+        lang: getLang(),
+        textScale: this.meta.settings.textScale ?? 1,
+        autoTarget: this.meta.settings.autoTarget !== false,
+        speed: this.meta.settings.speed ?? 1,
+        inRun: isInRun(this.appState),
+        moduleId: isInRun(this.appState) ? this.combat.snapshot().selectedModuleId : null,
+      }, {
+        setVolume: (key, value) => this.setVolume(key, value),
+        toggleMute: () => this.toggleMute(),
+        setFx: (level) => this.setFx(level),
+        setLang: (lang) => this.setLanguage(lang),
+        setTextScale: (scale) => this.setTextScale(scale),
+        setAutoTarget: (on) => this.setAutoTarget(on),
+        setSpeed: (speed) => this.setSpeed(speed),
+        replayTutorial: () => this.replayTutorial(),
+        abandonRun: () => this.abandonRun(),
+        close: () => this.closeModal(),
+      });
+    }
+    // A setting rebuilds its own dialog: stay where the player is.
+    const same = this.modalOverlay.dataset.kind === kind;
+    const focusAt = same ? captureFocusIndex(this.modalOverlay) : -1;
+    this.modalOverlay.dataset.kind = kind;
+    setChildren(this.modalOverlay, panel);
+    this.modalOverlay.classList.remove('hidden');
+    makeDialog(this.modalOverlay, 'modal-title');
+    this.syncInert();
+    if (!alreadyOpen) soundSystem.play('uiClick');
+    if (!same) this.modalOverlay.scrollTop = 0;
+    if (focusAt >= 0) restoreFocusIndex(this.modalOverlay, focusAt);
+    else focusFirst(this.modalOverlay);
+  }
+
+  private askConfirm(view: ConfirmView): void {
+    this.confirmView = view;
+    this.openModal('confirm');
+  }
+
+  private closeModal(): void {
+    if (!this.modal) return;
+    this.modal = null;
+    this.confirmView = null;
+    this.modalOverlay.classList.add('hidden');
+    delete this.modalOverlay.dataset.kind;
+    setChildren(this.modalOverlay);
+    this.syncInert();
+    soundSystem.play('uiBack');
+    const target = this.modalReturnFocus;
+    this.modalReturnFocus = null;
+    if (target && document.contains(target)) target.focus({ preventScroll: true });
+  }
+
+  private toggleModal(kind: ModalKind): void {
+    if (this.modal === kind) this.closeModal();
+    else this.openModal(kind);
+  }
+
+  /** Background content is inert while a dialog or full-screen overlay is on top. */
+  private syncInert(): void {
+    const overlayOpen = OVERLAY_STATES.has(this.appState) || this.appState === 'module-select';
+    this.layoutEl.inert = overlayOpen || this.modal !== null;
+    this.screenOverlay.inert = this.modal !== null;
+    this.moduleSelectOverlay.inert = this.modal !== null;
+  }
+
+  // ── Keyboard ───────────────────────────────────────────────────────────────
+
+  private onKeyDown(e: KeyboardEvent): void {
+    const target = e.target;
+    const typing = (target instanceof HTMLInputElement && target.type !== 'checkbox' && target.type !== 'button')
+      || target instanceof HTMLTextAreaElement
+      || target instanceof HTMLSelectElement;
+
+    // A held Enter would click its way through every screen that opens under it.
+    if (e.repeat && !typing && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); return; }
+
+    const activeOverlay = this.modal
+      ? this.modalOverlay
+      : this.appState === 'module-select'
+        ? this.moduleSelectOverlay
+        : OVERLAY_STATES.has(this.appState) ? this.screenOverlay : null;
+    if (activeOverlay && trapTab(activeOverlay, e)) return;
+
+    const ctx: KeyContext = {
+      state: this.appState,
+      modal: this.modal,
+      screenKeys: new Set(Object.keys(this.screenKeys)),
+      logOpen: this.logOpen,
+      hasSelection: this.aimingAbility || this.combat.snapshot().selectedUid !== null,
+      hasCursor: this.hasCursor && document.activeElement === document.body,
+    };
+    const action = resolveKey({ key: e.key, ctrl: e.ctrlKey, alt: e.altKey, meta: e.metaKey, repeat: e.repeat, typing }, ctx);
+    if (action.type === 'none') return;
+    e.preventDefault();
+
+    switch (action.type) {
+      case 'help': this.toggleModal('help'); break;
+      case 'settings': this.toggleModal('settings'); break;
+      case 'mute': this.toggleMute(); break;
+      case 'closeModal': this.closeModal(); break;
+      case 'deck': this.toggleModal('deck'); break;
+      case 'endTurn': this.endTurn(); break;
+      case 'ability': this.onAbility(); break;
+      case 'cancel': this.cancelSelection(); break;
+      case 'undo': this.undo(); break;
+      case 'log': this.setLogOpen(!this.logOpen); break;
+      case 'closeLog': this.setLogOpen(false); break;
+      case 'cursor': this.moveBoardCursor(action.direction); break;
+      case 'confirm': if (this.aimedHex) this.onHexClick(this.aimedHex); break;
+      case 'card': {
+        const card = this.combat.snapshot().hand[action.index];
+        if (card) this.onCardClicked(card);
+        break;
+      }
+      case 'screen': this.screenKeys[action.key]?.(); break;
+    }
+  }
+
+  // ── Rendering ──────────────────────────────────────────────────────────────
+
+  private musicMood(snap: CombatSnapshot): { mood: Mood; intensity: number } {
+    switch (this.appState) {
+      case 'module-select': case 'gameover': case 'victory': return { mood: 'menu', intensity: 0 };
+      case 'combat': {
+        const phase2 = snap.enemies.some((e) => e.hp > 0 && e.phaseTwo);
+        const hurt = snap.player.hp / snap.player.maxHp < 0.35;
+        return { mood: snap.enemyTier === 'boss' ? 'boss' : 'combat', intensity: Math.min(3, (phase2 ? 1 : 0) + (hurt ? 1 : 0) + (snap.enemyTier === 'elite' ? 1 : 0)) };
+      }
+      default: return { mood: 'map', intensity: 0 };
+    }
+  }
+
+  /** Books a finished run as soon as it is decided; closing the page during the last blow changes nothing. */
+  private recordOutcome(): void {
+    const snap = this.combat.snapshot();
+    if (snap.combatOutcome === 'defeat') this.finishRun(snap, false);
+    if (snap.combatOutcome === 'victory' && snap.encounterNumber >= snap.maxEncounters) this.finishRun(snap, true);
+  }
+
+  /** What is on screen: the engine, or the copy that is still catching up with it. */
+  private view(): CombatSnapshot {
+    if (!this.shown) return this.combat.snapshot();
+    const snap = this.shown.snapshot();
+    snap.stepTargets = [];
+    const alive = new Set(snap.enemies.filter((e) => e.hp > 0).map((e) => e.uid));
+    return { ...snap, intents: this.shownIntents.filter((i) => alive.has(i.uid)) };
+  }
+
+  private observeCombat(snap: CombatSnapshot): void {
+    const maxHp = snap.player.maxHp;
+    if (this.appState === 'combat' && snap.player.hp > 0 && snap.player.hp / maxHp < 0.25 && this.prevPlayerHp / maxHp >= 0.25) {
+      soundSystem.play('lowHp');
+      this.announcer.say(t('say.critical'));
+    }
+    this.prevPlayerHp = snap.player.hp;
+
+    // New round
+    if (snap.round > this.prevRound && this.appState === 'combat') {
+      this.prevRound = snap.round;
+      showRoundBanner(this.shell, snap.round);
+      soundSystem.play('roundStart');
+      this.announcer.say(t('say.round', { n: snap.round, intents: [...snap.intents.map((i) => intentText(snap, i.uid)), ...(snap.falling ? [fallingText(snap)] : [])].join('. ') }));
+    }
+
+    // Deaths
+    for (const enemy of snap.enemies) {
+      const prev = this.prevEnemyHps.get(enemy.uid) ?? enemy.maxHp;
+      if (prev > 0 && enemy.hp === 0) {
+        soundSystem.play(enemy.uid === snap.enemy.uid && snap.enemyTier !== 'normal' ? 'bossDeath' : 'enemyDeath');
+        this.announcer.say(t('say.destroyed', { name: enemy.name }));
+      }
+      if (this.prevEnemyHps.has(enemy.uid) ? prev <= 0 && enemy.hp > 0 : enemy.extra) {
+        soundSystem.play('phaseTwo');
+        this.announcer.say(t(this.prevEnemyHps.has(enemy.uid) ? 'say.revived' : 'say.copied', { name: enemy.name }));
+      }
+      this.prevEnemyHps.set(enemy.uid, enemy.hp);
+    }
+
+    // Phase two
+    for (const enemy of snap.enemies) {
+      if (enemy.phaseTwo && !this.prevEnemyPhaseTwo.has(enemy.uid)) {
+        this.prevEnemyPhaseTwo.add(enemy.uid);
+        soundSystem.play('phaseTwo');
+        this.announcer.say(t('say.phaseTwo', { name: enemy.name }));
+      }
+    }
+
+    // Outcome transitions wait until the last blow has been shown.
+    if (this.shown) return;
     if (this.appState === 'combat') {
       if (snap.combatOutcome === 'victory' && this.prevOutcome !== 'victory') {
-        soundSystem.playVictory();
+        soundSystem.play('victory');
         if (snap.encounterNumber >= snap.maxEncounters) {
-          this.appState = 'victory';
-        } else {
+          if (this.setState('victory')) this.finishRun(snap, true);
+        } else if (this.setState('draft')) {
           this.draftItems = this.combat.getDraftItems();
-          this.appState = 'draft';
         }
       } else if (snap.combatOutcome === 'defeat' && this.prevOutcome !== 'defeat') {
-        soundSystem.playDefeat();
-        this.appState = 'gameover';
+        soundSystem.play('defeat');
+        if (this.setState('gameover')) this.finishRun(snap, false);
       }
     }
     this.prevOutcome = snap.combatOutcome;
-
-    const hud = this.shell.querySelector<HTMLElement>('[data-role="hud"]');
-    const hand = this.shell.querySelector<HTMLElement>('[data-role="hand"]');
-    const overlay = this.shell.querySelector<HTMLElement>('.overlay-top');
-
-    if (!hud || !hand || !overlay) throw new Error('UI container missing');
-
-    hud.replaceChildren(
-      this.renderBoot(snap),
-      this.renderStats(snap),
-      this.renderRelics(snap),
-      this.renderTelemetry(snap),
-      this.renderLog(snap.log),
-    );
-
-    overlay.replaceChildren(
-      this.renderRoundBox(snap),
-      ...snap.enemyIntents.map((intent, i) => this.renderIntent(intent, snap.enemies[i]?.name, snap.enemies[i]?.phaseTwo)),
-    );
-
-    hand.replaceChildren(this.renderHand(snap));
-    this.renderer.render(snap, snap.validTargetHexes);
-    this.renderOutcomeOverlay(snap);
   }
 
-  private renderOutcomeOverlay(snap: CombatSnapshot): void {
-    const ov = this.outcomeOverlay;
-
-    if (this.appState === 'draft') {
-      ov.className = 'outcome-overlay';
-      ov.replaceChildren(this.buildDraftScreen(snap));
-      return;
-    }
-    if (this.appState === 'gameover') {
-      ov.className = 'outcome-overlay';
-      ov.replaceChildren(this.buildGameOverScreen(snap.runStats, snap.encounterNumber, snap.maxEncounters));
-      return;
-    }
-    if (this.appState === 'victory') {
-      ov.className = 'outcome-overlay';
-      ov.replaceChildren(this.buildVictoryScreen(snap.runStats));
-      return;
-    }
-    ov.className = 'outcome-overlay hidden';
-    ov.replaceChildren();
+  /** The containers that every render fills anew: HUD, board overlay, hand. */
+  private rebuiltParts(): [HTMLElement, HTMLElement, HTMLElement] {
+    const hud = this.layoutEl.querySelector<HTMLElement>('[data-role="hud"]');
+    const top = this.boardHost.querySelector<HTMLElement>('.overlay-top');
+    const hand = this.layoutEl.querySelector<HTMLElement>('[data-role="hand"]');
+    if (!hud || !hand || !top) throw new Error('UI container missing');
+    return [hud, top, hand];
   }
 
-  private renderDeckViewer(): void {
-    const ov = this.deckViewerOverlay;
-    if (this.appState === 'deckviewer') {
-      ov.className = 'deck-viewer-overlay';
-      const snap = this.combat.snapshot();
-      ov.replaceChildren(this.buildDeckViewerScreen(snap));
+  private render(): void {
+    const snap = this.view();
+    this.observeCombat(snap);
+    const state = this.appState;
+    const live = snap;
+    const music = this.musicMood(live);
+    soundSystem.setMusicMood(music.mood, music.intensity);
+    this.renderer.setActive(this.appState === 'combat');
+    if (this.appState === 'module-select') { this.renderOverlay(live); return; }
+
+    const [hud, top, hand] = this.rebuiltParts();
+
+    // A control that is disabled for one beat loses the focus; the playback still knows where it was.
+    const focus = rememberFocus([hud, top, hand]) ?? (document.activeElement === document.body ? this.playFocus : null);
+
+    setChildren(hud,
+      buildBoot(live, () => this.openModal('settings')),
+      buildStats(live),
+      buildLog(live.log));
+    const panels = buildBoardOverlay(live, this.acting);
+    top.classList.toggle('is-crowded', panels.length > 2);
+    top.classList.toggle('is-packed', panels.length > 3);
+    top.classList.toggle('is-full', panels.length > 4);
+    if (panels.length !== this.panelCount) this.topInset = 0;
+    this.panelCount = panels.length;
+    setChildren(top, ...panels);
+    this.renderHand(live, hand);
+    if (focus) restoreFocus(focus);
+
+    this.fitBoard();
+    // While the ability is aimed, the board offers its targets instead of steps.
+    if (this.aimingAbility) this.renderer.render({ ...live, stepTargets: [] }, live.ability.targets);
+    else this.renderer.render(live, live.validTargetHexes);
+    this.boardHost.querySelector('canvas')?.setAttribute('aria-label', describeBoard(live));
+
+    this.renderOverlay(state === this.appState ? live : this.combat.snapshot());
+    this.tutorial.refresh();
+  }
+
+  private renderHand(live: CombatSnapshot, hand: HTMLElement): void {
+    const enemyTurn = this.shown !== null && this.skipOnly;
+    const uids = live.hand.map((c) => c.uid);
+    // Hardly any step of an enemy phase changes the hand, and building it is slow on phones.
+    const key = enemyTurn ? [getLang(), this.logOpen, live.player.cpu, ...uids].join('|') : '';
+    if (key !== '' && key === this.handKey) return;
+    this.handKey = key;
+    const before = hand.querySelector<HTMLElement>('.hand-grid');
+    const kept = before?.querySelector(uids.map((uid) => `[data-card-uid="${uid}"]`).join(',') || ':not(*)');
+    const scrolled = kept ? before?.scrollLeft ?? 0 : 0;
+
+    setChildren(hand, buildHand(live, (card) => this.previewFor(card, live), {
+      onCard: (card) => this.onCardClicked(card),
+      onCancel: () => this.cancelSelection(),
+      onDeck: () => this.toggleModal('deck'),
+      onEndTurn: () => this.endTurn(),
+      onUndo: () => this.undo(),
+      onAbility: () => this.onAbility(),
+      onLog: () => this.setLogOpen(!this.logOpen),
+    }, {
+      forecast: this.appState === 'combat' && !enemyTurn && this.combat.snapshot().canEndTurn ? this.combat.forecastTurn() : null,
+      canUndo: this.undoStack.length > 0,
+      aiming: this.aimingAbility,
+      logOpen: this.logOpen,
+      enemyTurn,
+    }));
+
+    // Phones scroll the hand sideways: it stays where it was, with the chosen card in view.
+    const grid = hand.querySelector<HTMLElement>('.hand-grid');
+    if (grid) fitCards(grid);
+    const chosen = grid?.querySelector<HTMLElement>('.selected');
+    if (!grid || grid.scrollWidth <= grid.clientWidth) return;
+    const right = chosen ? chosen.offsetLeft + chosen.offsetWidth + 10 - grid.clientWidth : 0;
+    grid.scrollLeft = chosen ? Math.min(Math.max(scrolled, right), chosen.offsetLeft - 10) : scrolled;
+  }
+
+  /** The board fills the window; the figures and plates keep to the part that nothing covers. */
+  private fitBoard(): void {
+    const [hud, top, hand] = this.rebuiltParts();
+    const box = (el: Element | null) => el?.getBoundingClientRect() ?? new DOMRect();
+    const boot = box(hud.querySelector('.boot'));
+    const player = box(hud.querySelector('.stat-card'));
+    const enemies = box(top);
+    const bottom = window.innerHeight - box(hand).top;
+    if (!matches(UPRIGHT)) { this.renderer.setInsets({ top: boot.bottom, left: player.right, right: window.innerWidth - enemies.left, bottom }); return; }
+    this.topInset = Math.max(this.topInset, player.bottom, enemies.bottom);
+    this.renderer.setInsets({ top: this.topInset, left: 0, right: 0, bottom });
+  }
+
+  private renderOverlay(snap: CombatSnapshot): void {
+    if (this.appState === 'module-select') {
+      this.screenOverlay.classList.add('hidden');
+      setChildren(this.screenOverlay);
+      this.renderModuleSelect();
+      return;
+    }
+    this.moduleSelectOverlay.classList.add('hidden');
+    setChildren(this.moduleSelectOverlay);
+
+    let screen: Screen | null = null;
+    let id: string = this.appState;
+    switch (this.appState) {
+      case 'draft':
+        screen = buildDraftScreen(snap, this.draftItems, {
+          pick: (item) => this.pickDraft(item),
+          skip: () => this.afterNode(),
+          reroll: () => this.rerollDraft(),
+          rerollCost: this.combat.draftRerollCost(),
+        });
+        break;
+      case 'map':
+        screen = buildMapScreen(snap, (i) => this.chooseNode(i));
+        break;
+      case 'event':
+        screen = buildEventScreen(this.currentEvent, snap.cycles, (i) => this.pickEventChoice(i));
+        break;
+      case 'rest':
+        id = `rest:${this.restPicking}`;
+        screen = buildRestScreen({
+          hp: snap.player.hp,
+          maxHp: snap.player.maxHp,
+          healAmount: this.combat.restHealAmount(),
+          upgradeable: this.combat.upgradeableCards(),
+          picking: this.restPicking,
+        }, {
+          heal: () => this.restHeal(),
+          beginUpgrade: () => this.restBeginUpgrade(),
+          upgrade: (cardId) => this.restUpgrade(cardId),
+          cancelPick: () => { this.restPicking = false; this.render(); },
+          skip: () => this.afterNode(),
+        });
+        break;
+      case 'shop':
+        id = `shop:${this.shopRemoveIndex !== null}`;
+        screen = buildShopScreen(snap, this.shopRemoveIndex, {
+          buy: (i) => this.shopBuy(i),
+          removeCard: (cardId) => this.shopRemove(cardId),
+          cancelRemove: () => { this.shopRemoveIndex = null; this.render(); },
+          leave: () => this.afterNode(),
+        });
+        break;
+      case 'gameover':
+        screen = buildGameOver(this.endView(snap, false), () => this.backToModuleSelect());
+        break;
+      case 'victory':
+        screen = buildVictory(this.endView(snap, true), () => this.backToModuleSelect());
+        break;
+      default:
+        break;
+    }
+
+    if (!screen) {
+      this.screenKeys = {};
+      this.screenOverlay.classList.add('hidden');
+      setChildren(this.screenOverlay);
+      this.screenId = '';
+      this.syncInert();
+      return;
+    }
+
+    this.screenKeys = screen.keys;
+    const focusIndex = id === this.screenId ? captureFocusIndex(this.screenOverlay) : -1;
+    setChildren(this.screenOverlay, screen.el);
+    this.screenOverlay.classList.remove('hidden');
+    makeDialog(this.screenOverlay, 'screen-title');
+    this.syncInert();
+    if (id !== this.screenId) {
+      this.screenId = id;
+      const title = screen.el.querySelector('#screen-title')?.textContent;
+      if (title) this.announcer.say(title);
+      focusFirst(this.screenOverlay);
     } else {
-      ov.className = 'deck-viewer-overlay hidden';
-      ov.replaceChildren();
+      restoreFocusIndex(this.screenOverlay, focusIndex);
     }
   }
 
-  // ── Draft Screen ───────────────────────────────────────────────────────────
-
-  private buildDraftScreen(snap: CombatSnapshot): HTMLElement {
-    const screen = document.createElement('div');
-    screen.className = 'outcome-screen draft-screen';
-
-    const nextEnc = snap.encounterNumber + 1;
-    const hasRelic = this.draftItems.some((i) => i.kind === 'relic');
-
-    const header = document.createElement('header');
-    header.innerHTML = `
-      <div class="outcome-tag">MODULE PURGED · ENCOUNTER ${snap.encounterNumber}/${snap.maxEncounters}</div>
-      <h2 class="outcome-title">SELECT REWARD</h2>
-      <p class="outcome-subtitle">${hasRelic ? 'Choose a card or install a relic. ' : 'Install a new opcode. '}Next: Encounter ${nextEnc}.</p>
-    `;
-
-    const grid = document.createElement('div');
-    grid.className = 'draft-grid';
-
-    for (const item of this.draftItems) {
-      if (item.kind === 'card') {
-        const btn = this.buildDraftCardButton(item.card, () => {
-          this.combat.addCardToDeck(item.card);
-          this.advanceFromDraft();
-        });
-        grid.appendChild(btn);
-      } else {
-        const btn = this.buildDraftRelicButton(item.relic, () => {
-          this.combat.addRelic(item.relic);
-          soundSystem.playRelicPick();
-          this.advanceFromDraft();
-        });
-        grid.appendChild(btn);
-      }
-    }
-
-    const skipBtn = document.createElement('button');
-    skipBtn.className = 'action-button draft-skip';
-    skipBtn.textContent = 'SKIP — forfeit reward';
-    skipBtn.addEventListener('click', () => this.advanceFromDraft());
-
-    screen.append(header, grid, skipBtn);
-    return screen;
-  }
-
-  private buildDraftCardButton(card: import('../game/cards/types').CardDefinition, onClick: () => void): HTMLElement {
-    const btn = document.createElement('button');
-    btn.className = `draft-card rarity-${card.rarity ?? 'common'}`;
-    btn.innerHTML = `
-      <div class="draft-item-tag">${card.rarity?.toUpperCase() ?? 'COMMON'}</div>
-      <div class="card-header">
-        <div>
-          <div class="card-id">${card.id}</div>
-          <h3 class="card-name">${card.name}</h3>
-        </div>
-        <div class="card-cost">CPU ${card.cost}</div>
-      </div>
-      <div class="card-ascii">${card.ascii}</div>
-      <div class="draft-desc">${card.description}</div>
-      <div class="card-tags">${card.tags.map((t) => `<span class="chip">${t}</span>`).join('')}</div>
-    `;
-    btn.addEventListener('click', () => { soundSystem.playCardPlay(); onClick(); });
-    return btn;
-  }
-
-  private buildDraftRelicButton(relic: import('../game/combat/CombatSystem').Relic, onClick: () => void): HTMLElement {
-    const btn = document.createElement('button');
-    btn.className = 'draft-card relic-card';
-    btn.innerHTML = `
-      <div class="draft-item-tag relic-tag">RELIC</div>
-      <div class="relic-ascii">${relic.ascii}</div>
-      <h3 class="card-name relic-name">${relic.name}</h3>
-      <div class="draft-desc">${relic.description}</div>
-    `;
-    btn.addEventListener('click', onClick);
-    return btn;
-  }
-
-  private advanceFromDraft(): void {
-    this.prevOutcome = 'ongoing';
-    this.combat.advanceEncounter();
-    this.appState = 'combat';
-    this.render();
-  }
-
-  // ── Game Over Screen ───────────────────────────────────────────────────────
-
-  private buildGameOverScreen(stats: RunStats, encNum: number, maxEnc: number): HTMLElement {
-    const screen = document.createElement('div');
-    screen.className = 'outcome-screen gameover-screen';
-
-    const addr = `0x${Math.floor(Math.random() * 0xFFFF).toString(16).toUpperCase().padStart(4, '0')}`;
-    const cleared = Math.max(0, encNum - 1);
-
-    screen.innerHTML = `
-      <div class="outcome-tag danger">KERNEL PANIC</div>
-      <h2 class="outcome-title">Segment_0x00 :: TERMINATED</h2>
-      <pre class="bsod-art">*** STOP: 0x0000007B
-  INACCESSIBLE_BOOT_DEVICE
-  Segment_0x00 has been garbage collected.
-  Memory freed: ${addr}</pre>
-      <div class="run-stats">
-        <div class="run-stat"><span class="label">ENCOUNTERS</span><span class="stat-value">${cleared}/${maxEnc} cleared</span></div>
-        <div class="run-stat"><span class="label">DAMAGE DEALT</span><span class="stat-value">${stats.totalDamageDealt}</span></div>
-        <div class="run-stat"><span class="label">DAMAGE TAKEN</span><span class="stat-value">${stats.totalDamageTaken}</span></div>
-        <div class="run-stat"><span class="label">CARDS PLAYED</span><span class="stat-value">${stats.totalCardsPlayed}</span></div>
-        <div class="run-stat"><span class="label">ROUNDS</span><span class="stat-value">${stats.totalRoundsSurvived}</span></div>
-        <div class="run-stat"><span class="label">BEST HIT</span><span class="stat-value">${stats.highestSingleHit} dmg</span></div>
-      </div>
-    `;
-
-    const reboot = document.createElement('button');
-    reboot.className = 'action-button primary outcome-reboot';
-    reboot.textContent = 'REBOOT :: start new run';
-    reboot.addEventListener('click', () => {
-      this.combat.fullReset();
-      this.prevOutcome = 'ongoing';
-      this.appState = 'combat';
-      this.render();
+  private renderModuleSelect(): void {
+    if (this.appState !== 'module-select') return;
+    const screen = buildModuleSelect({
+      meta: this.meta,
+      savedRun: this.save.loadRun(),
+      ascension: Math.min(this.ascensionLevel, this.meta.maxAscension),
+      seedText: this.seedText,
+      today: todayKey(),
+      challengeSeed: this.challengeSeed,
+      challengeOutdated: this.challengeOutdated,
+    }, {
+      pick: (mod) => { void this.booted.then(() => this.pickModule(mod)); },
+      continueRun: () => { void this.booted.then(() => this.continueRun()); },
+      changeAscension: (d) => {
+        this.ascensionLevel = Math.max(0, Math.min(this.meta.maxAscension, this.ascensionLevel + d));
+        soundSystem.play('uiClick');
+        this.renderModuleSelect();
+      },
+      setSeed: (text) => { this.seedText = text; },
+      useDailySeed: () => { this.seedText = dailySeed(todayKey()); this.renderModuleSelect(); },
+      openSettings: () => this.openModal('settings'),
     });
-    screen.appendChild(reboot);
-    return screen;
-  }
-
-  // ── Victory Screen ─────────────────────────────────────────────────────────
-
-  private buildVictoryScreen(stats: RunStats): HTMLElement {
-    const screen = document.createElement('div');
-    screen.className = 'outcome-screen victory-screen';
-
-    screen.innerHTML = `
-      <div class="outcome-tag victory-tag">RUN COMPLETE</div>
-      <h2 class="outcome-title victory-title">ROOT ACCESS RESTORED</h2>
-      <pre class="victory-art">Segment_0x00 survived.
-  kernel.panic :: TERMINATED
-  Garbage collector :: OFFLINE
-  All daemons :: KILLED</pre>
-      <div class="run-stats">
-        <div class="run-stat"><span class="label">ENCOUNTERS</span><span class="stat-value">4/4 cleared</span></div>
-        <div class="run-stat"><span class="label">DAMAGE DEALT</span><span class="stat-value">${stats.totalDamageDealt}</span></div>
-        <div class="run-stat"><span class="label">DAMAGE TAKEN</span><span class="stat-value">${stats.totalDamageTaken}</span></div>
-        <div class="run-stat"><span class="label">CARDS PLAYED</span><span class="stat-value">${stats.totalCardsPlayed}</span></div>
-        <div class="run-stat"><span class="label">ROUNDS</span><span class="stat-value">${stats.totalRoundsSurvived}</span></div>
-        <div class="run-stat"><span class="label">BEST HIT</span><span class="stat-value">${stats.highestSingleHit} dmg</span></div>
-      </div>
-    `;
-
-    const newRun = document.createElement('button');
-    newRun.className = 'action-button primary outcome-reboot victory-btn';
-    newRun.textContent = 'NEW RUN :: restart kernel';
-    newRun.addEventListener('click', () => {
-      this.combat.fullReset();
-      this.prevOutcome = 'ongoing';
-      this.appState = 'combat';
-      this.render();
-    });
-    screen.appendChild(newRun);
-    return screen;
-  }
-
-  // ── Deck Viewer ────────────────────────────────────────────────────────────
-
-  private buildDeckViewerScreen(snap: CombatSnapshot): HTMLElement {
-    const screen = document.createElement('div');
-    screen.className = 'deck-viewer-screen';
-
-    const header = document.createElement('div');
-    header.className = 'deck-viewer-header';
-    header.innerHTML = `
-      <div>
-        <div class="outcome-tag">DECK VIEWER</div>
-        <h2 class="deck-viewer-title">${snap.deckContents.length} cards in memory</h2>
-      </div>
-      <span class="deck-viewer-hint">Press D or ESC to close</span>
-    `;
-
-    const grid = document.createElement('div');
-    grid.className = 'deck-viewer-grid';
-
-    // Group by id and count duplicates
-    const countMap = new Map<string, number>();
-    for (const c of snap.deckContents) countMap.set(c.id, (countMap.get(c.id) ?? 0) + 1);
-    const seen = new Set<string>();
-
-    for (const card of snap.deckContents) {
-      if (seen.has(card.id)) continue;
-      seen.add(card.id);
-      const count = countMap.get(card.id) ?? 1;
-      const el = document.createElement('div');
-      el.className = `deck-card rarity-${card.rarity ?? 'common'}`;
-      el.innerHTML = `
-        ${count > 1 ? `<div class="deck-card-count">×${count}</div>` : ''}
-        <div class="card-header">
-          <div>
-            <div class="card-id">${card.id}</div>
-            <div class="card-name" style="font-size:22px">${card.name}</div>
-          </div>
-          <div class="card-cost">CPU ${card.cost}</div>
-        </div>
-        <div class="card-ascii">${card.ascii}</div>
-        <div class="draft-desc">${card.description}</div>
-        <div class="card-tags">${card.tags.slice(0, 3).map((t) => `<span class="chip">${t}</span>`).join('')}</div>
-      `;
-      grid.appendChild(el);
-    }
-
-    screen.append(header, grid);
-    return screen;
-  }
-
-  // ── HUD Sections ───────────────────────────────────────────────────────────
-
-  private renderBoot(snap: CombatSnapshot): HTMLElement {
-    const boot = document.createElement('header');
-    boot.className = 'boot';
-
-    const pct = Math.round((snap.encounterNumber - 1) / snap.maxEncounters * 100);
-    const nodes = Array.from({ length: snap.maxEncounters }, (_, i) => {
-      const past = i < snap.encounterNumber - 1;
-      const current = i === snap.encounterNumber - 1;
-      const cls = past ? 'node done' : current ? 'node current' : 'node';
-      return `<span class="${cls}">${i + 1 === snap.maxEncounters ? '★' : '●'}</span>`;
-    }).join('<span class="node-line">─</span>');
-
-    boot.innerHTML = `
-      <div>
-        <h1>NULL_POINTER</h1>
-        <span>Segment_0x00 :: kernel module</span>
-      </div>
-      <div class="encounter-tracker">
-        <div class="encounter-nodes">${nodes}</div>
-        <div class="encounter-label">ENC ${snap.encounterNumber}/${snap.maxEncounters}</div>
-        <div class="bar encounter-bar" style="margin-top:4px">
-          <div class="bar-fill player" style="width:${pct}%"></div>
-        </div>
-      </div>
-    `;
-    return boot;
-  }
-
-  private renderStats(snap: CombatSnapshot): HTMLElement {
-    const grid = document.createElement('section');
-    grid.className = 'stats-grid';
-    grid.appendChild(this.renderFighterCard('PLAYER', snap.player, 'player'));
-    for (const [i, enemy] of snap.enemies.entries()) {
-      grid.appendChild(this.renderFighterCard(i === 0 ? 'ENEMY' : 'MINION', enemy, 'enemy'));
-    }
-    return grid;
-  }
-
-  private renderFighterCard(label: string, fighter: CombatSnapshot['player'], tone: 'player' | 'enemy'): HTMLElement {
-    const card = document.createElement('article');
-    const isP2 = fighter.phaseTwo;
-    card.className = `stat-card panel ${tone === 'enemy' ? 'enemy' : ''}${isP2 ? ' phase-two' : ''}`;
-
-    const hpPct = (fighter.hp / fighter.maxHp) * 100;
-    const cpuPct = (fighter.cpu / fighter.cpuMax) * 100;
-    const statuses = fighter.statuses.length > 0
-      ? fighter.statuses.map((s) => `<span class="chip status-chip">${s.kind} ${s.value}/${s.duration}</span>`).join('')
-      : '<span class="chip">stable</span>';
-
-    const stackEntry = fighter.stackCount > 0
-      ? `<span class="label">Stack</span><span class="value stack-count">${fighter.stackCount} entr${fighter.stackCount === 1 ? 'y' : 'ies'}</span>`
-      : '';
-
-    const armorEntry = fighter.armor > 0
-      ? `<span class="label">Armor</span><span class="value" style="font-size:16px;color:var(--info)">${fighter.armor}</span>`
-      : '';
-
-    card.innerHTML = `
-      ${isP2 ? '<div class="phase-two-badge">⚠ PHASE 2</div>' : ''}
-      <span class="label">${label}</span>
-      <span class="value" style="font-size:16px">${fighter.name}</span>
-      <span class="label" style="margin-top:2px">${fighter.archetype}</span>
-      <span class="label" style="margin-top:8px">HP ${fighter.hp}/${fighter.maxHp}</span>
-      <div class="bar"><div class="bar-fill ${tone}" style="width:${hpPct}%"></div></div>
-      <span class="label">CPU ${fighter.cpu}/${fighter.cpuMax}</span>
-      <div class="bar"><div class="bar-fill cpu" style="width:${cpuPct}%"></div></div>
-      ${armorEntry}
-      ${stackEntry}
-      <div class="card-tags" style="margin-top:8px">${statuses}</div>
-    `;
-    return card;
-  }
-
-  private renderRelics(snap: CombatSnapshot): HTMLElement | DocumentFragment {
-    if (snap.relics.length === 0) return document.createDocumentFragment();
-    const section = document.createElement('section');
-    section.className = 'relics-section';
-    section.innerHTML = `<span class="label">Installed Relics</span>`;
-    const list = document.createElement('div');
-    list.className = 'relics-list';
-    for (const relic of snap.relics) {
-      const el = document.createElement('div');
-      el.className = 'relic-chip';
-      el.title = relic.description;
-      el.innerHTML = `<span class="relic-ascii">${relic.ascii}</span><span>${relic.name}</span>`;
-      list.appendChild(el);
-    }
-    section.appendChild(list);
-    return section;
-  }
-
-  private renderTelemetry(snap: CombatSnapshot): HTMLElement {
-    const telemetry = document.createElement('section');
-    telemetry.className = 'telemetry';
-
-    const fieldDef = snap.playerFieldAddress
-      ? snap.fieldCells.find((fc) => fc.address === snap.playerFieldAddress)
-      : null;
-
-    telemetry.append(
-      this.makeInfoCard('Position', `${snap.player.position.q},${snap.player.position.r}`),
-      this.makeInfoCard('Field Zone', snap.playerFieldAddress ? `${snap.playerFieldAddress}` : 'none'),
-      this.makeInfoCard('Deck / Discard', `${snap.drawPileCount} / ${snap.discardPileCount}`),
-      this.makeInfoCard('Enemy Range', `${snap.grid.distance(snap.player.position, snap.enemy.position)} hex`),
-    );
-
-    if (snap.playerStackCount > 0) {
-      telemetry.appendChild(this.makeInfoCard('Stack', `${snap.playerStackCount} → POP for ${snap.playerStackCount * 4} burst`));
-    }
-    if (fieldDef) {
-      telemetry.appendChild(this.makeInfoCard('Zone Effect', fieldDef.description));
-    }
-    return telemetry;
-  }
-
-  private makeInfoCard(title: string, value: string): HTMLElement {
-    const panel = document.createElement('div');
-    panel.className = 'panel telemetry-card';
-    panel.innerHTML = `<span class="label">${title}</span><span class="telemetry-value">${value}</span>`;
-    return panel;
-  }
-
-  private renderLog(lines: string[]): HTMLElement {
-    const log = document.createElement('section');
-    log.className = 'log';
-    log.innerHTML = '<span class="label">System Log</span>';
-    const body = document.createElement('div');
-    body.className = 'log-lines';
-    for (const line of lines) {
-      const row = document.createElement('div');
-      row.className = 'log-line';
-      row.textContent = `> ${line}`;
-      body.appendChild(row);
-    }
-    log.appendChild(body);
-    return log;
-  }
-
-  private renderRoundBox(snap: CombatSnapshot): HTMLElement {
-    const box = document.createElement('div');
-    box.className = 'round-box';
-    box.innerHTML = `<span class="label">Round</span><strong>${snap.round}</strong>`;
-    return box;
-  }
-
-  private renderIntent(intent: string, name?: string, isP2?: boolean): HTMLElement {
-    const box = document.createElement('div');
-    box.className = `intent${isP2 ? ' intent-p2' : ''}`;
-    box.innerHTML = `<span class="label">${name ?? 'Enemy'}</span><strong>${intent}</strong>`;
-    return box;
-  }
-
-  // ── Hand ───────────────────────────────────────────────────────────────────
-
-  private renderHand(snap: CombatSnapshot): HTMLElement {
-    const wrapper = document.createElement('div');
-    wrapper.append(this.renderHandHeader(snap));
-
-    const grid = document.createElement('div');
-    grid.className = 'hand-grid';
-
-    if (snap.hand.length === 0) {
-      const empty = document.createElement('div');
-      empty.className = 'empty-state';
-      empty.textContent = 'Hand empty. End turn to draw new cards.';
-      grid.appendChild(empty);
+    this.screenKeys = screen.keys;
+    const scroll = this.moduleSelectOverlay.firstElementChild?.scrollTop ?? 0;
+    const focusIndex = this.screenId === 'module-select' ? captureFocusIndex(this.moduleSelectOverlay) : -1;
+    setChildren(this.moduleSelectOverlay, screen.el);
+    this.moduleSelectOverlay.classList.remove('hidden');
+    makeDialog(this.moduleSelectOverlay, 'module-select-title');
+    this.syncInert();
+    screen.el.scrollTop = scroll;
+    if (this.screenId !== 'module-select') {
+      this.screenId = 'module-select';
+      focusFirst(this.moduleSelectOverlay);
     } else {
-      snap.hand.forEach((card, index) => {
-        const playability = snap.playability[card.id];
-        const isSelected = snap.selectedCardId === card.id;
-        const isTargetingMode = isSelected && snap.validTargetHexes.length > 0;
-
-        const button = document.createElement('button');
-        button.className = `card rarity-${card.rarity ?? 'common'}${isSelected ? ' selected' : ''}`;
-        button.disabled = !playability.canPlay;
-        button.innerHTML = `
-          <div class="card-shortcut">${index + 1}</div>
-          <div class="card-header">
-            <div>
-              <div class="card-id">${card.id}</div>
-              <h3 class="card-name">${card.name}</h3>
-            </div>
-            <div class="card-cost">CPU ${card.cost}</div>
-          </div>
-          <div class="card-ascii">${card.ascii}</div>
-          <div class="card-desc">${card.description}</div>
-          <div class="label">${formatCardTarget(card)}</div>
-          ${isTargetingMode ? '<div class="targeting-hint label">TARGETING — click hex</div>' : ''}
-          ${playability.reason ? `<div class="label locked-hint">LOCKED :: ${playability.reason}</div>` : ''}
-          <div class="card-tags">${card.tags.slice(0, 3).map((t) => `<span class="chip">${t}</span>`).join('')}</div>
-        `;
-        button.addEventListener('click', () => {
-          const needsTarget = card.target === 'enemy'
-            || card.target === 'aoe'
-            || (card.target === 'self' && card.effects.some((ef) => ef.type === 'moveSelf'));
-          if (needsTarget) {
-            this.combat.selectCard(card.id);
-          } else {
-            this.combat.playCard(card.id);
-            soundSystem.playCardPlay();
-            this.flushDamageEvents();
-          }
-          this.render();
-        });
-        grid.appendChild(button);
-      });
+      restoreFocusIndex(this.moduleSelectOverlay, focusIndex);
     }
-
-    wrapper.appendChild(grid);
-    return wrapper;
   }
 
-  private renderHandHeader(snap: CombatSnapshot): HTMLElement {
-    const header = document.createElement('div');
-    header.className = 'hand-header';
-
-    const title = document.createElement('div');
-    title.innerHTML = `
-      <span class="label">Opcode Hand</span>
-      <div class="value" style="font-size:15px">${snap.hand.length} cards · ${snap.player.cpu} CPU · <span style="color:var(--muted);font-size:12px">[1-5] select · [E] end turn · [D] deck</span></div>
-    `;
-
-    const actions = document.createElement('div');
-    actions.className = 'hand-actions';
-
-    const muteBtn = document.createElement('button');
-    muteBtn.className = 'action-button';
-    muteBtn.textContent = soundSystem.isMuted ? '🔇 Unmute' : '🔊 Mute';
-    muteBtn.addEventListener('click', () => {
-      soundSystem.toggleMute();
-      muteBtn.textContent = soundSystem.isMuted ? '🔇 Unmute' : '🔊 Mute';
-    });
-
-    const deckBtn = document.createElement('button');
-    deckBtn.className = 'action-button';
-    deckBtn.textContent = `Deck [${snap.deckSize}]`;
-    deckBtn.addEventListener('click', () => {
-      this.appState = this.appState === 'deckviewer' ? 'combat' : 'deckviewer';
-      this.renderDeckViewer();
-    });
-
-    const endTurn = document.createElement('button');
-    endTurn.className = 'action-button primary';
-    endTurn.textContent = 'End Turn [E]';
-    endTurn.disabled = !snap.canEndTurn;
-    endTurn.addEventListener('click', () => {
-      this.combat.endTurn();
-      soundSystem.playEndTurn();
-      this.flushDamageEvents();
-      this.render();
-    });
-
-    actions.append(muteBtn, deckBtn, endTurn);
-    header.append(title, actions);
-    return header;
+  private endView(snap: CombatSnapshot, won: boolean): EndView {
+    return {
+      stats: snap.runStats,
+      cleared: won ? snap.maxEncounters : Math.max(0, snap.encounterNumber - 1),
+      maxFloors: snap.maxEncounters,
+      moduleId: snap.selectedModuleId,
+      seed: this.combat.getSeed(),
+      shareUrl: buildShareUrl(`${window.location.origin}${window.location.pathname}`, { seed: this.combat.getSeed(), module: snap.selectedModuleId, ascension: snap.ascension, rules: RULES_VERSION }),
+      bounty: this.meta.bounty,
+      outcome: this.lastOutcome,
+      newAscension: this.newAscensionUnlocked,
+    };
   }
-}
 
-// ── Helpers ───────────────────────────────────────────────────────────────────
+  private previewFor(card: DeckCard, snap: CombatSnapshot): CardPreview | null {
+    // An area card would be tried on some empty corner; without a hex it takes the nearest enemy.
+    const target = snap.selectedUid === card.uid && card.target === 'enemy' ? snap.validTargetHexes[0] : undefined;
+    return (this.shown ?? this.combat).previewCard(card.uid, target);
+  }
 
-function formatCardTarget(card: CombatSnapshot['hand'][number]): string {
-  if (card.target === 'enemy') return `TARGET ENEMY · RANGE ${card.range?.min ?? 1}–${card.range?.max ?? 1}`;
-  if (card.target === 'aoe') return `TARGET AREA · BLAST R${card.range?.max ?? 2}`;
-  if (card.target === 'self') return 'TARGET SELF';
-  return 'NO TARGET';
+  /** Cycles the effects level (kept for the debug hook and tests). */
+  cycleFx(): FxLevel {
+    const next = nextFxLevel(this.currentFxLevel());
+    this.setFx(next);
+    return next;
+  }
 }

@@ -1,109 +1,275 @@
+import type { CardDefinition } from '../game/cards/types';
+import { DEFAULT_AUDIO, sanitizeAudio, volumeToGain, type AudioSettings } from './audioSettings';
+import { MusicPlayer } from './MusicPlayer';
+import type { Mood } from './musicTheory';
+import { SFX, hitSfx, sfxForCard, type SfxId, type Tone } from './sfx';
+
+/** Effects that must always play, even when the voice budget is exhausted. */
+const CRITICAL: ReadonlySet<SfxId> = new Set<SfxId>(['victory', 'defeat', 'bossDeath', 'phaseTwo', 'uiError', 'lowHp']);
+const MAX_VOICES = 56;
+
+interface PlayOptions {
+  /** Pitch multiplier applied on top of the random variation. */
+  pitch?: number;
+  /** Gain multiplier for this play. */
+  volume?: number;
+}
+
+/**
+ * Synthesized audio: SFX plus adaptive procedural music.
+ *
+ * - The AudioContext is created and resumed on the first user gesture (browsers block autoplay).
+ * - Everything is scheduled on the audio clock, never with setTimeout.
+ * - Master -> compressor keeps overlapping sounds from clipping.
+ * - Every call is a safe no-op when audio is unavailable.
+ */
 class SoundSystem {
   private ctx: AudioContext | null = null;
+  private master: GainNode | null = null;
+  private sfxBus: GainNode | null = null;
+  private musicBus: GainNode | null = null;
+  private music: MusicPlayer | null = null;
+  private noise: AudioBuffer | null = null;
 
+  private settings: AudioSettings = { ...DEFAULT_AUDIO };
   private muted = false;
+  private voices = 0;
+  private readonly lastPlayed = new Map<SfxId, number>();
+  private mood: { mood: Mood; intensity: number } = { mood: 'menu', intensity: 0 };
+  private listening = false;
 
+  /** Injected for tests; defaults to `performance.now`. */
+  private clock: () => number = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
+
+  // ── Lifecycle ──────────────────────────────────────────────────────────────
+
+  /** Registers the first-gesture unlock. Safe to call more than once. */
   init(): void {
-    if (this.ctx) return;
-    try {
-      this.ctx = new (window.AudioContext || (window as typeof window & { webkitAudioContext: typeof AudioContext }).webkitAudioContext)();
-    } catch {
-      // Audio not available
+    if (this.listening || typeof window === 'undefined') return;
+    this.listening = true;
+    const unlock = () => {
+      this.unlock();
+      if (this.ctx && this.ctx.state === 'running') {
+        window.removeEventListener('pointerdown', unlock, true);
+        window.removeEventListener('keydown', unlock, true);
+      }
+    };
+    window.addEventListener('pointerdown', unlock, true);
+    window.addEventListener('keydown', unlock, true);
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', () => {
+        if (!this.ctx) return;
+        if (document.hidden) void this.ctx.suspend().catch(() => undefined);
+        else if (!this.muted) void this.ctx.resume().catch(() => undefined);
+      });
     }
   }
 
-  get isMuted(): boolean { return this.muted; }
+  /** Creates the context (if needed) and resumes it. Must run inside a user gesture. */
+  unlock(): void {
+    if (!this.ctx) this.createContext();
+    if (!this.ctx) return;
+    if (this.ctx.state === 'suspended') void this.ctx.resume().catch(() => undefined);
+    this.syncMusic();
+  }
 
-  toggleMute(): void { this.muted = !this.muted; }
+  /** Test hook: use a provided context instead of the browser's. */
+  attachContext(ctx: AudioContext): void {
+    this.ctx = ctx;
+    this.buildGraph(ctx);
+  }
 
-  private beep(freq: number, type: OscillatorType, duration: number, vol = 0.12): void {
-    if (!this.ctx || this.muted) return;
+  private createContext(): void {
     try {
-      const osc = this.ctx.createOscillator();
-      const gain = this.ctx.createGain();
-      osc.connect(gain);
-      gain.connect(this.ctx.destination);
-      osc.type = type;
-      osc.frequency.value = freq;
-      gain.gain.setValueAtTime(vol, this.ctx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.0001, this.ctx.currentTime + duration);
-      osc.start();
-      osc.stop(this.ctx.currentTime + duration);
+      const Ctor = window.AudioContext ?? (window as typeof window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!Ctor) return;
+      const ctx = new Ctor();
+      this.ctx = ctx;
+      this.buildGraph(ctx);
     } catch {
-      // Ignore audio errors
+      this.ctx = null;
     }
   }
 
-  private sequence(notes: Array<[number, OscillatorType, number, number?]>, spacing = 80): void {
-    notes.forEach(([freq, type, dur, vol], i) => {
-      setTimeout(() => this.beep(freq, type, dur, vol), i * spacing);
+  private buildGraph(ctx: AudioContext): void {
+    const master = ctx.createGain();
+    const comp = ctx.createDynamicsCompressor();
+    comp.threshold.value = -14;
+    comp.knee.value = 24;
+    comp.ratio.value = 10;
+    comp.attack.value = 0.003;
+    comp.release.value = 0.2;
+    const sfx = ctx.createGain();
+    const music = ctx.createGain();
+    sfx.connect(master);
+    music.connect(master);
+    master.connect(comp).connect(ctx.destination);
+    this.master = master;
+    this.sfxBus = sfx;
+    this.musicBus = music;
+    this.music = new MusicPlayer(ctx, music);
+    this.music.setMood(this.mood.mood, this.mood.intensity);
+    this.applyGains();
+  }
+
+  // ── Settings ───────────────────────────────────────────────────────────────
+
+  configure(settings: Partial<AudioSettings> | undefined, muted: boolean): void {
+    this.settings = sanitizeAudio({ ...this.settings, ...(settings ?? {}) });
+    this.muted = muted;
+    this.applyGains();
+    this.syncMusic();
+  }
+
+  getSettings(): AudioSettings {
+    return { ...this.settings };
+  }
+
+  get isMuted(): boolean {
+    return this.muted;
+  }
+
+  setMuted(muted: boolean): void {
+    this.muted = muted;
+    this.applyGains();
+    this.syncMusic();
+  }
+
+  toggleMute(): boolean {
+    this.setMuted(!this.muted);
+    return this.muted;
+  }
+
+  private applyGains(): void {
+    if (!this.ctx || !this.master || !this.sfxBus || !this.musicBus) return;
+    const t = this.ctx.currentTime;
+    this.master.gain.setTargetAtTime(this.muted ? 0 : volumeToGain(this.settings.master), t, 0.02);
+    this.sfxBus.gain.setTargetAtTime(volumeToGain(this.settings.sfx), t, 0.02);
+    this.musicBus.gain.setTargetAtTime(volumeToGain(this.settings.music) * 0.8, t, 0.05);
+  }
+
+  private syncMusic(): void {
+    if (!this.music || !this.ctx) return;
+    const shouldPlay = !this.muted && this.settings.music > 0 && this.settings.master > 0 && this.ctx.state !== 'closed';
+    if (shouldPlay && !this.music.playing) this.music.start();
+    else if (!shouldPlay && this.music.playing) this.music.stop();
+  }
+
+  // ── Music ──────────────────────────────────────────────────────────────────
+
+  setMusicMood(mood: Mood, intensity = 0): void {
+    this.mood = { mood, intensity };
+    this.music?.setMood(mood, intensity);
+  }
+
+  /** Briefly lowers the music so a stinger (victory, defeat) stands out. */
+  duckMusic(seconds = 1.6): void {
+    if (!this.ctx || !this.musicBus) return;
+    const t = this.ctx.currentTime;
+    const base = volumeToGain(this.settings.music) * 0.8;
+    this.musicBus.gain.cancelScheduledValues(t);
+    this.musicBus.gain.setTargetAtTime(base * 0.25, t, 0.04);
+    this.musicBus.gain.setTargetAtTime(base, t + seconds, 0.4);
+  }
+
+  // ── Sound effects ──────────────────────────────────────────────────────────
+
+  play(id: SfxId, opts: PlayOptions = {}): void {
+    const ctx = this.ctx;
+    if (!ctx || !this.sfxBus || this.muted || ctx.state !== 'running') return;
+    const def = SFX[id] as { tones: readonly Tone[]; cooldown?: number; variation?: number };
+
+    const now = this.clock();
+    const cooldown = def.cooldown ?? 0;
+    const last = this.lastPlayed.get(id);
+    if (cooldown > 0 && last !== undefined && now - last < cooldown) return;
+    this.lastPlayed.set(id, now);
+    if (this.voices > MAX_VOICES && !CRITICAL.has(id)) return;
+
+    const variation = def.variation ?? 0.04;
+    const pitch = (opts.pitch ?? 1) * (1 + (Math.random() - 0.5) * variation);
+    const base = ctx.currentTime + 0.005;
+    const volume = opts.volume ?? 1;
+    for (const tone of def.tones) {
+      try {
+        this.playTone(tone, base, pitch, volume);
+      } catch {
+        // Ignore individual voice failures.
+      }
+    }
+    if (id === 'victory' || id === 'defeat') this.duckMusic();
+  }
+
+  private playTone(tone: Tone, base: number, pitch: number, volume: number): void {
+    const ctx = this.ctx;
+    const bus = this.sfxBus;
+    if (!ctx || !bus) return;
+    const start = base + tone.t;
+    const end = start + tone.d;
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, start);
+    gain.gain.linearRampToValueAtTime(Math.max(0.0002, tone.v * volume), start + Math.min(0.006, tone.d / 3));
+    gain.gain.exponentialRampToValueAtTime(0.0001, end);
+
+    let source: AudioScheduledSourceNode;
+    if (tone.noise) {
+      const src = ctx.createBufferSource();
+      src.buffer = this.noiseBuffer(ctx);
+      src.loop = true;
+      source = src;
+    } else {
+      const osc = ctx.createOscillator();
+      osc.type = tone.type ?? 'square';
+      osc.frequency.setValueAtTime(tone.f * pitch, start);
+      if (tone.f2) osc.frequency.exponentialRampToValueAtTime(tone.f2 * pitch, end);
+      source = osc;
+    }
+
+    let node: AudioNode = source;
+    if (tone.lp) {
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.value = tone.lp;
+      source.connect(filter);
+      node = filter;
+    }
+    node.connect(gain).connect(bus);
+
+    this.voices += 1;
+    source.onended = () => {
+      this.voices = Math.max(0, this.voices - 1);
+      try { gain.disconnect(); } catch { /* already disconnected */ }
+    };
+    source.start(start);
+    source.stop(end + 0.02);
+  }
+
+  private noiseBuffer(ctx: AudioContext): AudioBuffer {
+    if (this.noise) return this.noise;
+    const length = ctx.sampleRate;
+    const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < length; i += 1) data[i] = Math.random() * 2 - 1;
+    this.noise = buffer;
+    return buffer;
+  }
+
+  // ── Game-level helpers ─────────────────────────────────────────────────────
+
+  /** Sounds for playing a card (flavour only; damage and heal come from engine events). */
+  playCard(card: CardDefinition): void {
+    sfxForCard(card).forEach((id, i) => {
+      if (i === 0) this.play(id);
+      else this.play(id, { volume: 0.8 });
     });
   }
 
-  playCardPlay(): void {
-    this.beep(660, 'square', 0.06, 0.1);
-  }
-
-  playHit(): void {
-    this.beep(140, 'sawtooth', 0.09, 0.18);
-    setTimeout(() => this.beep(100, 'sawtooth', 0.05, 0.08), 30);
-  }
-
-  playHeal(): void {
-    this.beep(880, 'sine', 0.08, 0.09);
-    setTimeout(() => this.beep(1100, 'sine', 0.1, 0.07), 60);
-  }
-
-  playEndTurn(): void {
-    this.beep(330, 'square', 0.05, 0.08);
-  }
-
-  playEnemyDeath(): void {
-    this.sequence([
-      [440, 'square', 0.05],
-      [660, 'square', 0.05],
-      [880, 'square', 0.12],
-    ], 70);
-  }
-
-  playVictory(): void {
-    this.sequence([
-      [523, 'square', 0.12, 0.18],
-      [659, 'square', 0.12, 0.18],
-      [784, 'square', 0.12, 0.18],
-      [1047, 'square', 0.2, 0.22],
-    ], 130);
-  }
-
-  playDefeat(): void {
-    this.sequence([
-      [440, 'sawtooth', 0.18, 0.2],
-      [330, 'sawtooth', 0.18, 0.18],
-      [220, 'sawtooth', 0.22, 0.18],
-      [110, 'sawtooth', 0.3, 0.2],
-    ], 170);
-  }
-
-  playRelicPick(): void {
-    this.sequence([
-      [880, 'sine', 0.08, 0.12],
-      [1100, 'sine', 0.08, 0.1],
-      [1320, 'sine', 0.14, 0.12],
-    ], 90);
-  }
-
-  playError(): void {
-    this.beep(80, 'square', 0.08, 0.25);
-  }
-
-  playPhaseTwo(): void {
-    this.sequence([
-      [220, 'sawtooth', 0.1, 0.2],
-      [330, 'square', 0.1, 0.2],
-      [220, 'sawtooth', 0.1, 0.2],
-      [440, 'sawtooth', 0.2, 0.25],
-    ], 100);
+  /** Sound for a damage event: heavier for big hits and a distinct one when the player is hurt. */
+  playDamage(amount: number, onPlayer: boolean): void {
+    this.play(hitSfx(amount, onPlayer), { volume: Math.min(1.25, 0.8 + amount / 40) });
   }
 }
 
 export const soundSystem = new SoundSystem();
+export { SoundSystem };

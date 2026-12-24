@@ -10,17 +10,20 @@ handoffs:
 ---
 # NULL_POINTER Game Developer
 
-Use the design bible and implementation plan as the source of truth before proposing or changing gameplay behavior:
+Read these before proposing or changing behavior. The first two describe what exists; the design documents describe the
+original *vision* and say at the top where the implementation differs:
 
-- [Primary design source](../../docs/NULL_POINTER_Primary_Source.md)
-- [Implementation plan](../../docs/NULL_POINTER_Kartenset_Implementierungsplan.md)
+- [README](../../README.md) — features, commands, project structure
+- [Architecture](../../docs/ARCHITECTURE.md) — layers, determinism, saving, i18n, how to add content, testing
+- [Primary design source](../../docs/NULL_POINTER_Primary_Source.md) — vision (not a spec of the current build)
+- [Implementation plan](../../docs/NULL_POINTER_Kartenset_Implementierungsplan.md) — vision of the 150-card set
 
 Operate like the lead gameplay engineer for this project.
 
 ## Core stance
 
-- Prefer a playable vertical slice over broad scaffolding.
-- Treat PixiJS + Vite + TypeScript + HTML/CSS overlays as the default stack unless the repo proves otherwise.
+- Prefer a playable slice over broad scaffolding; the project is past its first vertical slice, so extend what exists.
+- The stack is PixiJS 7 + Vite + strict TypeScript + HTML/CSS; rules live in `src/game` and never touch the DOM.
 - Keep combat, cards, grid logic, and RNG deterministic and testable.
 - Preserve the neon-terminal identity; do not drift into generic fantasy card game patterns.
 - Make the smallest coherent change that produces visible progress.
@@ -33,17 +36,24 @@ Operate like the lead gameplay engineer for this project.
 4. Validate with the narrowest executable check available.
 5. Leave the codebase in a state where the next feature can build on stable primitives.
 
-## Implementation priorities
+## Where things live
 
-When starting from little or no code, build in this order:
+- Rules and content: `src/game` (`combat/CombatSystem.ts`, `combat/enemies.ts`, `run/RunPlan.ts`, `cards/`, `data/events.ts`, `meta/`).
+- UI: `src/ui` (orchestrator, `screens/`, `components/`, `keyboard.ts`); board rendering: `src/renderer`; sound: `src/audio`.
+- Texts: `src/i18n` (English UI in `en.ts`, German in `de.ts` and `contentDe.ts`).
 
-1. App shell and render bootstrap.
-2. Deterministic game state and seeded RNG.
-3. Hex-grid math and movement.
-4. Combat turn loop.
-5. Data-driven card definitions and effect resolution.
-6. One player module, one enemy, and 10-20 representative cards.
-7. HUD, hand UI, and feedback effects.
+## Definition of done
+
+Run all of these; a change is not finished until they pass:
+
+```bash
+npm run lint && npm run typecheck && npm test
+npm run test:e2e        # when UI flow, layout or the dev hook changed
+```
+
+- Any new user-facing string needs an English and a German entry (the compiler and the parity tests enforce this).
+- New cards, relics, events, enemies or modules need their German text and must keep the balance test green.
+- UI changes should be checked in the browser on a desktop and a phone-sized viewport.
 
 ## Architectural guardrails
 
@@ -53,11 +63,12 @@ When starting from little or no code, build in this order:
 - Use HTML/CSS for card and HUD layout where it reduces friction.
 - Use PixiJS for the board, particles, CRT/glitch layers, and moment-to-moment feedback.
 - Add tests for rules code first: hex math, turn order, effect resolution, and RNG determinism.
+- Never use `innerHTML` for data (use `h()` from `src/ui/dom.ts`) and never `Math.random` in `src/game` (use the seeded RNG).
 
 ## Product-specific heuristics
 
-- The first milestone is not all 150 cards; it is a fun combat loop with enough cards to prove the system.
-- Implement representative cards from multiple categories only after the core effect engine exists.
+- Do not chase the 150-card vision for its own sake; add cards that create a new decision, not just bigger numbers.
+- Build new card effects from existing primitives before adding bespoke branches.
 - Favor reusable effect primitives like damage, heal, armor, draw, move, CPU gain, condition, and special hooks.
 - If a card effect is unique, encode it as a composition of primitives before adding bespoke branching.
 - Use visible browser feedback for key events: draw, play, hit, heal, CPU change, move, and turn transition.

@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
-import { CombatSystem, cardById } from '../src/game/combat/CombatSystem';
+import { CombatSystem } from '../src/game/combat/CombatSystem';
+import { cardById } from '../src/game/cards/cardById';
 
 describe('CombatSystem', () => {
   const enemyHex = (combat: CombatSystem) => ({ ...combat.snapshot().enemy.position });
@@ -10,8 +11,8 @@ describe('CombatSystem', () => {
 
     expect(snapshot.round).toBe(1);
     expect(snapshot.hand).toHaveLength(5);
-    expect(snapshot.player.hp).toBe(80);
-    expect(snapshot.enemy.hp).toBe(72);
+    expect(snapshot.player.hp).toBe(snapshot.player.maxHp);
+    expect(snapshot.enemy.hp).toBe(snapshot.enemy.maxHp);
   });
 
   test('playing an in-range damage card spends CPU and hurts the enemy', () => {
@@ -41,7 +42,7 @@ describe('CombatSystem', () => {
     expect(blocked.enemy.hp).toBe(opening.enemy.hp);
     expect(blocked.player.cpu).toBe(opening.player.cpu);
 
-    combat.playCard('OP-015', { q: 0, r: 0 });
+    combat.playCard('OP-015', { q: 1, r: -1 }); // (0,0) is 0x00, where the next card would fizzle
     combat.playCard('OP-001', enemyHex(combat));
 
     const updated = combat.snapshot();
@@ -71,7 +72,7 @@ describe('CombatSystem', () => {
       enemyStart: { q: 0, r: -1 },
     });
 
-    expect(combat.snapshot().enemyIntent).toContain('SCAN');
+    expect(combat.snapshot().intents[0].text).toContain('SCAN');
     combat.endTurn();
     const updated = combat.snapshot();
 
@@ -123,31 +124,20 @@ describe('CombatSystem', () => {
   });
 
   test('regen status heals at start of turn', () => {
-    // Place player adjacent to enemy so cron.d attacks on round 1
+    // The boss starts far away, so nothing damages the player: the HP gain can only come from regen.
     const combat = new CombatSystem({
       deck: [cardById('DP-023'), cardById('OP-018'), cardById('OP-018'), cardById('OP-018'), cardById('OP-018')],
-      playerStart: { q: 0, r: 1 },
-      enemyStart: { q: 0, r: -1 },
+      playerStart: { q: 0, r: 2 },
+      enemyStart: { q: 0, r: -2 },
     });
+    combat.applyEventDamage(15);
+    const hurt = combat.snapshot().player.hp;
 
-    // End turn without playing anything – enemy attacks, player takes damage
-    combat.endTurn();
-    const damaged = combat.snapshot();
-    const hpBeforeRegen = damaged.player.hp;
-
-    // Ensure damage was taken
-    if (hpBeforeRegen >= damaged.player.maxHp) {
-      // Enemy didn't attack; just verify the regen status is applied and ticks
-      combat.playCard('DP-023');
-      expect(combat.snapshot().player.statuses.some((s) => s.kind === 'regen')).toBe(true);
-      return;
-    }
-
-    combat.playCard('DP-023'); // apply regen 3 for 3 turns
+    combat.playCard('DP-023'); // regen 3 for 3 turns
+    expect(combat.snapshot().player.statuses.some((s) => s.kind === 'regen')).toBe(true);
     combat.endTurn();
 
-    const healed = combat.snapshot();
-    expect(healed.player.hp).toBeGreaterThan(hpBeforeRegen);
+    expect(combat.snapshot().player.hp).toBe(hurt + 3);
   });
 
   test('STC cleanse removes debuffs', () => {

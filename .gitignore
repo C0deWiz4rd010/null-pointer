@@ -31,3 +31,14 @@ coverage/
 # Logs
 *.log
 npm-debug.log*
+
+# Playwright
+test-results/
+playwright-report/
+.claude/
+
+# Captured with npm run screens
+screenshots/
+
+# Blender scripts
+__pycache__/

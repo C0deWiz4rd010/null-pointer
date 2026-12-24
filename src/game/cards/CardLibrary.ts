@@ -1,6 +1,7 @@
 import type { CardDefinition } from './types';
+import { EXPANSION_CARDS } from './CardLibraryExpansion';
 
-export const CARD_LIBRARY: CardDefinition[] = [
+const BASE_CARDS: CardDefinition[] = [
   // ── OPCODES ─────────────────────────────────────────────────────────────────
 
   {
@@ -68,11 +69,11 @@ export const CARD_LIBRARY: CardDefinition[] = [
     ascii: 'JMP 0xFF',
     cost: 1,
     rarity: 'common',
-    description: 'Move up to 2 steps toward any hex.',
+    description: 'Move up to 3 steps toward any hex.',
     tags: ['opcode', 'move'],
     target: 'self',
     range: { min: 0, max: 0 },
-    effects: [{ type: 'moveSelf', value: 2 }],
+    effects: [{ type: 'moveSelf', value: 3 }],
   },
   {
     id: 'OP-016',
@@ -122,10 +123,11 @@ export const CARD_LIBRARY: CardDefinition[] = [
     ascii: 'INT 0x80',
     cost: 2,
     rarity: 'uncommon',
-    description: 'Broadcast interrupt. Select a hex; deal 5 damage and Burn 2 to all enemies within range.',
+    description: 'Broadcast interrupt. Select a hex; deal 5 damage and Burn 2 to all enemies on it and next to it.',
     tags: ['opcode', 'aoe', 'damage', 'burn', 'interrupt'],
     target: 'aoe',
-    range: { min: 0, max: 2 },
+    range: { min: 0, max: 3 },
+    radius: 1,
     effects: [
       { type: 'damage', value: 5 },
       { type: 'applyStatus', value: 2, duration: 2, status: 'burn', target: 'enemy' },
@@ -164,7 +166,7 @@ export const CARD_LIBRARY: CardDefinition[] = [
     ascii: 'SHL ??, 1',
     cost: 1,
     rarity: 'uncommon',
-    description: 'Shift Left: arm the next card for ×2 damage and draw 1.',
+    description: 'Shift Left: arm the next damage card for ×2 and draw 1.',
     tags: ['opcode', 'buff', 'draw', 'amplify'],
     target: 'none',
     range: { min: 0, max: 0 },
@@ -386,11 +388,11 @@ export const CARD_LIBRARY: CardDefinition[] = [
     ascii: 'LEA AX, [??]',
     cost: 1,
     rarity: 'uncommon',
-    description: 'Load Effective Address: move up to 3 steps to any hex.',
+    description: 'Load Effective Address: move up to 3 steps to any hex and gain 5 armor.',
     tags: ['opcode', 'move', 'range'],
     target: 'self',
     range: { min: 0, max: 0 },
-    effects: [{ type: 'moveSelf', value: 3 }],
+    effects: [{ type: 'moveSelf', value: 3 }, { type: 'armor', value: 5 }],
   },
   {
     id: 'OP-044',
@@ -470,7 +472,7 @@ export const CARD_LIBRARY: CardDefinition[] = [
     ascii: '0x80 HIGH',
     cost: 2,
     rarity: 'uncommon',
-    description: 'High Bit: gain 2 armor. Next card played deals double damage.',
+    description: 'High Bit: gain 2 armor. The next damage card deals double damage.',
     tags: ['packet', 'armor', 'buff'],
     target: 'none',
     range: { min: 0, max: 0 },
@@ -547,7 +549,7 @@ export const CARD_LIBRARY: CardDefinition[] = [
     ascii: 'pipe(fd)',
     cost: 2,
     rarity: 'uncommon',
-    description: 'Open pipeline: draw 2 cards. Next card played deals ×1.5 damage.',
+    description: 'Open pipeline: draw 2 cards. The next damage card deals ×1.5 damage.',
     tags: ['syscall', 'draw', 'buff', 'combo'],
     target: 'none',
     range: { min: 0, max: 0 },
@@ -638,7 +640,7 @@ export const CARD_LIBRARY: CardDefinition[] = [
     ascii: 'chmod(0777)',
     cost: 3,
     rarity: 'rare',
-    description: 'Elevate permissions: gain 6 armor. Next card played deals ×3 damage.',
+    description: 'Elevate permissions: gain 6 armor. The next damage card deals ×3 damage.',
     tags: ['syscall', 'armor', 'buff', 'amplify'],
     target: 'none',
     range: { min: 0, max: 0 },
@@ -672,10 +674,11 @@ export const CARD_LIBRARY: CardDefinition[] = [
     ascii: 'heap[*]=0x41',
     cost: 2,
     rarity: 'uncommon',
-    description: 'Spray heap addresses. Select a hex; apply Burn 2 for 2 turns to all enemies in range.',
+    description: 'Spray heap addresses. Select a hex; apply Burn 2 for 2 turns to all enemies within 2 hexes of it.',
     tags: ['exploit', 'aoe', 'burn', 'area'],
     target: 'aoe',
     range: { min: 0, max: 3 },
+    radius: 2,
     effects: [
       { type: 'applyStatus', value: 2, duration: 2, status: 'burn', target: 'enemy' },
     ],
@@ -716,7 +719,7 @@ export const CARD_LIBRARY: CardDefinition[] = [
     ascii: 'printf(input)',
     cost: 2,
     rarity: 'rare',
-    description: 'Format string exploit: drain 4 enemy CPU and deal 3 damage per drained CPU (12 total).',
+    description: 'Format string exploit: drain 4 enemy CPU and deal 12 damage.',
     tags: ['exploit', 'cpu', 'damage', 'ranged'],
     target: 'enemy',
     range: { min: 1, max: 4 },
@@ -746,14 +749,14 @@ export const CARD_LIBRARY: CardDefinition[] = [
     ascii: 'SIGSEGV',
     cost: 1,
     rarity: 'rare',
-    description: 'Segmentation fault: take 6 damage yourself but deal 10 damage and push enemy 3 hexes.',
+    description: 'Segmentation fault: take 6 damage yourself but deal 9 damage and push enemy 2 hexes.',
     tags: ['exploit', 'damage', 'push', 'risky'],
     target: 'enemy',
     range: { min: 1, max: 3 },
     effects: [
       { type: 'selfDamage', value: 6 },
-      { type: 'damage', value: 10 },
-      { type: 'push', value: 3 },
+      { type: 'damage', value: 9 },
+      { type: 'push', value: 2 },
     ],
   },
   {
@@ -768,18 +771,206 @@ export const CARD_LIBRARY: CardDefinition[] = [
     range: { min: 1, max: 3 },
     effects: [
       { type: 'damage', value: 3 },
-      { type: 'applyStatus', value: 2, duration: 2, status: 'burn', target: 'enemy' },
       { type: 'damage', value: 5, condition: { kind: 'enemyHasStatus' } },
+      { type: 'applyStatus', value: 2, duration: 2, status: 'burn', target: 'enemy' },
+    ],
+  },
+
+  // ── NEW RARE / UNCOMMON CARDS ────────────────────────────────────────────────
+
+  {
+    id: 'EX-027',
+    name: 'HEARTBLEED',
+    ascii: 'read(buf+n)',
+    cost: 1,
+    rarity: 'rare',
+    description: 'Memory over-read: take 5 self-damage, then deal 11 damage and push enemy 2 hexes.',
+    tags: ['exploit', 'damage', 'push', 'risky', 'ranged'],
+    target: 'enemy',
+    range: { min: 1, max: 4 },
+    effects: [
+      { type: 'selfDamage', value: 5 },
+      { type: 'damage', value: 11 },
+      { type: 'push', value: 2 },
+    ],
+  },
+
+  {
+    id: 'EX-028',
+    name: 'ROWHAMMER',
+    ascii: 'DRAM[row]++',
+    cost: 3,
+    rarity: 'rare',
+    description: 'Hammer DRAM rows: select a hex and blast all enemies within 2 hexes of it for 5 damage + Burn 3 for 3 turns.',
+    tags: ['exploit', 'aoe', 'damage', 'burn', 'hardware'],
+    target: 'aoe',
+    range: { min: 0, max: 3 },
+    radius: 2,
+    effects: [
+      { type: 'damage', value: 5 },
+      { type: 'applyStatus', value: 3, duration: 3, status: 'burn', target: 'enemy' },
+    ],
+  },
+
+  {
+    id: 'DP-016',
+    name: '0xCAFE',
+    ascii: '0xCAFE BYTE',
+    cost: 2,
+    rarity: 'uncommon',
+    description: 'Coffee break: restore 9 HP and gain 2 CPU cycles.',
+    tags: ['packet', 'heal', 'cpu', 'sustain'],
+    target: 'none',
+    range: { min: 0, max: 0 },
+    effects: [
+      { type: 'heal', value: 9 },
+      { type: 'gainCpu', value: 2 },
+    ],
+  },
+
+  {
+    id: 'EX-029',
+    name: 'STACK_SMASH',
+    ascii: 'buf[512]=0x41',
+    cost: 2,
+    rarity: 'uncommon',
+    description: 'Smash the stack: deal 5 damage and push 4 entries onto the stack for later burst.',
+    tags: ['exploit', 'damage', 'stack', 'adjacent'],
+    target: 'enemy',
+    range: { min: 1, max: 2 },
+    effects: [
+      { type: 'damage', value: 5 },
+      { type: 'stackPush', value: 4 },
     ],
   },
 ];
 
-export function startingDeck(): CardDefinition[] {
-  const byId = (id: string) => {
+/** The full draftable pool: base set plus the expansion (exhaust cards are appended below). */
+export const CARD_LIBRARY: CardDefinition[] = [...BASE_CARDS, ...EXPANSION_CARDS];
+
+// ── EXHAUST CARDS ────────────────────────────────────────────────────────────
+
+// These are appended to the pool but NOT in any starting deck — only available
+// as draft rewards. They are very powerful because they vanish after use.
+
+export const EXHAUST_CARDS: CardDefinition[] = [
+  {
+    id: 'SC-030',
+    name: 'reboot()',
+    ascii: 'shutdown -r now',
+    cost: 4,
+    rarity: 'rare',
+    exhaust: true,
+    description: 'EXHAUST · Full system reboot: restore 45 HP and draw 4 cards. Permanently consumed.',
+    tags: ['syscall', 'heal', 'draw', 'exhaust', 'emergency'],
+    target: 'none',
+    range: { min: 0, max: 0 },
+    effects: [
+      { type: 'heal', value: 45 },
+      { type: 'draw', value: 4 },
+    ],
+  },
+  {
+    id: 'EX-030',
+    name: 'MELTDOWN',
+    ascii: 'CPU_TEMP=∞',
+    cost: 5,
+    rarity: 'rare',
+    exhaust: true,
+    description: 'EXHAUST · Nuclear meltdown: deal 18 damage + Burn 4 (3 turns) to ALL enemies in range. Permanently consumed.',
+    tags: ['exploit', 'aoe', 'damage', 'burn', 'exhaust', 'nuclear'],
+    target: 'aoe',
+    range: { min: 0, max: 4 },
+    radius: 4,
+    effects: [
+      { type: 'damage', value: 18 },
+      { type: 'applyStatus', value: 4, duration: 3, status: 'burn', target: 'enemy' },
+    ],
+  },
+  {
+    id: 'SC-031',
+    name: 'PANIC_MODE',
+    ascii: 'signal(SIGPANIC)',
+    cost: 2,
+    rarity: 'rare',
+    exhaust: true,
+    description: 'EXHAUST · Emergency panic: gain 12 armor and skip the enemy\'s next turn. Permanently consumed.',
+    tags: ['syscall', 'armor', 'control', 'exhaust', 'defensive'],
+    target: 'none',
+    range: { min: 0, max: 0 },
+    effects: [
+      { type: 'armor', value: 12 },
+      { type: 'skipEnemyTurn', value: 1 },
+    ],
+  },
+];
+
+// Merge exhaust cards into the main library so they appear in drafts
+for (const ec of EXHAUST_CARDS) {
+  if (!CARD_LIBRARY.some((c) => c.id === ec.id)) CARD_LIBRARY.push(ec);
+}
+
+// ── Module starting decks ─────────────────────────────────────────────────────
+
+const MODULE_DECKS: Record<string, string[]> = {
+  netfilter: [
+    'OP-001', 'OP-001', // MOV ×2
+    'OP-005', 'OP-005', // DEC ×2 (shield break)
+    'OP-037', 'OP-037', // AND ×2 (cpu drain)
+    'EX-026', 'EX-026', // BIT_FLIP ×2 (burn)
+    'OP-015',           // JMP
+    'EX-026',           // BIT_FLIP (burn)
+  ],
+  ext4: [
+    'OP-001', 'OP-001', // MOV ×2
+    'OP-015',           // JMP (close the gap)
+    'OP-005', 'OP-005', // DEC ×2 (damage + shield break)
+    'DP-023',           // 0xD15C (regen+armor)
+    'OP-016', 'OP-016', // CALL ×2 (ranged+draw)
+    'OP-044',           // RET (draw 2)
+    'OP-041',           // INC (damage + draw + armor)
+  ],
+  wireguard: [
+    'EX-032', 'EX-032', // THERMAL_THROTTLE ×2 (burn + drain)
+    'EX-034', 'EX-034', // KINDLING ×2 (cheap burn)
+    'OP-052',           // LOCK (root)
+    'OP-001',           // MOV
+    'OP-016',           // CALL
+    'DP-024', 'DP-024', // CANARY ×2 (armor + regen)
+    'OP-015',           // JMP
+  ],
+  bpf: [
+    'OP-001', 'OP-001', // MOV ×2
+    'EX-038', 'EX-038', // RACE_CONDITION ×2 (multi-hit)
+    'OP-021',           // MUL (heavy two-hit)
+    'EX-039',           // LAST_STAND
+    'OP-015',           // JMP
+    'OP-053',           // XADD (damage + cpu)
+    'OP-039',           // XOR (heavy two-hit)
+    'DP-025',           // ASLR (armor + draw)
+  ],
+  nvidia: [
+    'OP-012', 'OP-012', // SHL ×2 (arm next ×2 + draw)
+    'OP-006', 'OP-006', // PUSH ×2 (stack builder)
+    'OP-045', 'OP-045', // LOOP ×2 (dmg per stack)
+    'OP-018', 'OP-018', // NOP ×2
+    'OP-038',           // OR (cpu+armor)
+    'OP-016',           // CALL
+  ],
+};
+
+function byId(id: string): CardDefinition {
     const card = CARD_LIBRARY.find((c) => c.id === id);
     if (!card) throw new Error(`Card not found: ${id}`);
     return card;
-  };
+}
+
+export function startingDeckForModule(moduleId: string): CardDefinition[] {
+  const ids = MODULE_DECKS[moduleId] ?? MODULE_DECKS['netfilter'];
+  return ids.map(byId);
+}
+
+export function startingDeck(): CardDefinition[] {
   return [
     byId('OP-001'), // MOV ×2
     byId('OP-001'),

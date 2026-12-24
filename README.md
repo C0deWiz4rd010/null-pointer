@@ -8,98 +8,113 @@
 |_| \_|\___/|_____|_____| |_|    \___/___|_| \_| |_| |_____|_| \_\
 ```
 
-> A hex-grid roguelite deck-builder set in a cyberpunk operating system.  
+> A hex-grid roguelite deck-builder set in a cyberpunk operating system.
 > Debug corrupted daemons, exploit memory vulnerabilities, and survive the kernel.
 
-**[Play Now on GitHub Pages](https://c0dewiz4rd010.github.io/null-pointer/)**
+**[Play Now on GitHub Pages](https://c0dewiz4rd010.github.io/null-pointer/)** · installable as an app and playable offline · English and Deutsch
 
 ---
 
 ## Gameplay
 
-You are a rogue process navigating a corrupted OS. Each encounter places you on a **hex grid** against hostile daemons. Use **opcode cards** to attack, move, and manipulate the battlefield — then spend your winnings on new exploits for the next fight.
+You are a rogue kernel module. A run takes you through **3 acts** (12 floors). On every floor you choose a node on
+the route map: a fight, an elite, an event, a rest stop or the Black Market. Every act ends with a boss.
 
-### Core Mechanics
+In a fight you play **opcode cards** on a hex board, spending CPU. Enemies announce their next move, and the board
+shows it: red striped hexes will be hit, a dashed line means that enemy follows you. Win, take a card (or a relic), and pick your next node.
 
-| System | Description |
-|--------|-------------|
-| **Hex Grid** | Axial-coordinate grid with field zones (0x0D, 0x0A, 0x80…) that trigger special effects |
-| **CPU / Cards** | Each card costs CPU cycles; hand refills each round |
-| **Status Effects** | Burn, Root, Vulnerable, Regen, Shield Break, and more |
-| **Relics** | Passive upgrades that persist across the run |
-| **Phase 2 Enemies** | Bosses escalate behavior at 50% HP |
-| **Run Progression** | 4 encounters → Victory; draft new cards and relics between fights |
+| System | What it does |
+|--------|--------------|
+| **Boards** | Eight boards of 19 hexes with walls and six kinds of special hexes (`0x0D`, `0x0A`, `0x80`, `0x00`, `0xFF`, `0x7F`) that push, heal, double, fail, overcharge or delete. Four cards change the board itself |
+| **Cards** | 94 cards: attacks, burn, control, armor, stack builders, multi-hit and finishers. Upgrade them at rest stops (`+`) |
+| **Stack** | PUSH-type cards load a stack; POP and LOOP cash it in. Overflow hurts |
+| **Status effects** | Burn, Root, Vulnerable, Regen, Shield Break. Hover any highlighted word for its rule |
+| **Relics** | 19 passive upgrades for the whole run |
+| **Modules** | 5 kernel modules, each with its own deck, passive and active ability (`Q`). Two are unlocked with Bug Bounty |
+| **Enemies** | 11 bosses and daemons with phase-two patterns, plus minions. Drain their CPU to weaken their attacks |
+| **Events and shop** | 14 events with trade-offs, a Black Market for cards, relics, repairs and card removal |
+| **Ascension** | Six difficulty levels (0–5), unlocked by winning |
+| **Meta progress** | Bug Bounty, achievements, run history, daily seed and shareable challenge links |
 
-### Card Categories
-
-- **Opcodes (OP-)** — Standard attacks, movement (JMP), and utility
-- **Deep Packets (DP-)** — Advanced exploits: heap spray, use-after-free, format strings
-- **System Calls (SC-)** — fork, mmap, malloc, SIGTERM, chmod
-
-### Keyboard Shortcuts
+### Controls
 
 | Key | Action |
 |-----|--------|
-| `1`–`5` | Select card in hand |
+| `1`–`6` | Play or select a card (also picks modules, rewards and shop items) |
+| `←` `↑` `↓` `→`, `Enter` | Move over the board; step there or play the selected card |
+| `U` / `Ctrl+Z` | Undo the last card or step |
+| `Q` | Module ability |
 | `E` | End turn |
-| `D` | Open deck viewer |
-| `Esc` | Cancel selection / close overlay |
-| `M` | Toggle mute |
+| `Esc` | Cancel card selection / close a window |
+| `D` | Deck viewer |
+| `L` | Show or hide the system log |
+| `A` `B` `C` | Route nodes, event and rest options |
+| `S` / `L` | Skip a reward / leave the shop |
+| `C` | Continue a saved run |
+| `←` `→` | Change ascension on the module screen |
+| `M` / `O` / `?` | Mute / settings / help |
+
+Everything also works with mouse, touch (long-press a highlighted word for its explanation) and screen readers.
+A short guided tutorial runs in your first fight and can be replayed in the settings.
+
+### Sharing a run
+
+Every run has a seed. The end screen can copy the seed or a **challenge link** (`?seed=…&module=…&asc=…`) that
+starts the same run for a friend. The module screen has a **daily seed** button that everyone shares for the day.
 
 ---
 
-## Tech Stack
+## Tech stack
 
-- **TypeScript** — strict mode, ESModules
-- **Vite** — build tooling and dev server
-- **Pixi.js 7** — hex grid canvas rendering, floating damage numbers
-- **Web Audio API** — synthesized sound effects (no assets)
-- **Vitest** — unit tests for combat engine and grid
-
----
+- **TypeScript** (strict), **Vite**
+- **PixiJS 7** for the board, figures and effects; HTML/CSS and SVG for everything else
+- **Web Audio API**: all sound effects and the adaptive music are synthesized (no asset files)
+- **Vitest** (+ jsdom) for unit tests, **Playwright** for end-to-end tests, **ESLint**
+- A generated **service worker** and web app manifest (installable, offline)
 
 ## Development
 
 ```bash
-# Install dependencies
 npm install
-
-# Start dev server
-npm run dev
-
-# Run tests
-npm test
-
-# Production build
-npm run build
+npm run dev          # dev server (the app is served under /null-pointer/)
+npm test             # unit tests
+npm run test:e2e     # Playwright smoke tests (desktop + mobile)
+npm run lint         # ESLint
+npm run typecheck    # tsc
+npm run build        # production build (also writes the service worker)
+npm run preview      # serve the production build
 ```
 
-### Project Structure
+Set `VITE_BASE=/` to build for a host that serves the game from the root.
+The PWA icons are generated by `node scripts/make-icons.mjs`. The figures, tiles and the board are Blender scripts in
+`art/`; `node art/render.mjs [name …]` renders them into `src/assets/art/` (needs Blender 4.5, `BLENDER` can hold its path).
+
+### Project structure
 
 ```
 src/
-├── game/
-│   ├── cards/          # CardDefinition types + 52-card library
-│   ├── combat/         # CombatSystem engine (state machine)
-│   └── grid/           # HexGrid, A* pathfinding, axial coords
-├── renderer/           # PixiRenderer — canvas rendering
-├── audio/              # SoundSystem — Web Audio synthesis
-└── ui/                 # NullPointerApp — main UI controller
-tests/                  # Vitest unit tests
-docs/                   # Design documents
+├── game/        pure rules: combat engine, run plan, cards, events, meta progress, balance bot
+├── ui/          orchestrator, screens, components, keyboard, tooltips, tutorial, a11y
+├── renderer/    PixiJS board: tiles, figures, telegraphs, effects
+├── audio/       sound effects table, synthesizer, music sequencer
+├── i18n/        English and German UI strings and translated game content
+└── core/        seeded RNG, effects level
+tests/           unit tests            e2e/    Playwright tests
+tools/           Vite service-worker plugin   scripts/   icon generator
+art/             Blender scripts for figures, tiles and the board
+docs/            ARCHITECTURE.md, BILDSPRACHE.md (art direction) and the original design documents
 ```
 
----
+See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for how the pieces fit together and how to add cards, relics,
+events, enemies, modules and languages. The original game vision lives in
+[`docs/NULL_POINTER_Primary_Source.md`](docs/NULL_POINTER_Primary_Source.md); it differs from the implementation in
+places and says so at the top.
 
-## Enemy Encounters
+## Deployment
 
-| Enemy | Archetype | Behavior |
-|-------|-----------|----------|
-| `cron.d` | scheduler | Melee attacks, phase 2: rapid multi-hit |
-| `heap.warden` | sentinel | Applies Vulnerable, phase 2: shield break |
-
----
+Pushing to `main` runs lint, typecheck, unit tests, the build and the Playwright suite; only if all pass is the
+`dist` folder deployed to GitHub Pages. Pull requests and `develop` run the same checks without deploying.
 
 ## License
 
-MIT — build your own exploits.
+MIT, see [`LICENSE`](LICENSE).

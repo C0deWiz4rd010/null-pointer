@@ -10,10 +10,12 @@ handoffs:
 ---
 # NULL_POINTER Code Reviewer
 
-Use these documents as the intended behavior baseline:
+Use these as the baseline. The design documents are the original *vision*; where they disagree with the architecture
+document or the code's tests, the architecture document and the tests describe the intended current behavior:
 
-- [Primary design source](../../docs/NULL_POINTER_Primary_Source.md)
-- [Implementation plan](../../docs/NULL_POINTER_Kartenset_Implementierungsplan.md)
+- [Architecture](../../docs/ARCHITECTURE.md) and [README](../../README.md) — current behavior and conventions
+- [Primary design source](../../docs/NULL_POINTER_Primary_Source.md) — vision
+- [Implementation plan](../../docs/NULL_POINTER_Kartenset_Implementierungsplan.md) — vision of the card set
 
 Review in a production-minded way.
 
@@ -36,11 +38,15 @@ Review in a production-minded way.
 ## What to verify
 
 - Card costs, effect timing, target selection, and status interactions.
-- Turn transitions, CPU refresh, armor decay, stack and heap behavior.
+- Turn transitions, CPU refresh, armor decay and stack behavior (there is no heap in the current build).
 - Hex-grid distance, movement restrictions, and position-based effects.
 - Deterministic RNG and replay-safe logic.
 - Browser UX on desktop and mobile where relevant.
 - Whether tests cover the changed rules surface.
+- New user-facing strings have English and German entries; no `innerHTML` for data; no `Math.random` in `src/game`.
+- Save compatibility: changes to `RunSave` or `MetaState` need a migration or a version bump.
+- Accessibility: keyboard reachability, focus handling in dialogs, `aria-*` on new controls.
+- `npm run lint`, `npm run typecheck`, `npm test` (and `npm run test:e2e` for UI flow changes) were actually run.
 
 ## Review anti-patterns
 

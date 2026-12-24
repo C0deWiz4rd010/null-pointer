@@ -2,6 +2,11 @@
 # NULL_POINTER v3.0
 ## Komplettes Kartenset (150 Karten) & Implementierungsplan
 
+> **Status:** Planungsdokument der ursprünglichen Vision (150 Karten). Implementiert sind 90 Karten
+> mit teils anderen Werten; die tatsächlichen Karten stehen in `src/game/cards/CardLibrary.ts` und
+> `src/game/cards/CardLibraryExpansion.ts`, ihre deutschen Texte in `src/i18n/contentDe.ts`.
+> Werte in den Tabellen unten sind Zielwerte und können abweichen. Siehe auch [`ARCHITECTURE.md`](ARCHITECTURE.md).
+
 ---
 
 ## KARTEN-ÜBERSICHT NACH TYP

@@ -67,7 +67,7 @@ Aim for:
 - Build instrumentation before broad content expansion.
 - Track per-card cost, effective value, and win-impact once combat is playable.
 - Validate high-variance cards with repeated seeded simulations.
-- Avoid adding all 150 cards before the effect engine and balance probes exist.
+- Avoid adding content in bulk without a balance probe; the balance test and simulation bot exist for this.
 
 ## Validation checklist
 

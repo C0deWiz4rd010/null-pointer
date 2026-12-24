@@ -1,70 +1,123 @@
-import { Application, Container, Graphics, Text } from 'pixi.js';
-import type { CombatSnapshot, DamageEvent } from '../game/combat/CombatSystem';
+import { Application, Container, Graphics, Sprite, Texture } from 'pixi.js';
+import type { FxLevel } from '../core/fx';
+import type { CombatSnapshot } from '../game/combat/CombatSystem';
+import type { GameEvent } from '../game/combat/events';
 import { sameHex, type HexPos } from '../game/grid/HexGrid';
+import type { BoardAim } from './boardAim';
+import { Effects } from './Effects';
+import { EventEffects } from './EventEffects';
+import { Figures } from './Figures';
+import { TILT, axialToPixel, computeLayout, pixelToHex, NO_INSETS, type HexLayout, type Insets, type Point } from './hexGeometry';
+import { onLongPress } from './longPress';
+import { FRAME, artTexture, loadTextures } from './textures';
+import { COLOR, FONT } from './theme';
+import { Tiles } from './Tiles';
+import { TweenPool } from './tween';
 
-interface FloatingTextEntry {
-  text: Text;
-  baseY: number;
-  startTime: number;
-}
-
+/** Draws the fight: the circuit board, its plates, the figures and what happens to them. */
 export class PixiRenderer {
   private readonly app = new Application({
     antialias: true,
     backgroundAlpha: 0,
+    resolution: Math.min(2, window.devicePixelRatio || 1),
+    autoDensity: true,
   });
 
-  private readonly layer = new Container();
+  private readonly world = new Container();
+  private readonly board = new Sprite();
+  private readonly vignette = new Sprite();
+  private readonly tiles = new Tiles();
+  private readonly tracks = new Graphics();
+  private readonly aimGfx = new Graphics();
+  private readonly tweens = new TweenPool();
+  private readonly effects = new Effects(this.tweens, this.world);
+  private readonly figures = new Figures(this.tweens, this.effects);
+  private readonly events = new EventEffects(this.tweens, this.figures, this.effects);
+  /** The figures on the board, by uid and kind. */
+  readonly entities = this.figures.views;
 
-  private readonly entities = new Container();
+  private layout: HexLayout = { centerX: 0, centerY: 0, radius: 0, top: 0 };
+  private width = 0;
+  private height = 0;
+  private insets: Insets = NO_INSETS;
+  private fx: FxLevel = 'full';
+  private time = 0;
+  private textScale = 1;
+  private active = true;
 
-  private readonly floatingLayer = new Container();
-
-  private centerX = 0;
-
-  private centerY = 0;
-
-  private hexRadius = 0;
-
+  private snapshot: CombatSnapshot | null = null;
+  private validTargets: readonly HexPos[] = [];
+  private hover: HexPos | null = null;
+  private aim: BoardAim | null = null;
   private hexClickCallback: ((pos: HexPos) => void) | null = null;
+  private hexHoldCallback: ((pos: HexPos, clientX: number, clientY: number) => void) | null = null;
+  private hexHoverCallback: ((pos: HexPos | null, clientX: number, clientY: number) => void) | null = null;
 
-  private floatingTexts: FloatingTextEntry[] = [];
+  // ── Setup ──────────────────────────────────────────────────────────────────
 
   async attach(host: HTMLElement): Promise<void> {
-    this.app.renderer.resize(host.clientWidth || 900, host.clientHeight || 560);
+    await loadFonts();
     const canvas = this.app.view as HTMLCanvasElement;
-    if (canvas.parentElement !== host) {
-      host.prepend(canvas);
+    if (canvas.parentElement !== host) host.prepend(canvas);
+    canvas.style.display = 'block';
+
+    this.vignette.anchor.set(0.5);
+    this.vignette.texture = vignetteTexture();
+    this.app.stage.addChild(this.world);
+    this.world.addChild(
+      this.board, this.vignette, this.tiles.floor, this.tracks, this.figures.shadows, this.figures.layer,
+      this.effects.dust, this.tiles.fronts, this.aimGfx, this.figures.plates, this.tiles.badges, this.figures.bubbles,
+      this.effects.layer, this.effects.labels,
+    );
+
+    this.resizeTo(host.clientWidth || 900, host.clientHeight || 560);
+    if (typeof ResizeObserver !== 'undefined') {
+      new ResizeObserver((entries) => {
+        const box = entries[0]?.contentRect;
+        if (box && box.width > 0 && box.height > 0) this.resizeTo(box.width, box.height);
+      }).observe(host);
     }
-    this.app.stage.addChild(this.layer);
-    this.app.stage.addChild(this.entities);
-    this.app.stage.addChild(this.floatingLayer);
-
-    // Animate floating damage numbers
-    this.app.ticker.add(() => {
-      const now = Date.now();
-      const DURATION = 1100;
-      for (const ft of this.floatingTexts) {
-        const age = now - ft.startTime;
-        const t = age / DURATION;
-        ft.text.alpha = Math.max(0, 1 - t * t);
-        ft.text.y = ft.baseY - t * 38;
-        ft.text.scale.set(1 + t * 0.25);
-      }
-      this.floatingTexts = this.floatingTexts.filter((ft) => {
-        const alive = Date.now() - ft.startTime < DURATION;
-        if (!alive) this.floatingLayer.removeChild(ft.text);
-        return alive;
-      });
+    this.app.ticker.add(this.update);
+    this.listen(canvas);
+    // The menu is usable at once; the pictures appear when they are there.
+    void loadTextures().then(() => {
+      const picture = artTexture('board');
+      if (picture) this.board.texture = picture;
+      this.board.anchor.set(0.5, FRAME.board.anchorY);
+      this.relayout();
     });
+  }
 
+  private listen(canvas: HTMLCanvasElement): void {
+    // First, so that it can swallow the click after a long press.
+    onLongPress(canvas, (x, y, sliding) => {
+      const hex = this.hexAt(x, y, canvas);
+      if (!hex || !this.hexHoldCallback) return false;
+      if (sliding && this.hover && sameHex(hex, this.hover)) return true;
+      this.setHover(hex);
+      this.hexHoldCallback(hex, x, y);
+      return true;
+    });
     canvas.addEventListener('click', (e) => {
-      if (!this.hexClickCallback) return;
-      const rect = canvas.getBoundingClientRect();
-      const sx = e.clientX - rect.left;
-      const sy = e.clientY - rect.top;
-      const hex = this.screenToHex(sx, sy);
-      if (hex) this.hexClickCallback(hex);
+      const hex = this.hexAt(e.clientX, e.clientY, canvas);
+      if (hex) this.hexClickCallback?.(hex);
+    });
+    // A finger cannot hover: it taps or rests.
+    canvas.addEventListener('pointermove', (e) => {
+      if (e.pointerType === 'touch') return;
+      const hex = this.hexAt(e.clientX, e.clientY, canvas);
+      const same = hex === null ? this.hover === null : this.hover !== null && sameHex(hex, this.hover);
+      if (same) return;
+      this.hover = hex;
+      this.hexHoverCallback?.(hex, e.clientX, e.clientY);
+      canvas.style.cursor = hex && this.usable(hex) ? 'pointer' : 'default';
+      this.syncTiles();
+    });
+    canvas.addEventListener('pointerleave', (e) => {
+      if (this.hover === null || e.pointerType === 'touch') return;
+      this.hover = null;
+      this.hexHoverCallback?.(null, e.clientX, e.clientY);
+      this.syncTiles();
     });
   }
 
@@ -72,321 +125,257 @@ export class PixiRenderer {
     this.hexClickCallback = callback;
   }
 
-  /** Add a floating damage/heal number anchored to a hex position. */
-  addFloatingText(pos: HexPos, amount: number, kind: DamageEvent['kind']): void {
-    if (this.hexRadius === 0) return;
-    const point = axialToPixel(pos, this.centerX, this.centerY, this.hexRadius);
-
-    let color: number;
-    let prefix: string;
-    if (kind === 'heal') { color = 0x00ff88; prefix = '+'; }
-    else if (kind === 'self') { color = 0xff9900; prefix = '-'; }
-    else { color = 0xff4d5c; prefix = '-'; }
-
-    const label = new Text(`${prefix}${amount}`, {
-      fontFamily: 'VT323',
-      fontSize: 32,
-      fill: color,
-      dropShadow: true,
-      dropShadowColor: 0x000000,
-      dropShadowDistance: 3,
-      dropShadowAlpha: 0.8,
-    });
-    label.anchor.set(0.5);
-    const baseY = point.y - 24;
-    label.position.set(point.x + (Math.random() - 0.5) * 20, baseY);
-    this.floatingLayer.addChild(label);
-    this.floatingTexts.push({ text: label, baseY, startTime: Date.now() });
+  /** Called when the hovered hex changes (null when the pointer leaves the board). */
+  onHexHover(callback: ((pos: HexPos | null, clientX: number, clientY: number) => void) | null): void {
+    this.hexHoverCallback = callback;
   }
 
-  render(snapshot: CombatSnapshot, validTargetHexes: HexPos[] = []): void {
-    const width = this.app.renderer.width;
-    const height = this.app.renderer.height;
-    this.centerX = width / 2;
-    this.centerY = height / 2 + 10;
-    this.hexRadius = Math.min(width, height) / 9;
+  /** Called when a finger rests on a hex, and for every hex it then slides to. The click on release is swallowed. */
+  onHexHold(callback: ((pos: HexPos, clientX: number, clientY: number) => void) | null): void {
+    this.hexHoldCallback = callback;
+  }
 
-    const { centerX, centerY } = this;
-    const radius = this.hexRadius;
+  /** Centre of a hex in client coordinates (for tooltips). */
+  hexToClient(hex: HexPos): Point {
+    const box = (this.app.view as HTMLCanvasElement).getBoundingClientRect();
+    const p = axialToPixel(hex, this.layout);
+    return { x: box.left + p.x, y: box.top + p.y };
+  }
 
-    this.layer.removeChildren();
-    this.entities.removeChildren();
+  /** Moves the highlight without a pointer (keyboard cursor). */
+  setHover(hex: HexPos | null): void {
+    this.hover = hex;
+    this.syncTiles();
+  }
 
-    const selectedCard = snapshot.selectedCardId
-      ? snapshot.hand.find((c) => c.id === snapshot.selectedCardId) ?? null
-      : null;
-    const isAoeMode = selectedCard?.target === 'aoe';
-    const aoeRange = isAoeMode ? (selectedCard!.range ?? { min: 0, max: 2 }) : null;
+  /** Shows what the hovered hex would do; null removes it. */
+  showAim(aim: BoardAim | null): void {
+    this.aim = aim;
+    this.drawAim();
+    this.syncTiles();
+  }
 
-    for (const cell of snapshot.grid.cells) {
-      const point = axialToPixel(cell, centerX, centerY, radius);
-      const isEnemyCell = snapshot.enemies.some((en) => en.hp > 0 && sameHex(cell, en.position));
-      const isValidTarget = validTargetHexes.some((h) => sameHex(h, cell));
-      const isPlayerCell = sameHex(cell, snapshot.player.position);
-      const fieldCell = snapshot.fieldCells.find((fc) => sameHex(fc.pos, cell));
+  /** Space at the edges of the canvas that the page covers. Panels that breathe by a few pixels do not move the board. */
+  setInsets(next: Insets): void {
+    const same = (Object.keys(next) as Array<keyof Insets>).every((side) => Math.abs(next[side] - this.insets[side]) < 4);
+    if (same) return;
+    this.insets = next;
+    this.relayout();
+  }
 
-      const isAoeEnemyTarget = isAoeMode && isEnemyCell && aoeRange !== null
-        ? validTargetHexes.some((anchor) => {
-            const dist = snapshot.grid.distance(anchor, cell);
-            return dist >= aoeRange!.min && dist <= aoeRange!.max;
-          })
-        : false;
+  /** Scales the text drawn on the board. */
+  setTextScale(scale: number): void {
+    const next = Math.min(1.5, Math.max(0.85, scale));
+    if (next === this.textScale) return;
+    this.textScale = next;
+    this.events.textScale = next;
+    this.figures.setTextScale(next);
+    this.redraw();
+  }
 
-      // Background fill per cell type
-      let bgColor = 0x0a1622;
-      if (isAoeEnemyTarget) bgColor = 0x3a0a2b;
-      else if (isEnemyCell) bgColor = 0x2a0818;
-      else if (isPlayerCell) bgColor = 0x062214;
-      else if (fieldCell) bgColor = fieldBgColor(fieldCell.address);
+  setFxLevel(level: FxLevel): void {
+    this.fx = level;
+    this.effects.setLevel(level);
+    this.figures.setLevel(level);
+    this.events.level = level;
+    if (level === 'off') this.settle();
+  }
 
-      let borderColor = 0x1affd5;
-      let borderAlpha = 0.18;
-      let borderWidth = 1.5;
-      if (isValidTarget) { borderColor = 0xffff00; borderAlpha = 0.9; borderWidth = 3; }
-      else if (isAoeEnemyTarget) { borderColor = 0xff00ff; borderAlpha = 0.8; borderWidth = 3; }
-      else if (isPlayerCell) { borderColor = 0x00ff88; borderAlpha = 0.5; borderWidth = 2; }
-      else if (isEnemyCell) { borderColor = 0xff4466; borderAlpha = 0.5; borderWidth = 2; }
-      else if (fieldCell) { borderColor = fieldBorderColor(fieldCell.address); borderAlpha = 0.55; borderWidth = 2; }
+  /** Ends everything that moves at its final place. */
+  private settle(): void {
+    this.tweens.finishAll();
+    this.effects.clear();
+    this.figures.snap();
+    this.tiles.settle();
+  }
 
-      const tile = new Graphics()
-        .lineStyle(borderWidth, borderColor, borderAlpha)
-        .beginFill(bgColor, 0.95)
-        .drawPolygon(hexPoints(point, radius))
-        .endFill();
-      this.layer.addChild(tile);
+  /** Takes the figures of the last fight off the board; the next ones arrive as new. */
+  resetFight(): void {
+    this.tweens.finishAll();
+    this.effects.clear();
+    this.figures.reset();
+    this.snapshot = null;
+    this.aim = null;
+    this.hover = null;
+    this.drawAim();
+  }
 
-      // Cell label
-      const cellLabel = fieldCell ? fieldCell.address : formatCell(cell);
-      const labelColor = fieldCell ? fieldAddressColor(fieldCell.address) : 0x4ab8a0;
-      const label = new Text(cellLabel, {
-        fontFamily: 'Fira Code',
-        fontSize: fieldCell ? 10 : 12,
-        fill: labelColor,
-      });
-      label.anchor.set(0.5);
-      label.position.set(point.x, point.y);
-      this.layer.addChild(label);
+  /** Stops drawing while another screen covers the board; the last picture is a finished one. */
+  setActive(active: boolean): void {
+    if (active === this.active) return;
+    this.active = active;
+    if (active) this.app.ticker.start();
+    else {
+      this.app.ticker.stop();
+      this.drawStill();
+    }
+  }
 
-      if (isAoeEnemyTarget) {
-        const hint = new Text('IN BLAST', { fontFamily: 'Fira Code', fontSize: 8, fill: 0xff00ff });
-        hint.anchor.set(0.5);
-        hint.position.set(point.x, point.y + 16);
-        this.layer.addChild(hint);
-      } else if (isValidTarget && fieldCell) {
-        const hint = new Text('TARGET', { fontFamily: 'Fira Code', fontSize: 8, fill: 0xffff00 });
-        hint.anchor.set(0.5);
-        hint.position.set(point.x, point.y + 16);
-        this.layer.addChild(hint);
+  private drawStill(): void {
+    this.settle();
+    this.app.render();
+  }
+
+  getFxLevel(): FxLevel {
+    return this.fx;
+  }
+
+  private resizeTo(width: number, height: number): void {
+    this.width = Math.max(1, Math.floor(width));
+    this.height = Math.max(1, Math.floor(height));
+    this.app.renderer.resize(this.width, this.height);
+    this.effects.scatterDust(this.width, this.height);
+    this.relayout();
+    // Resizing clears the canvas, and the next frame comes too late to hide that.
+    this.app.render();
+  }
+
+  private relayout(): void {
+    if (this.width === 0) return;
+    this.layout = computeLayout(this.width, this.height, this.insets);
+    const { centerX, centerY, radius } = this.layout;
+    this.board.position.set(centerX, centerY);
+    if (this.board.texture.width > 1) this.board.scale.set((FRAME.board.width * radius) / this.board.texture.width);
+    this.vignette.position.set(centerX, centerY);
+    // Fully dark at the edge of the window, or before the picture ends on very wide and very tall ones.
+    this.vignette.width = Math.min(Math.max(this.width * 2, radius * 30), (radius * FRAME.board.width * 0.5) / VIGNETTE_REACH);
+    this.vignette.height = Math.min(Math.max(this.height * 2, radius * 24), (radius * FRAME.board.height * (1 - FRAME.board.anchorY)) / VIGNETTE_REACH);
+    this.drawAim();
+    this.redraw();
+  }
+
+  private redraw(): void {
+    if (this.snapshot) this.render(this.snapshot, this.validTargets);
+  }
+
+  private usable(hex: HexPos): boolean {
+    return [...this.validTargets, ...(this.snapshot?.selectedUid ? [] : this.snapshot?.stepTargets ?? [])].some((h) => sameHex(h, hex));
+  }
+
+  /** Figures are taller than their hex: a point on a body means that figure, unless only the hex behind it can be used. */
+  private hexAt(clientX: number, clientY: number, canvas: HTMLCanvasElement): HexPos | null {
+    const rect = canvas.getBoundingClientRect();
+    const [x, y] = [clientX - rect.left, clientY - rect.top];
+    const grid = this.snapshot?.grid;
+    const ground = pixelToHex(x, y, this.layout, grid ? (pos) => grid.isInside(pos) || grid.isWall(pos) : undefined);
+    const body = this.figures.hit(x, y);
+    return [body, ground].find((hex) => hex && this.usable(hex)) ?? body ?? ground;
+  }
+
+  // ── Effects ────────────────────────────────────────────────────────────────
+
+  /** Shows one event of the fight. Call it before `render` draws the state after it. */
+  showEvent(event: GameEvent, playerUid: string): void {
+    if (this.active) this.events.show(event, playerUid);
+  }
+
+  // ── Scene ──────────────────────────────────────────────────────────────────
+
+  render(snapshot: CombatSnapshot, validTargetHexes: readonly HexPos[] = []): void {
+    this.snapshot = snapshot;
+    this.validTargets = validTargetHexes;
+    if (this.width === 0) return;
+    this.syncTiles();
+    this.figures.sync(snapshot, this.layout, validTargetHexes);
+    this.events.sync(snapshot, this.layout);
+    if (!this.active) this.drawStill();
+  }
+
+  private syncTiles(): void {
+    if (this.snapshot && this.width > 0) this.tiles.sync(this.snapshot, this.layout, { hover: this.hover, aim: this.aim, validTargets: this.validTargets, textScale: this.textScale });
+  }
+
+  /** Way of a shoved enemy, with a cross where it is stopped. */
+  private drawAim(): void {
+    const g = this.aimGfx.clear();
+    const path = this.aim?.push?.path;
+    if (!path) return;
+    const points = path.map((pos) => axialToPixel(pos, this.layout));
+    const { radius } = this.layout;
+    const [start, end] = [points[0], points[points.length - 1]];
+    if (points.length > 1) {
+      const angle = Math.atan2(end.y - start.y, end.x - start.x);
+      const wing = (turn: number) => [end.x - Math.cos(angle + turn) * radius * 0.4, end.y - Math.sin(angle + turn) * radius * 0.4] as const;
+      for (const [width, colour] of [[radius * 0.2, COLOR.ground], [radius * 0.11, COLOR.goldLight]]) {
+        g.lineStyle({ width, color: colour, cap: 'round' as never, join: 'round' as never }).moveTo(start.x, start.y).lineTo(end.x, end.y);
+        g.moveTo(...wing(0.6)).lineTo(end.x, end.y).lineTo(...wing(-0.6));
       }
     }
-
-    // Render player entity
-    this.entities.addChild(
-      makeEntity(snapshot.player.position, centerX, centerY, radius, 0x00ff88, '◈', {
-        hp: snapshot.player.hp,
-        maxHp: snapshot.player.maxHp,
-        armor: snapshot.player.armor,
-        isPlayer: true,
-      }),
-    );
-
-    // Render enemies
-    for (const en of snapshot.enemies) {
-      if (en.hp <= 0) continue;
-      const glyph = enemyGlyph(en.archetype);
-      const color = en.phaseTwo ? 0xff2244 : 0xff00ff;
-      this.entities.addChild(
-        makeEntity(en.position, centerX, centerY, radius, color, glyph, {
-          hp: en.hp,
-          maxHp: en.maxHp,
-          armor: en.armor,
-          isPlayer: false,
-          phaseTwo: en.phaseTwo,
-        }),
-      );
+    if (this.aim?.push?.blocked) {
+      const s = radius * 0.24;
+      for (const [width, colour] of [[radius * 0.2, COLOR.ground], [radius * 0.11, COLOR.danger]]) {
+        g.lineStyle(width, colour).moveTo(end.x - s, end.y - s).lineTo(end.x + s, end.y + s).moveTo(end.x + s, end.y - s).lineTo(end.x - s, end.y + s);
+      }
     }
   }
 
-  /** Convert screen coords → nearest grid hex. */
-  private screenToHex(sx: number, sy: number): HexPos | null {
-    if (this.hexRadius === 0) return null;
-    const r = this.hexRadius;
-    const relY = sy - this.centerY;
-    const rCoord = relY / (r * 1.5);
-    const relX = sx - this.centerX;
-    const qCoord = relX / (r * Math.sqrt(3)) - rCoord / 2;
+  private readonly update = (): void => {
+    const dtMs = Math.min(100, this.app.ticker.deltaMS);
+    const dt = dtMs / 1000;
+    this.time += dt;
+    this.events.update(this.time);
+    this.tweens.tick(dtMs);
+    this.figures.update(dt, this.time);
+    this.tiles.animate(this.time, this.fx === 'full');
+    this.drawTracks();
+    this.effects.update(dt, this.time, this.height);
+    // With fewer effects hardly anything moves between two blows: no need for every frame.
+    this.app.ticker.maxFPS = this.fx === 'full' || this.tweens.size > 0 || this.effects.busy ? 0 : 20;
+  };
 
-    const s = -qCoord - rCoord;
-    let rq = Math.round(qCoord);
-    let rr = Math.round(rCoord);
-    const rs = Math.round(s);
-
-    const qDiff = Math.abs(rq - qCoord);
-    const rDiff = Math.abs(rr - rCoord);
-    const sDiff = Math.abs(rs - s);
-
-    if (qDiff > rDiff && qDiff > sDiff) rq = -rr - rs;
-    else if (rDiff > sDiff) rr = -rq - rs;
-
-    const candidate = { q: rq, r: rr };
-    const point = axialToPixel(candidate, this.centerX, this.centerY, r);
-    const dx = sx - point.x;
-    const dy = sy - point.y;
-    return Math.sqrt(dx * dx + dy * dy) < r * 0.9 ? candidate : null;
+  /** Footsteps from every enemy that will follow the player; they walk towards its target. */
+  private drawTracks(): void {
+    const g = this.tracks.clear();
+    if (!this.snapshot) return;
+    const views = [...this.entities.values()];
+    const player = views.find((v) => v.isPlayer);
+    if (!player) return;
+    const r = this.layout.radius;
+    for (const { uid, aim, lands } of this.snapshot.intents) {
+      const from = views.find((v) => v.uid === uid);
+      if (!from || aim?.mode !== 'chase') continue;
+      const [dx, dy] = [player.x - from.x, player.y - from.y];
+      const length = Math.hypot(dx, dy);
+      if (length < r) continue;
+      const [ux, uy] = [dx / length, dy / length];
+      const gap = r * 0.34;
+      const offset = this.fx === 'off' ? 0 : (this.time * r * 0.45) % gap;
+      g.beginFill(lands ? COLOR.danger : COLOR.muted, lands ? 0.95 : 0.5);
+      for (let d = r * 0.72 + offset; d < length - r * 0.72; d += gap) {
+        const [x, y] = [from.x + ux * d, from.y + uy * d];
+        const s = r * (lands ? 0.1 : 0.07);
+        // Small arrow heads lying on the board.
+        g.drawPolygon([x + ux * s * 1.5, y + uy * s * 1.5, x - ux * s - uy * s, y - uy * s + ux * s * TILT, x - ux * s + uy * s, y - uy * s - ux * s * TILT]);
+      }
+      g.endFill();
+    }
   }
 }
 
-// ── Entity rendering ──────────────────────────────────────────────────────────
+/** Where the vignette is fully dark, as a part of its width and height. */
+const VIGNETTE_REACH = 0.36;
 
-interface EntityOptions {
-  hp: number;
-  maxHp: number;
-  armor: number;
-  isPlayer: boolean;
-  phaseTwo?: boolean;
+/** Darkness towards the edges of the board picture. */
+function vignetteTexture(): Texture {
+  const size = 256;
+  const canvas = Object.assign(document.createElement('canvas'), { width: size, height: size });
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return Texture.EMPTY;
+  const gradient = ctx.createRadialGradient(size / 2, size / 2, size * 0.12, size / 2, size / 2, size * VIGNETTE_REACH);
+  gradient.addColorStop(0, 'rgba(26, 15, 43, 0)');
+  gradient.addColorStop(0.55, 'rgba(26, 15, 43, 0.42)');
+  gradient.addColorStop(1, 'rgba(26, 15, 43, 1)');
+  ctx.fillStyle = gradient;
+  ctx.fillRect(0, 0, size, size);
+  return Texture.from(canvas);
 }
 
-function makeEntity(
-  pos: HexPos,
-  centerX: number,
-  centerY: number,
-  radius: number,
-  color: number,
-  glyph: string,
-  opts: EntityOptions,
-): Container {
-  const point = axialToPixel(pos, centerX, centerY, radius);
-  const container = new Container();
-
-  // Glow
-  const glow = new Graphics().beginFill(color, opts.phaseTwo ? 0.35 : 0.18).drawCircle(0, 0, radius * 0.58).endFill();
-
-  // Body circle
-  const body = new Graphics().beginFill(color, 0.9).drawCircle(0, 0, radius * 0.32).endFill();
-
-  // Glyph icon
-  const icon = new Text(glyph, {
-    fontFamily: 'Fira Code',
-    fontSize: 18,
-    fill: 0x050f15,
-  });
-  icon.anchor.set(0.5);
-
-  // HP bar (below entity)
-  const barWidth = radius * 1.1;
-  const barHeight = 5;
-  const barY = radius * 0.52;
-  const hpFraction = Math.max(0, opts.hp / opts.maxHp);
-
-  const barBg = new Graphics()
-    .beginFill(0x0a1a10, 0.8)
-    .drawRect(-barWidth / 2, barY, barWidth, barHeight)
-    .endFill();
-
-  const hpColor = hpFraction > 0.5 ? 0x00ff88 : hpFraction > 0.25 ? 0xffaa00 : 0xff3344;
-  const barFill = new Graphics()
-    .beginFill(hpColor, 0.9)
-    .drawRect(-barWidth / 2, barY, barWidth * hpFraction, barHeight)
-    .endFill();
-
-  container.addChild(glow, barBg, barFill, body, icon);
-
-  // Armor indicator
-  if (opts.armor > 0) {
-    const armorText = new Text(`🛡${opts.armor}`, {
-      fontFamily: 'Fira Code',
-      fontSize: 10,
-      fill: 0x88ccff,
-    });
-    armorText.anchor.set(0.5);
-    armorText.position.set(radius * 0.5, -radius * 0.45);
-    container.addChild(armorText);
+/** Waits for the bundled fonts so the first frame never renders in a fallback face. */
+async function loadFonts(): Promise<void> {
+  if (typeof document === 'undefined' || !document.fonts) return;
+  try {
+    await Promise.all(['700', '800'].map((weight) => document.fonts.load(`${weight} 16px '${FONT}'`)));
+  } catch {
+    // Fall back to the system font.
   }
-
-  // Phase 2 indicator
-  if (opts.phaseTwo) {
-    const p2 = new Text('!!', {
-      fontFamily: 'VT323',
-      fontSize: 16,
-      fill: 0xff2244,
-    });
-    p2.anchor.set(0.5);
-    p2.position.set(-radius * 0.5, -radius * 0.45);
-    container.addChild(p2);
-  }
-
-  container.position.set(point.x, point.y);
-  return container;
-}
-
-// ── Coordinate helpers ────────────────────────────────────────────────────────
-
-function axialToPixel(pos: HexPos, centerX: number, centerY: number, radius: number): { x: number; y: number } {
-  const x = centerX + radius * Math.sqrt(3) * (pos.q + pos.r / 2);
-  const y = centerY + radius * 1.5 * pos.r;
-  return { x, y };
-}
-
-function hexPoints(center: { x: number; y: number }, radius: number): number[] {
-  const pts: number[] = [];
-  for (let i = 0; i < 6; i += 1) {
-    const angle = (Math.PI / 180) * (60 * i - 30);
-    pts.push(center.x + radius * Math.cos(angle), center.y + radius * Math.sin(angle));
-  }
-  return pts;
-}
-
-function formatCell(pos: HexPos): string {
-  const q = (pos.q + 2).toString(16).toUpperCase();
-  const r = (pos.r + 2).toString(16).toUpperCase();
-  return `${q},${r}`;
-}
-
-function enemyGlyph(archetype: string): string {
-  if (archetype.includes('scheduler')) return '⏰';
-  if (archetype.includes('sentinel')) return '🔒';
-  if (archetype.includes('garbage')) return '🗑';
-  if (archetype.includes('fault')) return '💥';
-  if (archetype.includes('orphaned')) return '👻';
-  return '⚙';
-}
-
-function fieldBgColor(addr: string): number {
-  switch (addr) {
-    case '0x0D': return 0x071e2e;
-    case '0x0A': return 0x071e12;
-    case '0x80': return 0x1c1a06;
-    case '0x00': return 0x0a0a0a;
-    case '0xFF': return 0x1c0606;
-    case '0x7F': return 0x14080a;
-    default: return 0x0a1622;
-  }
-}
-
-function fieldBorderColor(addr: string): number {
-  switch (addr) {
-    case '0x0D': return 0x00d4ff;
-    case '0x0A': return 0x00ff88;
-    case '0x80': return 0xffd700;
-    case '0x00': return 0x888888;
-    case '0xFF': return 0xff4422;
-    case '0x7F': return 0xcc00aa;
-    default: return 0x1affd5;
-  }
-}
-
-function fieldAddressColor(address: string): number {
-  switch (address) {
-    case '0x0D': return 0x00d4ff;
-    case '0x0A': return 0x00ff88;
-    case '0x80': return 0xffd700;
-    case '0x00': return 0x888888;
-    case '0xFF': return 0xff4422;
-    case '0x7F': return 0xcc00aa;
-    default: return 0xaaaaaa;
-  }
-}
-
-export function positionsOverlap(left: HexPos, right: HexPos): boolean {
-  return sameHex(left, right);
 }

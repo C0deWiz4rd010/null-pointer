@@ -2,6 +2,26 @@
 ## Vollständige Primärquelle / Game Design Bible
 ### Version 3.0 | Cyberpunk Roguelite ASCII-Kartenspiel
 
+> **Status dieses Dokuments:** Dies ist die ursprüngliche *Vision* (Design Bible). Das Spiel in diesem
+> Repository setzt einen Teil davon um und weicht bewusst in einigen Punkten ab. Den aktuellen Stand
+> beschreiben [`README.md`](../README.md) und [`ARCHITECTURE.md`](ARCHITECTURE.md). Zahlen in diesem
+> Dokument (Kartenanzahl, Gegner-HP, Schaden) sind Zielwerte der Vision, nicht der Implementierung.
+
+### Vision gegenüber Umsetzung
+
+| Bereich | Vision (dieses Dokument) | Aktueller Stand |
+|---------|--------------------------|-----------------|
+| Karten | 150 in 5 Seltenheitsstufen | 90 in 3 Stufen (31 gewöhnlich, 43 ungewöhnlich, 16 selten), darunter 3 einmalige Verbrauchskarten |
+| Kernel-Module | 7 | 5 (3 von Anfang an, 2 per Bug Bounty freischaltbar) |
+| Gegner | ca. 25 über 3 Akte | 11 Gegner und 1 Handlanger; 3 Akte mit je 3 Wahl-Etagen und einem Boss |
+| Gitter | 4×4 mit 256 Adressen, prozedurale Zonen | Hex-Gitter mit Radius 2 (19 Felder) und 6 festen Feldzonen |
+| Ressourcen | CPU, Bugs, Gewicht | CPU und Rüstung im Kampf, Zyklen (Währung im Run), Bug Bounty (Meta) |
+| Run-Struktur | Linear mit Events | Routenwahl pro Etage: Kampf, Elite, Ereignis, Rast, Schwarzmarkt |
+| Meta | Bootloader-Hub, Bug-Skills, Skins | Bug Bounty schaltet Module frei, Ascension 0–5, Erfolge, täglicher Seed |
+| Audio | Web-Audio-Effekte | 35 synthetisierte Effekte plus adaptive prozedurale Musik |
+| Sprachen | Deutsch | Englisch und Deutsch (Oberfläche und Inhalte) |
+| Nicht umgesetzt | Easter Eggs, Geheimbosse, Bug-Debuffs, Heap, Skins | Siehe Abschnitte 4.6, 16 und 17 |
+
 ---
 
 ## INHALTSVERZEICHNIS
@@ -42,7 +62,7 @@ NULL_POINTER ist ein Roguelite-Kartendeckbuilder, in dem du ein fragmentiertes K
 
 ### 1.3 Unique Selling Points
 1. Hex-Gitter-Kampf: Positionierung entscheidend
-2. Gewicht-System: Sammeln macht langsamer
+2. Verzweigende Route: Kämpfe, Elites, Ereignisse, Rast und Schwarzmarkt statt linearer Kampffolge
 3. Bug-Progression: Fehler werden zu Stärken
 4. Reale Technik: Assembler, CVEs, Magic Numbers als Mechanik
 5. Modulare Klassen: 7 Kernel-Module mit unterschiedlichen Stilen
@@ -81,8 +101,8 @@ NULL_POINTER ist ein Roguelite-Kartendeckbuilder, in dem du ein fragmentiertes K
 - Karten: "Compilen" mit Ladebalken [||||||....]
 - Schaden: Bit-Flip (0110 → 0100), Screen-Shake (3px, 200ms)
 - Tod: Bluescreen-Animation mit QR-Code
-- Partikel: Zuckerpartikel bei Effekten
-- Gel-Physik: Wabbelnde Animationen
+- Partikel: Daten-Bursts aus ASCII-Zeichen bei Effekten
+- Bewegung: weiche Übergänge, Angriffs-Lunge, Treffer-Blitz
 
 ---
 
@@ -169,18 +189,25 @@ Statt Gold sammelst du BUGS (🐛):
 
 ### 5.2 Bewegung
 - Kosten: 1 CPU pro Feld
-- Reichweite: Basis 2 Felder/Runde (je nach Gewicht)
+- Reichweite: je nach Karte (z. B. JMP 2 Felder, LEA 3 Felder)
 - Blockade: Gegner blockieren Felder
 - Zone-Effekte: Betreten auslösen
 
-### 5.3 Zonen (Prozedural generiert)
-| Zone | Besonderheit | Farbe |
-|------|-------------|-------|
-| Gummibärchen-Sumpf | Klebrige Böden, Gewicht +5 | #FF69B4 |
-| Pfefferminz-Gletscher | Rutschige Oberflächen | #00FFFF |
-| Schokoladen-Fluss | Schwimmen oder sinken | #8B4513 |
-| Zuckerwatte-Wolken | Trampolin, nur wenn leicht | #FFB6C1 |
-| Karamell-Höhle | Enge Tunnel, dicke bleiben stecken | #D2691E |
+### 5.3 Feldzonen
+
+**Umgesetzt:** sechs feste Feldzonen auf dem Hex-Gitter (siehe Abschnitt 4.2). Hover auf dem Brett zeigt ihre Wirkung.
+
+| Adresse | Name | Wirkung | Farbe |
+|---------|------|---------|-------|
+| 0x0D | CR | Beim Betreten Gegner 1 Feld wegstoßen, 2 HP wiederherstellen | #00D4FF |
+| 0x0A | LF | Beim Betreten 1 Extraschritt vorrücken, 1 CPU erhalten | #00FF88 |
+| 0x80 | HIGH BIT | Solange besetzt: Kosten ×2 und Wirkung ×2 | #FFD700 |
+| 0x00 | NULL PTR | 25 % Chance, dass Karten stillschweigend fehlschlagen | #888888 |
+| 0xFF | OVERFLOW | +50 % ausgeteilter Schaden, −10 HP pro Zug | #FF4422 |
+| 0x7F | DEL | Zuletzt gespielte Karte wird dauerhaft gelöscht | #CC00AA |
+
+**Idee für später:** prozedural erzeugte Zonen pro Akt (z. B. „Heap-Sumpf" mit klebrigem Boden,
+„Cache-Gletscher" mit Rutschen), die das feste Zonen-Set ergänzen.
 
 ---
 
@@ -1199,20 +1226,27 @@ Statt Gold sammelst du BUGS (🐛). Jeder Run generiert zufällige Bug-Reports.
 | OFF_BY_ONE 🐛 | ±1 variierende Effekte | Karten mit "1" kosten -1 CPU |
 | HEISENBUG 🦋 | Zufälliger Effekt jede Runde | Zufällige Karte gratis/Runde |
 
-### 12.3 Tägliche Herausforderungen
-- "Heute nur Schokolade essen!" (Nur bestimmte Kartentypen)
-- "Überlebe 2 Minuten ohne zu verdauen" (Keine Heilung)
-- "Erreiche Gewicht 100 und gewinne trotzdem" (Schwierigkeits-Challenge)
+### 12.3 Täglicher Run
+
+**Umgesetzt:** Ein Knopf auf der Modulauswahl setzt den Seed `daily-JJJJ-MM-TT` (UTC). Alle Spieler
+bekommen am selben Tag dieselbe Karte, dieselben Gegner und dieselben Belohnungsangebote; Ascension ist
+fest auf 0. Pro Datum wird das beste Ergebnis gespeichert. Jeder Run lässt sich außerdem per
+Challenge-Link teilen (`?seed=…&module=…&asc=…`).
+
+**Ideen für später:** tägliche Sonderregeln (nur bestimmte Kartentypen, keine Heilung, Zeitlimit).
 
 ### 12.4 Meta-Progression
 
-Nach jedem Run sammelst du Zucker-Kristalle (Bugs):
-- Neue Fluff-Skins: Goldener Fluff, Galaxy-Fluff, Pixel-Fluff
-- Passive Fähigkeiten:
-  - "Hohlzahn": Bonbons zählen doppelt, aber Kuchen gibt keine Punkte
-  - "Metabolismus": Gewicht verliert sich 20% schneller
-  - "Zuckerkruste": Du nimmst 10% weniger Schaden vom Tellerrand
-- Welt-Mods: Nachtmodus (nur Schatten), Spiegelmodus (Steuerung invertiert)
+**Umgesetzt:**
+- **Bug Bounty:** Währung am Ende jedes Runs (3 pro geschaffter Etage, +40 für einen Sieg, +5 pro Ascension-Stufe,
+  +10 pro Erfolg). Schaltet `wireguard.ko` (60) und `bpf.o` (100) frei.
+- **Ascension 0–5:** Jeder Sieg auf der höchsten freigeschalteten Stufe schaltet die nächste frei
+  (mehr Gegner-HP, weniger Zyklen, mehr Schaden, weniger Start-HP, halbe Reparatur).
+- **Erfolge:** 10 Stück, z. B. „Glaskanone" (mit bpf.o gewinnen) oder „Minimalist" (mit höchstens 13 Karten gewinnen).
+- **Verlauf:** die letzten 20 Runs mit Modul, Ascension, Etage und Seed.
+- **Speicherstand:** Der Run wird auf der Routenkarte automatisch gespeichert und lässt sich fortsetzen.
+
+**Ideen für später:** Bootloader-Hub, passive Bug-Fähigkeiten, Skins, Spiegel- und Nachtmodus.
 
 ---
 

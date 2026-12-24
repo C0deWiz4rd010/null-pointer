@@ -17,10 +17,14 @@ export type CardEffectType =
   | 'onNextPlayDamage'
   | 'stackPush'
   | 'stackPop'
-  | 'damagePerStack';
+  | 'damagePerStack'
+  | 'writeField'
+  | 'writeWall'
+  | 'nullAround'
+  | 'freeCell';
 
-/** 'aoe' fires against all entities within range.max hexes of the anchor hex. */
-export type CardTarget = 'enemy' | 'self' | 'none' | 'aoe';
+/** 'aoe': every enemy within `radius` of the chosen hex; 'hex': the chosen hex itself. */
+export type CardTarget = 'enemy' | 'self' | 'none' | 'aoe' | 'hex';
 
 export type StatusKind = 'burn' | 'shieldBreak' | 'root' | 'vulnerable' | 'regen';
 
@@ -63,6 +67,8 @@ export interface CardEffect {
   value: number;
   duration?: number;
   status?: StatusKind;
+  /** What `writeField` puts on the hex. */
+  field?: FieldAddress;
   target?: Exclude<CardTarget, 'none'>;
   /** If present, the effect fires only when this condition holds at resolution time. */
   condition?: CardCondition;
@@ -78,5 +84,9 @@ export interface CardDefinition {
   tags: string[];
   target: CardTarget;
   range?: CardRange;
+  /** Area cards: everything this close to the chosen hex is hit. Defaults to `range.max`. */
+  radius?: number;
   effects: CardEffect[];
+  /** If true, removed permanently from the deck after being played (once-per-run). */
+  exhaust?: boolean;
 }
