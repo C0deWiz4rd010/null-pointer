@@ -14,7 +14,7 @@ import {
   type RunRecord,
 } from '../src/game/meta/Meta';
 import { SaveService, migrateMeta, type StorageLike } from '../src/game/meta/SaveService';
-import { MAX_ASCENSION } from '../src/game/run/RunPlan';
+import { MAX_ASCENSION, TOTAL_FLOORS } from '../src/game/run/RunPlan';
 
 class MemoryStorage implements StorageLike {
   readonly data = new Map<string, string>();
@@ -220,8 +220,34 @@ describe('run save and restore', () => {
     expect(c.restoreRun({ ...good, relics: ['ghost'] })).toBe(false);
     expect(c.restoreRun({ ...good, floorIndex: 999 })).toBe(false);
     expect(c.restoreRun({ ...good, deck: [] })).toBe(false);
+    const damaged: unknown[] = [
+      null, 'x', [], {}, { ...good, v: 2 },
+      { ...good, seed: '' }, { ...good, seed: 5 },
+      { ...good, deck: 'OP-001' }, { ...good, deck: [null] },
+      { ...good, relics: null }, { ...good, relics: [3] },
+      { ...good, floorIndex: null }, { ...good, floorIndex: 1.5 }, { ...good, floorIndex: TOTAL_FLOORS - 1 },
+      { ...good, currentNode: null }, { ...good, currentNode: { type: 'moon' } },
+      { ...good, hp: null }, { ...good, hp: Number.NaN },
+    ];
+    const untouched = JSON.stringify([c.getSeed(), c.snapshot()]);
+    for (const save of damaged) {
+      expect(c.restoreRun(save), JSON.stringify(save)).toBe(false);
+      expect(JSON.stringify([c.getSeed(), c.snapshot()])).toBe(untouched);
+    }
     expect(c.getSeed()).toBe('keep');
     expect(c.snapshot().deckSize).toBe(before);
+  });
+
+  test('damaged counters fall back to harmless numbers instead of NaN', () => {
+    const c = new CombatSystem({ seed: 'dmg' });
+    c.selectModule('ext4');
+    const good = c.serializeRun();
+    const broken = { ...good, cycles: null, ascension: 'x', bonusMaxHp: undefined, removalsThisRun: -3, runStats: { enemiesDefeated: null }, resumeCount: {} };
+    expect(c.restoreRun(broken)).toBe(true);
+    const snap = c.snapshot();
+    expect(snap.cycles).toBe(0);
+    expect(snap.ascension).toBe(0);
+    for (const value of [snap.player.hp, snap.player.maxHp, ...Object.values(snap.runStats)]) expect(Number.isFinite(value)).toBe(true);
   });
 
   test('HP is clamped into the valid range on restore', () => {

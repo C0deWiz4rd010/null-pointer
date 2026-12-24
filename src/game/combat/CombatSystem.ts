@@ -18,6 +18,7 @@ import {
   type MapNode,
   type NodeType,
 } from '../run/RunPlan';
+import { parseRunSave } from '../run/runSave';
 
 // ── Module Definitions ────────────────────────────────────────────────────────
 
@@ -786,40 +787,21 @@ export class CombatSystem {
    * Restores a saved run in the "just cleared this floor" state, ready to show the route map.
    * Returns false (leaving the current state untouched) if the save is invalid.
    */
-  restoreRun(save: RunSave): boolean {
-    if (save.v !== 1) return false;
-    const mod = MODULES.find((m) => m.id === save.moduleId);
-    if (!mod) return false;
-    let deck: CardDefinition[];
-    try {
-      deck = save.deck.map((id) => cardById(id));
-    } catch {
-      return false;
-    }
-    if (deck.length === 0) return false;
-    const relics: Relic[] = [];
-    for (const id of save.relics) {
-      const relic = RELIC_LIBRARY.find((r) => r.id === id);
-      if (!relic) return false;
-      relics.push(relic);
-    }
+  restoreRun(raw: unknown): boolean {
+    const save = parseRunSave(raw);
+    const mod = save && MODULES.find((m) => m.id === save.moduleId);
+    if (!save || !mod) return false;
 
-    const previousSeed = this.seed;
     this.setSeed(save.seed);
     const plan = this.buildPlan();
-    if (!Number.isInteger(save.floorIndex) || save.floorIndex < 0 || save.floorIndex >= plan.length) {
-      this.setSeed(previousSeed);
-      return false;
-    }
-
-    this.ascension = Math.max(0, Math.min(MAX_ASCENSION, Math.floor(save.ascension)));
+    this.ascension = save.ascension;
     this.selectedModuleId = mod.id;
     this.plan = plan;
-    this.baseDeck = deck;
-    this.relics = relics;
+    this.baseDeck = save.deck.map((id) => cardById(id));
+    this.relics = save.relics.flatMap((id) => RELIC_LIBRARY.find((r) => r.id === id) ?? []);
     this.floorIndex = save.floorIndex;
     this.currentNode = save.currentNode;
-    this.cycles = Math.max(0, save.cycles);
+    this.cycles = save.cycles;
     this.bonusMaxHp = save.bonusMaxHp;
     this.removalsThisRun = save.removalsThisRun;
     this.nullDerefArmed = save.nullDerefArmed;
