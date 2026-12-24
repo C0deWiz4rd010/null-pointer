@@ -40,7 +40,7 @@ async function capture(name, options) {
 
   await page.goto(url);
   await page.waitForFunction(() => window.__np);
-  await app('(np, o) => { np.updateMeta((m) => ({ ...m, settings: { ...m.settings, tutorialDone: true } })); np.setLanguage(o.lang); np.setFx(o.fx); }', { lang, fx });
+  await app('(np, o) => { np.updateMeta((m) => ({ ...m, settings: { ...m.settings, tutorialDone: true } })); np.setLanguage(o.lang); np.setFx(o.fx); np.setSpeed(0); }', { lang, fx });
   await shot('01-start');
   await app('(np) => { np.seedText = "SCREENS"; }');
   await page.keyboard.press('1');

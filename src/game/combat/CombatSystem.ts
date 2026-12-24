@@ -316,6 +316,11 @@ export class CombatSystem {
     return events;
   }
 
+  /** Shows events that another copy of this fight already went through (animated playback). */
+  replay(events: readonly GameEvent[]): void {
+    for (const event of events) applyEvent(this.combat, event);
+  }
+
   /** Changes the fight by recording and applying an event; actor and cause come from `withActor`. */
   private emit(body: EventBody): void {
     applyEvent(this.combat, body);

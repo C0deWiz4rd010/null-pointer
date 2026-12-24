@@ -14,6 +14,9 @@
 - Confirmation before a new run replaces a saved one and before spending Bug Bounty.
 - Fix: settings and help opened behind the start screen; several screens overflowed on phones; held keys ended several
   turns; damaged saves could break a run; the offline version did not notice changed files.
+- Fights play out step by step: beams start at the real attacker, the acting enemy is highlighted, any input skips the enemy
+  turn, and the pace can be set to 1×, 2× or instant. Reward and defeat screens wait for the last blow.
+- Fix: the growing log pushed the hand down on wide screens.
 - MIT license file.
 
 ## [0.2.0] — 2026-10-23

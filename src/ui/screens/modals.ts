@@ -5,6 +5,7 @@ import { FX_LEVELS, type FxLevel } from '../../core/fx';
 import { LANGS, t, type I18nKey, type Lang } from '../../i18n';
 import { buildCard } from '../components/cards';
 import { h } from '../dom';
+import type { PlaySpeed } from '../timeline';
 
 // ── Deck viewer ───────────────────────────────────────────────────────────────
 
@@ -83,6 +84,7 @@ export interface SettingsView {
   lang: Lang;
   textScale: number;
   autoTarget: boolean;
+  speed: PlaySpeed;
   inRun: boolean;
   moduleId: string | null;
 }
@@ -94,12 +96,18 @@ export interface SettingsActions {
   setLang: (lang: Lang) => void;
   setTextScale: (scale: number) => void;
   setAutoTarget: (on: boolean) => void;
+  setSpeed: (speed: PlaySpeed) => void;
   replayTutorial: () => void;
   abandonRun: () => void;
   close: () => void;
 }
 
 const FX_HELP: Record<FxLevel, I18nKey> = { full: 'set.fxHelpFull', low: 'set.fxHelpLow', off: 'set.fxHelpOff' };
+const SPEEDS: ReadonlyArray<{ speed: PlaySpeed; label: I18nKey }> = [
+  { speed: 1, label: 'set.speed1' },
+  { speed: 2, label: 'set.speed2' },
+  { speed: 0, label: 'set.speed0' },
+];
 const FX_LABEL: Record<FxLevel, I18nKey> = { full: 'set.fxFull', low: 'set.fxLow', off: 'set.fxOff' };
 
 function slider(label: string, value: number, min: number, max: number, step: number, format: (v: number) => string, onChange: (v: number) => void): HTMLElement {
@@ -182,6 +190,18 @@ export function buildSettings(view: SettingsView, actions: SettingsActions): HTM
 
     h('section', { class: 'setting-group' },
       h('h3', { text: t('set.gameplay') }),
+      h('div', { class: 'setting-row', role: 'radiogroup', aria: { label: t('set.speed') } },
+        h('span', { class: 'setting-label', text: t('set.speed') }),
+        h('div', { class: 'segmented' },
+          ...SPEEDS.map(({ speed, label }) => h('button', {
+            class: `action-button${view.speed === speed ? ' primary' : ''}`,
+            type: 'button',
+            role: 'radio',
+            aria: { checked: view.speed === speed },
+            text: t(label),
+            on: { click: () => actions.setSpeed(speed) },
+          })))),
+      h('p', { class: 'setting-help', text: t('set.speedHelp') }),
       h('label', { class: 'setting-row setting-row-check' },
         h('span', { class: 'setting-label', text: t('set.autoTarget') }),
         h('input', { type: 'checkbox', checked: view.autoTarget, aria: { label: t('set.autoTargetAria') }, on: { change: (e) => actions.setAutoTarget((e.target as HTMLInputElement).checked) } }),

@@ -37,6 +37,8 @@ export interface MetaSettings {
   lang?: 'en' | 'de';
   /** Play a card immediately when exactly one target is valid. Defaults to on. */
   autoTarget?: boolean;
+  /** Playback speed of enemy turns and cards; 0 shows results at once. Default 1. */
+  speed?: 0 | 1 | 2;
 }
 
 export interface MetaState {

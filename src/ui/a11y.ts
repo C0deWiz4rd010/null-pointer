@@ -73,14 +73,49 @@ const NBSP = String.fromCharCode(0xa0);
 export class Announcer {
   readonly el: HTMLElement;
   private flip = false;
+  private now: string[] = [];
 
   constructor() {
     this.el = h('div', { class: 'sr-only', role: 'status', aria: { live: 'polite', atomic: true } });
   }
 
   say(message: string): void {
+    // Messages of the same moment are read together; the last one must not swallow the others.
+    if (this.now.length === 0) setTimeout(() => { this.now = []; }, 0);
+    if (this.now[this.now.length - 1] !== message) this.now.push(message);
     // Alternating a trailing space forces a change so identical messages are re-read.
     this.flip = !this.flip;
-    this.el.textContent = this.flip ? message : message + NBSP;
+    this.el.textContent = this.now.join(' ') + (this.flip ? '' : NBSP);
   }
+}
+
+export interface FocusMemory {
+  container: HTMLElement;
+  data: DOMStringMap;
+  index: number;
+}
+
+/** Remembers which control inside one of `containers` has the keyboard focus, before they are rebuilt. */
+export function rememberFocus(containers: readonly HTMLElement[]): FocusMemory | null {
+  const active = document.activeElement;
+  const container = containers.find((c) => c.contains(active));
+  if (!container || !(active instanceof HTMLElement)) return null;
+  return { container, data: { ...active.dataset }, index: captureFocusIndex(container) };
+}
+
+/**
+ * Puts the focus back: on the same card, on another playable copy once it was played, on the control
+ * with the same `data-focus-key`, or on whatever is in the same place now.
+ */
+export function restoreFocus({ container, data, index }: FocusMemory): void {
+  const find = (selector: string) => container.querySelector<HTMLElement>(selector);
+  let target: HTMLElement | null = null;
+  if (data.cardUid) {
+    target = find(`[data-card-uid="${CSS.escape(data.cardUid)}"]`) ?? find(`[data-card-id="${CSS.escape(data.cardId ?? '')}"]:not(:disabled)`);
+  } else if (data.focusKey) {
+    target = find(`[data-focus-key="${CSS.escape(data.focusKey)}"]`);
+  } else {
+    restoreFocusIndex(container, index);
+  }
+  target?.focus({ preventScroll: true });
 }

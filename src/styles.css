@@ -381,7 +381,9 @@ button { font: inherit; }
 .battle-column {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: minmax(380px, 1fr) auto;
+  /* The hand stays right below the board, however long the log in the HUD gets. */
+  grid-template-rows: auto auto;
+  align-content: start;
   gap: 16px;
 }
 
@@ -1663,6 +1665,10 @@ button { font: inherit; }
 .shop-remove-card { font-size: 0.8125rem; }
 
 .event-choice.unaffordable, .event-choice:disabled { opacity: 0.4; cursor: not-allowed; }
+
+/* While a turn plays out: the acting enemy stands out, the hand waits. */
+.intent-acting { outline: 2px solid var(--enemy); outline-offset: 1px; background: rgba(60, 6, 20, 0.95); }
+.is-playing .hand-grid { opacity: 0.6; }
 
 /* ── Ascension picker ────────────────────────────────────────────────────── */
 .ascension-picker { display: flex; align-items: center; justify-content: center; gap: 16px; margin: 4px 0 8px; }

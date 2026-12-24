@@ -157,7 +157,7 @@ export function buildLog(lines: string[]): HTMLElement {
 }
 
 /** Round box, chain badge and one intent box per living enemy, shown over the board. */
-export function buildBoardOverlay(snap: CombatSnapshot): HTMLElement[] {
+export function buildBoardOverlay(snap: CombatSnapshot, acting: string | null = null): HTMLElement[] {
   const out: HTMLElement[] = [
     h('div', { class: 'round-box' }, h('span', { class: 'label', text: t('hud.round') }), h('strong', { text: String(snap.round) })),
   ];
@@ -167,7 +167,7 @@ export function buildBoardOverlay(snap: CombatSnapshot): HTMLElement[] {
   for (const { uid, kind, text } of snap.intents) {
     const enemy = snap.enemies.find((e) => e.uid === uid);
     const name = enemy?.name ?? t('hud.enemy');
-    out.push(h('div', { class: `intent intent-${kind}${enemy?.phaseTwo ? ' intent-p2' : ''}`, dataset: { gloss: 'intent' }, tabIndex: 0, aria: { label: t('hud.intentAria', { name, kind: t(`hud.kind.${kind}` as I18nKey), text }) } },
+    out.push(h('div', { class: `intent intent-${kind}${enemy?.phaseTwo ? ' intent-p2' : ''}${uid === acting ? ' intent-acting' : ''}`, dataset: { gloss: 'intent' }, tabIndex: 0, aria: { label: t('hud.intentAria', { name, kind: t(`hud.kind.${kind}` as I18nKey), text }) } },
       h('span', { class: 'label', text: name }),
       h('strong', null, h('span', { class: 'intent-icon', text: INTENT_ICON[kind], aria: { hidden: true } }), ` ${text}`)));
   }

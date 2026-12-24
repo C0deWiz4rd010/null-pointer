@@ -105,6 +105,17 @@ unverändert, dort wird ohnehin neu eingestellt.
 - Behoben: Fokus springt nach dem Ausspielen auf die nächste gleiche Karte, Ereignisse einer Runde nennen ihre Ursache,
   `npm run screens` zeigt im Laden wieder Guthaben.
 
+## G – Abspielreihenfolge
+
+- `src/ui/timeline.ts`: `buildTimeline()` verteilt die Ereignisse eines Befehls auf Takte, `Playback` spielt sie ab.
+  Gegnerphase höchstens 1,8 s, eigene Karte höchstens 0,9 s. Tempo 1× / 2× / sofort in den Einstellungen.
+- Die Engine rechnet sofort. Der Bildschirm zeigt eine Kopie des Kampfes, die Takt für Takt aufholt.
+- Während der Gegnerphase springt jede Eingabe nur ans Ende. Belohnung, Sieg und Niederlage erscheinen nach dem letzten Schlag;
+  verbucht wird das Ergebnis aber sofort, damit Neuladen nichts ändert.
+- Strahl und Ausfallschritt starten beim echten Angreifer, der handelnde Gegner ist markiert.
+- Gegenprüfung: 11 Funde, alle behoben. Der wichtigste: Klicks gingen verloren, wenn ein Takt den gedrückten Knopf neu aufbaute.
+- Dabei gefunden: Das wachsende Protokoll schob die Kartenhand auf dem Desktop um bis zu 214 px nach unten. Behoben.
+
 ## Offen für den Auftraggeber
 
 - Veröffentlichung: `main` ist noch v0.1.0. Ein Release als v0.2.1 ist jederzeit möglich.
