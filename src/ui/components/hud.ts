@@ -1,7 +1,7 @@
 import { MODULES } from '../../game/run/modules';
 import { getEnemyInfo } from '../../game/combat/enemies';
 import type { CombatSnapshot } from '../../game/combat/CombatSystem';
-import type { IntentKind } from '../../game/combat/intents';
+import type { IntentKind } from '../../game/combat/enemyPlans';
 import { enemyText, fieldDescription, moduleText, relicDescription } from '../../i18n/content';
 import { t, type I18nKey } from '../../i18n';
 import { h, type Child } from '../dom';
@@ -158,29 +158,32 @@ export function buildLog(lines: string[]): HTMLElement {
 
 /** Round box, chain badge and one intent box per living enemy, shown over the board. */
 export function buildBoardOverlay(snap: CombatSnapshot): HTMLElement[] {
-  const living = snap.enemies.filter((e) => e.hp > 0);
   const out: HTMLElement[] = [
     h('div', { class: 'round-box' }, h('span', { class: 'label', text: t('hud.round') }), h('strong', { text: String(snap.round) })),
   ];
   if (snap.cardsPlayedThisTurn >= 2) {
     out.push(h('div', { class: 'combo-badge', dataset: { gloss: 'chain' } }, h('span', { class: 'label', text: t('hud.chain') }), h('strong', { text: `×${snap.cardsPlayedThisTurn}` })));
   }
-  snap.enemyIntents.forEach((intent, i) => {
-    const enemy = living[i];
-    const kind = snap.enemyIntentKinds[i] ?? 'idle';
+  for (const { uid, kind, text } of snap.intents) {
+    const enemy = snap.enemies.find((e) => e.uid === uid);
     const name = enemy?.name ?? t('hud.enemy');
-    out.push(h('div', { class: `intent intent-${kind}${enemy?.phaseTwo ? ' intent-p2' : ''}`, dataset: { gloss: 'intent' }, tabIndex: 0, aria: { label: t('hud.intentAria', { name, kind: t(`hud.kind.${kind}` as I18nKey), text: intent }) } },
+    out.push(h('div', { class: `intent intent-${kind}${enemy?.phaseTwo ? ' intent-p2' : ''}`, dataset: { gloss: 'intent' }, tabIndex: 0, aria: { label: t('hud.intentAria', { name, kind: t(`hud.kind.${kind}` as I18nKey), text }) } },
       h('span', { class: 'label', text: name }),
-      h('strong', null, h('span', { class: 'intent-icon', text: INTENT_ICON[kind], aria: { hidden: true } }), ` ${intent}`)));
-  });
+      h('strong', null, h('span', { class: 'intent-icon', text: INTENT_ICON[kind], aria: { hidden: true } }), ` ${text}`)));
+  }
   return out;
+}
+
+/** The announced action of one enemy. */
+export function intentText(snap: CombatSnapshot, uid: string): string {
+  return snap.intents.find((i) => i.uid === uid)?.text ?? '…';
 }
 
 /** Plain-language summary of the board for screen readers (the canvas has no text of its own). */
 export function describeBoard(snap: CombatSnapshot): string {
   const enemies = snap.enemies
     .filter((e) => e.hp > 0)
-    .map((e, i) => t('hud.boardEnemy', { name: e.name, x: e.position.q, y: e.position.r, hp: e.hp, max: e.maxHp, intent: snap.enemyIntents[i] ?? '…' }));
+    .map((e) => t('hud.boardEnemy', { name: e.name, x: e.position.q, y: e.position.r, hp: e.hp, max: e.maxHp, intent: intentText(snap, e.uid) }));
   return t('hud.boardIntro', { x: snap.player.position.q, y: snap.player.position.r, hp: snap.player.hp, max: snap.player.maxHp, armor: snap.player.armor })
     + (enemies.length > 0 ? t('hud.boardEnemies', { list: enemies.join('; ') }) : t('hud.boardNone'));
 }

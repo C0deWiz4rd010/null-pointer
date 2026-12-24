@@ -47,6 +47,7 @@ export const en = {
   'ms.loss': 'LOSS',
   'ms.runRow': '{result} · {module} · A{asc} · floor {floors}/{max} · {seed}',
   'ms.challenge': 'Challenge link loaded: seed “{seed}”. Pick a module to play it.',
+  'ms.challengeOld': 'It comes from another game version, so the run will differ from the sender’s.',
 
   // ── Route map ──────────────────────────────────────────────────────────────
   'map.header': 'ACT {act} · FLOOR {floor}/{total} · {cycles} CYCLES',

@@ -7,8 +7,8 @@ import { canUpgrade, upgradeCard } from '../cards/upgrades';
 import type { EventEffect } from '../data/events';
 import { RELIC_LIBRARY, type Relic, type RelicId } from '../data/relics';
 import { applyEvent, type Cause, type EventBody, type GameEvent, type MoveKind } from './events';
-import { classifyIntent, type IntentKind } from './intents';
-import { ENEMIES, MINIONS, findMinion, type EnemyAction, type EnemyTemplate, type EnemyTier } from './enemies';
+import { haltedPlan, planAction, planText, type EnemyPlan } from './enemyPlans';
+import { ENEMIES, MINIONS, findMinion, type EnemyTemplate, type EnemyTier } from './enemies';
 import {
   FIELD_CELLS,
   blankStats,
@@ -36,6 +36,7 @@ import {
   type NodeType,
 } from '../run/RunPlan';
 import { MODULES } from '../run/modules';
+import { RULES_VERSION } from '../run/rules';
 import { parseRunSave, type RunSave } from '../run/runSave';
 
 export interface CardPlayability {
@@ -51,6 +52,12 @@ export type DraftItem =
 
 // ── Combat Snapshot ───────────────────────────────────────────────────────────
 
+/** An announced plan with the enemy it belongs to and its terminal text. */
+export interface EnemyIntent extends EnemyPlan {
+  uid: string;
+  text: string;
+}
+
 export interface CombatSnapshot {
   round: number;
   player: FighterState;
@@ -63,15 +70,13 @@ export interface CombatSnapshot {
   log: string[];
   /** `uid` of the selected card in `hand`. */
   selectedUid: string | null;
-  enemyIntent: string;
-  enemyIntents: string[];
-  /** Category of each entry in `enemyIntents` (same order), for board telegraphs. */
-  enemyIntentKinds: IntentKind[];
+  /** What each living enemy does next, in turn order. */
+  intents: EnemyIntent[];
   grid: HexGrid;
   canEndTurn: boolean;
   playability: Record<string, CardPlayability>;
   validTargetHexes: HexPos[];
-  fieldCells: FieldCellDef[];
+  fieldCells: readonly FieldCellDef[];
   playerFieldAddress: FieldAddress | null;
   enemyFieldAddress: FieldAddress | null;
   combatOutcome: 'ongoing' | 'victory' | 'defeat';
@@ -135,9 +140,6 @@ const DRAFT_RARE_MIN_ENCOUNTER = 2;
 const DRAFT_EXHAUST_MIN_ENCOUNTER = 3;
 const DRAFT_REROLL_BASE = 25;
 const DRAFT_REROLL_STEP = 15;
-/** CPU a boss must spend for its signature attack; drained bosses fall back to a weaker action. */
-const COLLECTOR_SWEEP_CPU = 5;
-const PANICKER_ATTACK_CPU = 6;
 const DEFAULT_SEED = 'NULL_POINTER_VERTICAL_SLICE';
 /** Global enemy damage tuning (all enemies, before act/tier scaling). */
 const ENEMY_DAMAGE_BASE = 0.7;
@@ -265,7 +267,6 @@ export class CombatSystem {
   snapshot(): CombatSnapshot {
     const selectedCard = this.combat.hand.find((c) => c.uid === this.combat.selectedUid) ?? null;
 
-    const intents = this.computeEnemyIntents();
 
     return {
       round: this.combat.round,
@@ -278,14 +279,12 @@ export class CombatSystem {
       deckSize: this.run.deck.length,
       log: [...this.combat.log],
       selectedUid: selectedCard?.uid ?? null,
-      enemyIntent: intents[0] ?? 'IDLE',
-      enemyIntents: intents,
-      enemyIntentKinds: intents.map(classifyIntent),
+      intents: this.enemyIntents(),
       grid: this.grid,
       canEndTurn: this.outcome === 'ongoing',
       playability: Object.fromEntries(this.combat.hand.map((card) => [card.id, this.evaluateCardPlayability(card)])),
       validTargetHexes: selectedCard ? this.getValidTargets(selectedCard) : [],
-      fieldCells: FIELD_CELLS,
+      fieldCells: this.combat.zones,
       playerFieldAddress: this.getFieldAddress(this.player.position),
       enemyFieldAddress: this.getFieldAddress(this.enemy.position),
       combatOutcome: this.outcome,
@@ -520,6 +519,7 @@ export class CombatSystem {
   serializeRun(): RunSave {
     return {
       v: 1,
+      rules: RULES_VERSION,
       seed: this.run.seed,
       resumeCount: this.run.resumeCount,
       moduleId: this.run.moduleId,
@@ -994,6 +994,7 @@ export class CombatSystem {
         createEnemy('e1', mainEnemy(setup.enemyId), setup.enemyHpMul, this.enemyStartOverride),
         createEnemy('e2', findMinion(setup.minionId), setup.minionHpMul),
       ],
+      zones: FIELD_CELLS,
       round: 1,
       drawPile: [],
       discardPile: [],
@@ -1307,20 +1308,9 @@ export class CombatSystem {
     for (const enemy of this.enemies) {
       if (enemy.hp <= 0) continue;
       this.withActor(enemy, { kind: 'enemy', id: enemy.id }, () => {
-        this.emit({ type: 'action', target: enemy.uid });
-        if (enemy === this.enemy) this.runMainEnemyTurn();
-        else this.runMinionTurn(enemy);
+        this.checkPhase2Transition(enemy, this.templateFor(enemy));
+        this.executePlan(enemy, this.planFor(enemy, false));
       });
-    }
-  }
-
-  private runMainEnemyTurn(): void {
-    switch (this.currentEnemyTemplate.behavior) {
-      case 'scheduler': this.runSchedulerTurn(); break;
-      case 'sentinel':  this.runSentinelTurn();  break;
-      case 'collector': this.runCollectorTurn(); break;
-      case 'pattern':   this.runPatternTurn();   break;
-      default:          this.runPanickerTurn();  break;
     }
   }
 
@@ -1348,222 +1338,59 @@ export class CombatSystem {
     }
   }
 
-  private runMinionTurn(minion: FighterState): void {
-    const distance = this.grid.distance(minion.position, this.player.position);
-    const p2 = this.isPhaseTwo(minion);
-
-    if (distance > 1) {
-      if (this.hasStatus(minion, 'root')) {
-        this.pushLog(`${minion.name} is rooted :: advance blocked.`);
-        return;
-      }
-      this.stepFighter(minion, 'step', this.player.position, this.occupiedHexes(minion));
-      this.applyEnemyFieldEntryEffects(minion, 'step');
-      this.pushLog(`${minion.name} spreads :: advancing to ${this.formatPos(minion.position)}.`);
-      return;
-    }
-    const spec = this.currentMinion.minion ?? MINIONS[0].minion!;
-    const dmg = this.dm(p2 ? spec.dmgP2 : spec.dmg);
-    if (minion.cpu >= spec.cpu) {
-      this.changeCpu(minion, -spec.cpu);
-      this.applyDamage(this.player, dmg);
-      if (spec.status) this.applyStatus(this.player, spec.status.kind, spec.status.value, spec.status.duration);
-      this.pushLog(`${minion.name} ${spec.verb}s :: ${dmg} damage.`);
-      return;
-    }
-    this.pushLog(`${minion.name} stalls :: insufficient CPU.`);
+  /**
+   * What `enemy` does now, or (`ahead`) what it will do after the player's turn: until then burn
+   * ticks on the enemy and the player's debuffs lose one turn.
+   */
+  private planFor(enemy: FighterState, ahead: boolean): EnemyPlan {
+    return planAction({
+      grid: this.grid,
+      enemy,
+      player: this.player,
+      round: this.combat.round,
+      patternStep: this.combat.patternStep,
+      phaseTwo: ahead ? this.willBePhaseTwo(enemy) : this.isPhaseTwo(enemy),
+      playerVulnerable: this.player.statuses.some((s) => s.kind === 'vulnerable' && s.duration > (ahead ? 1 : 0)),
+      damage: (base) => Math.max(1, Math.round(base * ENEMY_DAMAGE_BASE * this.combat.enemyDmgMul)),
+    });
   }
 
-  /** Scales raw enemy damage by the global tuning factor and act/tier multipliers. */
-  private dm(base: number): number {
-    return Math.max(1, Math.round(base * ENEMY_DAMAGE_BASE * this.combat.enemyDmgMul));
+  private enemyIntents(): EnemyIntent[] {
+    return this.enemies.filter((e) => e.hp > 0).map((enemy) => {
+      const plan = this.combat.enemySkipTurns > 0 ? haltedPlan(this.willBePhaseTwo(enemy)) : this.planFor(enemy, true);
+      return { ...plan, uid: enemy.uid, text: planText(plan) };
+    });
   }
 
-  // ── Pattern enemies ────────────────────────────────────────────────────────
-
-  private currentPatternAction(p2 = this.isPhaseTwo(this.enemy)): EnemyAction | null {
-    const template = this.currentEnemyTemplate;
-    const actions = p2 && template.pattern2 ? template.pattern2 : template.pattern ?? [];
-    return actions.length > 0 ? actions[this.combat.patternStep % actions.length] : null;
-  }
-
-  private actionOutOfRange(action: EnemyAction): boolean {
-    if (action.kind !== 'attack' && action.kind !== 'status') return false;
-    const reach = action.range ?? this.currentEnemyTemplate.range ?? 1;
-    return this.grid.distance(this.enemy.position, this.player.position) > reach;
-  }
-
-  private actionStarved(action: EnemyAction): boolean {
-    return action.cpu !== undefined && this.enemy.cpu < action.cpu;
-  }
-
-  private actionHitDamage(action: EnemyAction, starved: boolean): number {
-    let dmg = this.dm(action.dmg ?? 0);
-    if (action.executeBelow !== undefined && this.player.hp < this.player.maxHp * action.executeBelow) dmg *= 2;
-    return starved ? Math.ceil(dmg / 2) : dmg;
-  }
-
-  private runPatternTurn(): void {
-    const template = this.currentEnemyTemplate;
-    this.checkPhase2Transition(this.enemy, template);
-    const action = this.currentPatternAction();
-    if (!action) return;
-
-    if (this.actionOutOfRange(action)) {
-      if (this.tryMoveTowardPlayer()) this.pushLog(`${template.name} advances :: ${this.formatPos(this.enemy.position)}.`);
-      return;
-    }
-
-    this.combat.patternStep += 1;
-    const starved = this.actionStarved(action);
-    if (action.cpu !== undefined && !starved) this.changeCpu(this.enemy, -action.cpu);
-    const tag = starved ? ' [STARVED]' : '';
-
-    switch (action.kind) {
-      case 'armor':
-        this.applyArmor(this.enemy, action.armor ?? 0);
-        break;
-      case 'heal': {
-        const amount = this.heal(this.enemy, action.heal ?? 0);
-        this.pushLog(`${template.name} ${action.label} :: restores ${amount} HP.`);
-        break;
-      }
-      case 'attack': {
-        const hits = action.hits ?? 1;
-        const perHit = this.actionHitDamage(action, starved);
-        for (let i = 0; i < hits && this.player.hp > 0; i += 1) this.applyDamage(this.player, perHit, i);
-        if (action.status && !starved) this.applyStatus(this.player, action.status.kind, action.status.value, action.status.duration);
-        this.pushLog(`${template.name} ${action.label} :: ${hits > 1 ? `${hits}x ` : ''}${perHit} damage${tag}.`);
-        break;
-      }
-      case 'status':
-        if (action.status && !starved) this.applyStatus(this.player, action.status.kind, action.status.value, action.status.duration);
-        this.pushLog(`${template.name} ${action.label} :: ${starved ? 'fizzles (drained)' : 'applied'}${tag}.`);
-        break;
-    }
-  }
-
-  private computePatternIntent(): string {
-    const p2 = this.willBePhaseTwo(this.enemy);
-    const action = this.currentPatternAction(p2);
-    if (!action) return 'IDLE';
-    const p2tag = p2 ? ' [PHASE 2]' : '';
-    if (this.actionOutOfRange(action)) return this.walkIntent(p2);
-    const starved = this.actionStarved(action);
-    const tag = `${starved ? ' [STARVED]' : ''}${p2tag}`;
-    const statusText = action.status && !starved ? ` + ${action.status.kind} ${action.status.value}` : '';
-    switch (action.kind) {
-      case 'armor': return `${action.label} :: ${this.armorIntent(action.armor ?? 0)}${tag}`;
-      case 'heal':  return `${action.label} :: restore ${action.heal ?? 0} HP${tag}`;
-      case 'status': return `${action.label} :: ${action.status?.kind ?? 'curse'} ${action.status?.value ?? 0}${starved ? ' (drained)' : ''}${p2tag}`;
-      default: {
-        const hits = action.hits ?? 1;
-        const perHit = this.actionHitDamage(action, starved);
-        return `${action.label} :: ${hits > 1 ? `${hits}x` : ''}${perHit} damage${statusText}${tag}`;
+  private executePlan(enemy: FighterState, plan: EnemyPlan): void {
+    this.emit({ type: 'action', target: enemy.uid, label: plan.label, kind: plan.kind });
+    this.pushLog(`${enemy.name} ${planText(plan)}.`);
+    if (plan.advancesPattern) this.combat.patternStep += 1;
+    this.changeCpu(enemy, -plan.cpu);
+    for (const step of plan.steps) {
+      switch (step.type) {
+        case 'attack':
+          for (let i = 0; i < step.hits && this.player.hp > 0; i += 1) this.applyDamage(this.player, step.damage, i);
+          break;
+        case 'status': this.applyStatus(this.player, step.status, step.value, step.duration); break;
+        case 'armor': this.applyArmor(enemy, step.amount); break;
+        case 'heal': this.heal(enemy, step.amount); break;
+        case 'sweep': this.setStack(0); break;
+        case 'discard': this.discardRandomCard(); break;
+        case 'advance':
+          this.stepFighter(enemy, 'step', this.player.position, this.occupiedHexes(enemy));
+          this.applyEnemyFieldEntryEffects(enemy, 'step');
+          break;
       }
     }
   }
 
-  private runSchedulerTurn(): void {
-    const distance = this.grid.distance(this.enemy.position, this.player.position);
-    const p2 = this.isPhaseTwo(this.enemy);
-    this.checkPhase2Transition(this.enemy, this.currentEnemyTemplate);
-
-    const interval = p2 ? 3 : 5;
-    const scheduledDmg = this.dm(p2 ? 14 : 9);
-    const meleeDmg = this.dm(p2 ? 9 : 6);
-
-    if (this.combat.round % interval === 0 && this.enemy.cpu >= 3) {
-      this.changeCpu(this.enemy, -3);
-      this.applyDamage(this.player, scheduledDmg);
-      this.pushLog(`cron tick :: scheduled task fires for ${scheduledDmg} damage.`);
-      if (p2) this.applyArmor(this.enemy, 1);
-      return;
-    }
-    if (distance > 1) {
-      if (this.tryMoveTowardPlayer()) this.pushLog(`cron.d repositions :: ${this.formatPos(this.enemy.position)}.`);
-      return;
-    }
-    if (this.enemy.cpu >= 2) {
-      this.changeCpu(this.enemy, -2);
-      this.applyDamage(this.player, meleeDmg);
-      this.pushLog(`cron.d executes :: ${meleeDmg} melee damage.`);
-      return;
-    }
-    this.applyArmor(this.enemy, p2 ? 3 : 2);
-  }
-
-  private runSentinelTurn(): void {
-    const distance = this.grid.distance(this.enemy.position, this.player.position);
-    const p2 = this.isPhaseTwo(this.enemy);
-    this.checkPhase2Transition(this.enemy, this.currentEnemyTemplate);
-
-    if (!this.hasStatus(this.player, 'vulnerable') && distance <= 3 && this.enemy.cpu >= 2) {
-      this.changeCpu(this.enemy, -2);
-      this.applyStatus(this.player, 'vulnerable', 1, 2);
-      this.pushLog('heap.warden scans :: player marked vulnerable.');
-      return;
-    }
-    if (distance <= 2 && this.enemy.cpu >= 3) {
-      this.changeCpu(this.enemy, -3);
-      const meleeDmg = this.dm(p2 ? 7 : 4);
-      this.applyDamage(this.player, meleeDmg);
-      this.applyStatus(this.player, 'root', 1, 1);
-      if (p2) this.applyStatus(this.player, 'shieldBreak', 1, 2);
-      this.pushLog(`heap.warden quarantines :: ${meleeDmg} dmg + root${p2 ? ' + shieldBreak' : ''}.`);
-      return;
-    }
-    if (distance > 2) {
-      if (this.tryMoveTowardPlayer()) this.pushLog(`heap.warden advances :: ${this.formatPos(this.enemy.position)}.`);
-      return;
-    }
-    this.applyArmor(this.enemy, p2 ? 5 : 3);
-  }
-
-  private runCollectorTurn(): void {
-    const distance = this.grid.distance(this.enemy.position, this.player.position);
-    const p2 = this.isPhaseTwo(this.enemy);
-    this.checkPhase2Transition(this.enemy, this.currentEnemyTemplate);
-
-    if (this.player.stackCount > 0 && distance <= 2 && this.enemy.cpu >= COLLECTOR_SWEEP_CPU) {
-      this.changeCpu(this.enemy, -COLLECTOR_SWEEP_CPU);
-      const swept = this.player.stackCount;
-      const dmg = this.dm(5 + swept);
-      this.setStack(0);
-      this.applyDamage(this.player, dmg);
-      if (p2 && this.combat.hand.length > 0) {
-        const idx = Math.floor(this.rng.float() * this.combat.hand.length);
-        const discarded = this.combat.hand[idx];
-        this.emit({ type: 'cards', uids: [discarded.uid], from: 'hand', to: 'discard' });
-        this.pushLog(`gc.daemon frenzied :: discards ${discarded.name} from your hand!`);
-      }
-      this.pushLog(`gc.daemon sweeps :: ${swept} stack entries + ${dmg} damage.`);
-      return;
-    }
-    if (distance > 2) {
-      if (this.tryMoveTowardPlayer()) this.pushLog(`gc.daemon scans :: advancing ${this.formatPos(this.enemy.position)}.`);
-      return;
-    }
-    const burnVal = p2 ? 3 : 2;
-    this.applyStatus(this.player, 'burn', burnVal, 2);
-    this.pushLog(`gc.daemon corrupts :: burn ${burnVal} applied.`);
-  }
-
-  private runPanickerTurn(): void {
-    const distance = this.grid.distance(this.enemy.position, this.player.position);
-    const p2 = this.isPhaseTwo(this.enemy);
-    this.checkPhase2Transition(this.enemy, this.currentEnemyTemplate);
-
-    if (distance > 1) {
-      if (this.tryMoveTowardPlayer()) this.pushLog(`kernel.panic cascades :: ${this.formatPos(this.enemy.position)}.`);
-      return;
-    }
-    const starved = this.enemy.cpu < PANICKER_ATTACK_CPU;
-    const dmg = this.panickerDamage(p2, starved);
-    if (!starved) this.changeCpu(this.enemy, -PANICKER_ATTACK_CPU);
-    this.applyDamage(this.player, dmg);
-    if (p2 && !starved) this.applyStatus(this.player, 'burn', 2, 2);
-    this.pushLog(`kernel.panic executes :: ${dmg} damage (round ${this.combat.round}${p2 ? ', BERSERK' : ''}${starved ? ', STARVED' : ''}).`);
+  private discardRandomCard(): void {
+    const { hand } = this.combat;
+    if (hand.length === 0) return;
+    const card = hand[Math.floor(this.rng.float() * hand.length)];
+    this.emit({ type: 'cards', uids: [card.uid], from: 'hand', to: 'discard' });
+    this.pushLog(`DISCARD :: ${card.name} thrown out of your hand!`);
   }
 
   // ── Draw / Damage helpers ──────────────────────────────────────────────────
@@ -1746,7 +1573,7 @@ export class CombatSystem {
   // ── Field effects ──────────────────────────────────────────────────────────
 
   private getFieldAddress(pos: HexPos): FieldAddress | null {
-    return FIELD_CELLS.find((fc) => sameHex(fc.pos, pos))?.address ?? null;
+    return this.combat.zones.find((zone) => sameHex(zone.pos, pos))?.address ?? null;
   }
 
   private isPlayerOnField(address: FieldAddress): boolean {
@@ -1961,96 +1788,6 @@ export class CombatSystem {
   }
 
   // ── Intent computation ─────────────────────────────────────────────────────
-
-  private computeEnemyIntent(): string {
-    const distance = this.grid.distance(this.enemy.position, this.player.position);
-    const p2 = this.willBePhaseTwo(this.enemy);
-    const p2tag = p2 ? ' [PHASE 2]' : '';
-
-    if (this.combat.enemySkipTurns > 0) return 'INTERRUPTED :: skip next turn';
-
-    switch (this.currentEnemyTemplate.behavior) {
-      case 'collector': return this.computeCollectorIntent(p2);
-      case 'panicker':  return this.computePanickerIntent(p2);
-      case 'pattern':   return this.computePatternIntent();
-      case 'scheduler': {
-        const interval = p2 ? 3 : 5;
-        const dmg = this.dm(p2 ? 14 : 9);
-        if (this.combat.round % interval === 0 && this.enemy.cpu >= 3) return `SCHEDULED_TASK :: ${dmg} damage${p2tag}`;
-        if (distance > 1) return this.walkIntent(p2);
-        if (this.enemy.cpu >= 2) return `HOURLY :: ${this.dm(p2 ? 9 : 6)} damage${p2tag}`;
-        return `BUFFER :: ${this.armorIntent(p2 ? 3 : 2)}`;
-      }
-      case 'sentinel': {
-        // The player's debuffs lose one turn before the enemy acts, so a last-turn mark is gone by then.
-        const marked = this.player.statuses.some((s) => s.kind === 'vulnerable' && s.duration > 1);
-        if (!marked && distance <= 3 && this.enemy.cpu >= 2) return `SCAN :: apply vulnerable${p2tag}`;
-        if (distance <= 2 && this.enemy.cpu >= 3) return `QUARANTINE :: ${this.dm(p2 ? 7 : 4)} dmg + root${p2 ? ' + shieldBreak' : ''}`;
-        if (distance > 2) return this.walkIntent(p2);
-        return `BARRIER :: ${this.armorIntent(p2 ? 5 : 3)}`;
-      }
-      default: return 'IDLE';
-    }
-  }
-
-  private armorIntent(amount: number): string {
-    return this.hasStatus(this.enemy, 'shieldBreak') ? 'armor denied (shield break)' : `gain ${amount} armor`;
-  }
-
-  private walkIntent(p2: boolean): string {
-    return this.hasStatus(this.enemy, 'root') ? 'ROOTED :: advance denied' : `ADVANCE :: close distance${p2 ? ' [PHASE 2]' : ''}`;
-  }
-
-  private computeCollectorIntent(p2: boolean): string {
-    const distance = this.grid.distance(this.enemy.position, this.player.position);
-    if (this.player.stackCount > 0 && distance <= 2 && this.enemy.cpu >= COLLECTOR_SWEEP_CPU) return `GC_SWEEP :: ${this.dm(5 + this.player.stackCount)} dmg + clear stack${p2 ? ' + discard' : ''}`;
-    if (distance > 2) return this.walkIntent(p2);
-    return `CORRUPT :: burn ${p2 ? 3 : 2}`;
-  }
-
-  private panickerDamage(p2: boolean, starved: boolean): number {
-    const full = this.dm(Math.min(this.combat.round * (p2 ? 3 : 2), p2 ? 30 : 20));
-    return starved ? Math.ceil(full / 2) : full;
-  }
-
-  private computePanickerIntent(p2: boolean): string {
-    if (this.grid.distance(this.enemy.position, this.player.position) > 1) return this.walkIntent(p2);
-    const starved = this.enemy.cpu < PANICKER_ATTACK_CPU;
-    const dmg = this.panickerDamage(p2, starved);
-    return `ESCALATE :: ${dmg} damage${p2 && !starved ? ' + burn 2 [BERSERK]' : ''}${starved ? ' [STARVED]' : ''}`;
-  }
-
-  private computeEnemyIntents(): string[] {
-    const intents: string[] = [];
-    if (this.enemy.hp > 0) intents.push(this.computeEnemyIntent());
-    for (const minion of this.enemies.slice(1).filter((e) => e.hp > 0)) {
-      const dist = this.grid.distance(minion.position, this.player.position);
-      const p2 = this.willBePhaseTwo(minion);
-      if (this.combat.enemySkipTurns > 0) intents.push('HALTED :: skip cycle');
-      else if (dist > 1 && this.hasStatus(minion, 'root')) intents.push('ROOTED :: advance denied');
-      else if (dist > 1) intents.push('SPREAD :: closing distance');
-      else if (minion.cpu >= (this.currentMinion.minion?.cpu ?? 2)) {
-        const spec = this.currentMinion.minion ?? MINIONS[0].minion!;
-        intents.push(`${spec.verb.toUpperCase()} :: ${this.dm(p2 ? spec.dmgP2 : spec.dmg)} damage${spec.status ? ` + ${spec.status.kind} ${spec.status.value}` : ''}`);
-      }
-      else intents.push('STALL :: insufficient CPU');
-    }
-    return intents;
-  }
-
-  // ── Movement ───────────────────────────────────────────────────────────────
-
-  private tryMoveTowardPlayer(): boolean {
-    if (this.hasStatus(this.enemy, 'root')) {
-      this.pushLog(`${this.enemy.name} is rooted :: reposition blocked.`);
-      return false;
-    }
-    this.stepFighter(this.enemy, 'step', this.player.position, this.occupiedHexes(this.enemy));
-    this.applyEnemyFieldEntryEffects(this.enemy, 'step');
-    return true;
-  }
-
-  // ── Creation helpers ───────────────────────────────────────────────────────
 
   private createPlayer(): FighterState {
     const mod = MODULES.find((m) => m.id === this.run.moduleId) ?? MODULES[0];

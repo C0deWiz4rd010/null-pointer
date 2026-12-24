@@ -15,6 +15,7 @@ export interface ModuleSelectView {
   today: string;
   /** Seed from a shared challenge link, shown as a banner. */
   challengeSeed?: string;
+  challengeOutdated?: boolean;
 }
 
 export interface ModuleSelectActions {
@@ -113,7 +114,7 @@ export function buildModuleSelect(view: ModuleSelectView, actions: ModuleSelectA
       h('h2', { class: 'module-select-title', id: 'module-select-title', text: t('ms.title') }),
       h('p', { class: 'module-select-subtitle', text: t('ms.subtitle') }),
       h('div', { class: 'bounty-line', dataset: { tipTitle: t('ms.bountyTipTitle'), tip: t('ms.bountyTip') }, tabIndex: 0, text: t('ms.bounty', { bounty: meta.bounty, runs: meta.totals.runs, wins: meta.totals.wins }) })),
-    view.challengeSeed && h('div', { class: 'challenge-banner', role: 'status', text: t('ms.challenge', { seed: view.challengeSeed }) }),
+    view.challengeSeed && h('div', { class: 'challenge-banner', role: 'status', text: t('ms.challenge', { seed: view.challengeSeed }) + (view.challengeOutdated ? ` ${t('ms.challengeOld')}` : '') }),
     savedRun && h('button', {
       class: 'action-button primary continue-run',
       type: 'button',

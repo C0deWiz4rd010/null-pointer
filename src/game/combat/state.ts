@@ -98,6 +98,8 @@ export interface CombatState {
   player: FighterState;
   /** The main enemy first, then its minions. The dead stay in the list with 0 HP. */
   enemies: FighterState[];
+  /** The special hexes of this board. */
+  zones: readonly FieldCellDef[];
   round: number;
   drawPile: DeckCard[];
   discardPile: DeckCard[];

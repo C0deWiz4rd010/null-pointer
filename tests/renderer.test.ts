@@ -1,8 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { nextFxLevel, isFxLevel } from '../src/core/fx';
-import { CombatSystem } from '../src/game/combat/CombatSystem';
 import { MINIONS, PATTERN_ENEMIES } from '../src/game/combat/enemies';
-import { classifyIntent } from '../src/game/combat/intents';
 import { HexGrid } from '../src/game/grid/HexGrid';
 import { crtUnwarp } from '../src/renderer/crtMath';
 import { enemyGlyph, fieldAccentColor } from '../src/renderer/glyphs';
@@ -156,46 +154,5 @@ describe('glyphs and effects level', () => {
     expect(nextFxLevel('off')).toBe('full');
     expect(isFxLevel('low')).toBe(true);
     expect(isFxLevel('max')).toBe(false);
-  });
-});
-
-describe('intent classification', () => {
-  test.each([
-    ['SCHEDULED_TASK :: 9 damage', 'attack'],
-    ['QUARANTINE :: 4 dmg + root', 'attack'],
-    ['GC_SWEEP :: 7 dmg + clear stack', 'attack'],
-    ['IRQ_STORM :: 4x3 damage', 'attack'],
-    ['BUFFER :: gain 2 armor', 'defend'],
-    ['GRACE_PERIOD :: restore 8 HP', 'defend'],
-    ['SCAN :: apply vulnerable', 'debuff'],
-    ['CORRUPT :: burn 2', 'debuff'],
-    ['MASK_UNIT :: vulnerable 1', 'debuff'],
-    ['ADVANCE :: close distance', 'move'],
-    ['REPOSITION :: move closer', 'move'],
-    ['SPREAD :: closing distance', 'move'],
-    ['ROOTED :: advance denied', 'move'],
-    ['INTERRUPTED :: skip next turn', 'idle'],
-    ['HALTED :: skip cycle', 'idle'],
-    ['STALL :: insufficient CPU', 'idle'],
-  ])('%s -> %s', (text, kind) => {
-    expect(classifyIntent(text)).toBe(kind);
-  });
-
-  test('every intent the engine produces gets a meaningful, non-idle category while enemies can act', () => {
-    const ids = ['cron-d', 'heap-warden', 'gc-daemon', 'kernel-panic', ...PATTERN_ENEMIES.map((e) => e.id)];
-    for (const id of ids) {
-      const c = new CombatSystem({ seed: `intent-${id}`, encounterId: id, playerStart: { q: 0, r: 1 }, enemyStart: { q: 0, r: 0 } });
-      const kinds = new Set<string>();
-      for (let i = 0; i < 8 && c.snapshot().combatOutcome === 'ongoing'; i += 1) {
-        const snap = c.snapshot();
-        snap.enemyIntentKinds.forEach((k, idx) => {
-          kinds.add(k);
-          expect(k, snap.enemyIntents[idx]).toBe(classifyIntent(snap.enemyIntents[idx]));
-        });
-        expect(snap.enemyIntentKinds).toHaveLength(snap.enemyIntents.length);
-        c.endTurn();
-      }
-      expect(kinds.has('attack') || kinds.has('debuff'), id).toBe(true);
-    }
   });
 });

@@ -158,7 +158,7 @@ describe('pattern enemies', () => {
       enemyStart: { q: 0, r: -1 },
     });
     for (let i = 0; i < 12 && c.snapshot().combatOutcome === 'ongoing'; i += 1) {
-      expect(c.snapshot().enemyIntent).not.toBe('IDLE');
+      expect(c.snapshot().intents[0].text).not.toBe('IDLE');
       c.endTurn();
     }
     expect(c.snapshot().player.hp).toBeLessThan(c.snapshot().player.maxHp);

@@ -4,6 +4,8 @@ export interface ShareParams {
   seed: string;
   module?: string;
   ascension?: number;
+  /** Rules version of the sender; left out for version 1. */
+  rules?: number;
 }
 
 const MAX_SEED_LENGTH = 40;
@@ -21,6 +23,7 @@ export function buildShareUrl(base: string, params: ShareParams): string {
   query.set('seed', params.seed);
   if (params.module) query.set('module', params.module);
   if (params.ascension !== undefined && params.ascension > 0) query.set('asc', String(params.ascension));
+  if (params.rules !== undefined && params.rules > 1) query.set('rv', String(params.rules));
   return `${base}?${query.toString()}`;
 }
 
@@ -35,5 +38,7 @@ export function parseShareParams(search: string): ShareParams | null {
   if (module && MODULE_PATTERN.test(module)) result.module = module.toLowerCase();
   const asc = Number(query.get('asc'));
   if (Number.isInteger(asc) && asc > 0 && asc <= 5) result.ascension = asc;
+  const rules = Number(query.get('rv'));
+  if (Number.isInteger(rules) && rules > 1 && rules < 1000) result.rules = rules;
   return result;
 }

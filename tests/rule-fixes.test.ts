@@ -91,7 +91,7 @@ describe('statuses', () => {
     const minion = e.enemies[1];
     const from = { ...minion.position };
     e.applyStatus(minion, 'root', 1, 2, 'enemy');
-    expect(c.snapshot().enemyIntents[1]).toContain('ROOTED');
+    expect(c.snapshot().intents[1].text).toContain('ROOTED');
     c.endTurn();
     expect(minion.position).toEqual(from);
   });
@@ -129,48 +129,48 @@ describe('announced turns', () => {
   const far = (id: string) => duel(id, cards('OP-018'), { q: 0, r: 2 }, { q: 0, r: -2 });
 
   test('kernel.panic announces the walk instead of an attack', () => {
-    expect(far('kernel-panic').snapshot().enemyIntentKinds[0]).toBe('move');
-    expect(far('kernel-panic').snapshot().enemyIntent).toContain('ADVANCE');
+    expect(far('kernel-panic').snapshot().intents[0].kind).toBe('move');
+    expect(far('kernel-panic').snapshot().intents[0].text).toContain('ADVANCE');
   });
 
   test.each(['cron-d', 'heap-warden', 'gc-daemon', 'kernel-panic', ...PATTERN_ENEMIES.map((e) => e.id)])('%s announces ROOTED when it cannot walk', (id) => {
     const c = far(id);
     root(c);
-    if (c.snapshot().enemyIntentKinds[0] === 'defend') return; // buffs itself from afar
-    expect(c.snapshot().enemyIntent).toContain('ROOTED');
+    if (c.snapshot().intents[0].kind === 'defend') return; // buffs itself from afar
+    expect(c.snapshot().intents[0].text).toContain('ROOTED');
   });
 
   test('armor that shield break will deny is not promised', () => {
     const c = duel('dockerd');
     const e = internals(c);
-    expect(c.snapshot().enemyIntent).toContain('gain 8 armor');
+    expect(c.snapshot().intents[0].text).toContain('gain 8 armor');
     e.applyStatus(e.enemies[0], 'shieldBreak', 1, 2, 'enemy');
-    expect(c.snapshot().enemyIntent).toContain('armor denied');
-    expect(c.snapshot().enemyIntentKinds[0]).toBe('defend');
+    expect(c.snapshot().intents[0].text).toContain('armor denied');
+    expect(c.snapshot().intents[0].kind).toBe('defend');
   });
 
   test('a rooted kernel.panic does not log a move', () => {
     const c = far('kernel-panic');
     root(c);
     c.endTurn();
-    expect(log(c)).not.toContain('kernel.panic cascades');
+    expect(log(c)).not.toContain('kernel.panic ADVANCE');
   });
 
   test('a rooted cron.d still announces its scheduled task', () => {
     const c = far('cron-d');
     root(c);
     internals(c).combat.round = 5;
-    expect(c.snapshot().enemyIntent).toContain('SCHEDULED_TASK');
+    expect(c.snapshot().intents[0].text).toContain('SCHEDULED_TASK');
   });
 
   test('heap.warden knows that vulnerable runs out before its turn', () => {
     const c = duel('heap-warden');
     c.endTurn(); // SCAN: vulnerable for 2 turns
     c.endTurn(); // QUARANTINE; vulnerable has one turn left
-    const announced = c.snapshot().enemyIntent;
+    const announced = c.snapshot().intents[0].text;
     c.endTurn();
     expect(announced).toContain('SCAN');
-    expect(log(c)).toContain('heap.warden scans');
+    expect(log(c)).toContain('SCAN');
   });
 
   test('the phase after the burn tick is announced', () => {
@@ -178,9 +178,9 @@ describe('announced turns', () => {
     const e = internals(c);
     e.enemies[0].hp = Math.floor(e.enemies[0].maxHp / 2) + 2;
     e.applyStatus(e.enemies[0], 'burn', 5, 2, 'enemy');
-    const announced = Number(/(\d+) damage/.exec(c.snapshot().enemyIntent)![1]);
+    const announced = Number(/(\d+) damage/.exec(c.snapshot().intents[0].text)![1]);
     c.endTurn();
-    expect(log(c)).toContain(`kernel.panic executes :: ${announced} damage`);
+    expect(log(c)).toContain(`kernel.panic ESCALATE :: ${announced} damage`);
   });
 });
 

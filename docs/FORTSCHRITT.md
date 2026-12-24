@@ -28,6 +28,7 @@ und welche Entscheidungen unterwegs gefallen sind.
 | C Absichern | erledigt (kein Release, das entscheidet der Auftraggeber) |
 | D Kampf-Zustand | erledigt |
 | E Ereignisstrom | erledigt |
+| F Aktionsplan | erledigt |
 
 ## A – Ausgangslage
 
@@ -88,6 +89,15 @@ unverändert, dort wird ohnehin neu eingestellt.
   Ereignisse = neuer Zustand“ gilt damit durch den Aufbau und wird über 30 ganze Läufe geprüft.
 - Jedes Ereignis nennt Verursacher und Grund (Karte, Gegner, Status, Feld, Relikt, Modul). `DamageEvent` ist weg.
 - Sichtbar neu: Heilzahlen zeigen, was wirklich geheilt wurde (bei vollem Leben nichts).
+
+## F – Aktionsplan
+
+- `src/game/combat/enemyPlans.ts`: `planAction()` ist eine reine Funktion. Ankündigung und Ausführung lesen dasselbe Objekt;
+  ein Test vergleicht beides über 12 Runden für jeden Gegner. `intents.ts` (Erkennung aus dem Text) ist gelöscht.
+- Der Plan wird noch bei der Ausführung neu berechnet. Eingefroren wird er in H, weil das eine Regeländerung ist.
+- Spezialfelder gehören zum Kampfzustand (`zones`).
+- `RULES_VERSION` (derzeit 1) steht im Spielstand und als `rv` im Challenge-Link. H erhöht sie.
+- Speichern mitten im Kampf folgt nach H, damit das Format nur einmal wechselt.
 
 ## Offen für den Auftraggeber
 

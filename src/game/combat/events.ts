@@ -1,5 +1,6 @@
 import type { FieldAddress, StatusInstance, StatusKind } from '../cards/types';
 import type { HexPos } from '../grid/HexGrid';
+import type { IntentKind } from './enemyPlans';
 import type { CombatState, DeckCard, FighterState } from './state';
 
 /**
@@ -31,7 +32,7 @@ export type EventBody =
   /** Enemies were halted and do not act. */
   | { type: 'halted' }
   /** An enemy starts its action. */
-  | { type: 'action'; target: string }
+  | { type: 'action'; target: string; label: string; kind: IntentKind }
   | { type: 'hit'; target: string; at: HexPos; raw: number; blocked: number; net: number; hitIndex: number; hpAfter: number; armorAfter: number }
   | { type: 'heal'; target: string; at: HexPos; amount: number; hpAfter: number }
   | { type: 'move'; target: string; how: MoveKind; /** All hexes from start to end. */ path: HexPos[] }
