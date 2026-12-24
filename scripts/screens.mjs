@@ -1,5 +1,5 @@
 // Captures every screen on desktop and phone sizes through the dev hook.
-// Usage: npm run screens -- [output folder, default screenshots/latest] [lang] [fx]
+// Usage: npm run screens -- [output folder, default screenshots/latest] [lang] [fx] [text scale]
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { chromium } from '@playwright/test';
@@ -8,9 +8,10 @@ import { createServer } from 'vite';
 const out = process.argv[2] ?? 'screenshots/latest';
 const lang = process.argv[3] ?? 'de';
 const fx = process.argv[4] ?? 'full';
+const textScale = Number(process.argv[5] ?? 1);
 mkdirSync(out, { recursive: true });
 
-const server = await createServer({ server: { port: 5300, strictPort: false }, logLevel: 'error' });
+const server = await createServer({ server: { port: 5300, strictPort: false, watch: null, hmr: false }, logLevel: 'error' });
 await server.listen();
 const url = server.resolvedUrls.local[0];
 const browser = await chromium.launch(process.env.CI ? {} : { channel: 'chrome' });
@@ -40,7 +41,7 @@ async function capture(name, options) {
 
   await page.goto(url);
   await page.waitForFunction(() => window.__np);
-  await app('(np, o) => { np.updateMeta((m) => ({ ...m, settings: { ...m.settings, tutorialDone: true } })); np.setLanguage(o.lang); np.setFx(o.fx); np.setSpeed(0); }', { lang, fx });
+  await app('(np, o) => { np.updateMeta((m) => ({ ...m, settings: { ...m.settings, tutorialDone: true, textScale: o.textScale } })); np.setLanguage(o.lang); np.setFx(o.fx); np.setSpeed(0); np.applySettings?.(); }', { lang, fx, textScale });
   await shot('01-start');
   await app('(np) => { np.seedText = "SCREENS"; }');
   await page.keyboard.press('1');

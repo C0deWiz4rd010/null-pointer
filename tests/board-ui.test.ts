@@ -90,7 +90,7 @@ describe('undo', () => {
 describe('end turn button', () => {
   const button = (forecast: { damage: number; blocked: number; lethal: boolean } | null) => {
     const noop = () => {};
-    const el = buildHand(new CombatSystem().snapshot(), () => null, { onCard: noop, onCancel: noop, onDeck: noop, onEndTurn: noop, onUndo: noop }, { forecast, canUndo: false });
+    const el = buildHand(new CombatSystem().snapshot(), () => null, { onCard: noop, onCancel: noop, onDeck: noop, onLog: noop, onEndTurn: noop, onUndo: noop }, { forecast, canUndo: false });
     return el.querySelector<HTMLButtonElement>('.end-turn')!;
   };
 

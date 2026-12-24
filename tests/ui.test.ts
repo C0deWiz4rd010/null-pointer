@@ -387,7 +387,7 @@ describe('screens', () => {
     const screen = buildGameOver({
       stats: c.snapshot().runStats, cleared: 3, maxFloors: 12, moduleId: 'netfilter', seed: 'my-seed', shareUrl: 'http://x/?seed=my-seed', bounty: 12, outcome: null, newAscension: null,
     }, again);
-    expect(screen.el.textContent).toContain('SEED my-seed');
+    expect(screen.el.textContent).toContain('Seed my-seed');
     expect(screen.el.querySelector('[data-autofocus]')).not.toBeNull();
     screen.keys.r();
     expect(again).toHaveBeenCalled();

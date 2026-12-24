@@ -1,11 +1,16 @@
 import { describe, expect, test } from 'vitest';
 import { nextFxLevel, isFxLevel } from '../src/core/fx';
-import { MINIONS, PATTERN_ENEMIES } from '../src/game/combat/enemies';
+import { artUrl } from '../src/core/art';
+import { CARD_LIBRARY } from '../src/game/cards/CardLibrary';
+import { ENEMIES, MINIONS } from '../src/game/combat/enemies';
+import { RELIC_LIBRARY } from '../src/game/data/relics';
 import { HexGrid } from '../src/game/grid/HexGrid';
-import { crtUnwarp } from '../src/renderer/crtMath';
-import { enemyGlyph, fieldAccentColor } from '../src/renderer/glyphs';
-import { axialToPixel, computeLayout, formatCell, hexPoints, pixelToHex } from '../src/renderer/hexGeometry';
+import { MODULES } from '../src/game/run/modules';
+import { axialToPixel, computeLayout, hexPoints, pixelToHex } from '../src/renderer/hexGeometry';
 import { TweenPool, damp, easeInOutQuad, easeOutCubic, pulse } from '../src/renderer/tween';
+import { CARD_PICTURES } from '../src/ui/art/pictures';
+import { punches } from '../src/ui/art/punch';
+import { RELIC_PICTURES } from '../src/ui/art/relics';
 
 describe('hex geometry', () => {
   const grid = new HexGrid(2);
@@ -43,26 +48,19 @@ describe('hex geometry', () => {
     expect(pixelToHex(898, 558, layout, inside)).toBeNull();
   });
 
-  test('cell labels are hex coordinates', () => {
-    expect(formatCell({ q: 0, r: 0 })).toBe('2,2');
-    expect(formatCell({ q: 2, r: -2 })).toBe('4,0');
-  });
-});
-
-describe('crt unwarp', () => {
-  test('is the identity at the centre and pushes edges outward', () => {
-    const c = crtUnwarp(450, 280, 900, 560);
-    expect(c.x).toBeCloseTo(450, 5);
-    expect(c.y).toBeCloseTo(280, 5);
-    const e = crtUnwarp(10, 10, 900, 560);
-    expect(e.x).toBeLessThan(10);
-    expect(e.y).toBeLessThan(10);
-  });
-
-  test('with zero curvature nothing moves', () => {
-    const p = crtUnwarp(123, 45, 900, 560, 0);
-    expect(p.x).toBeCloseTo(123, 8);
-    expect(p.y).toBeCloseTo(45, 8);
+  test('the board stays clear of the panels around it', () => {
+    const insets = { top: 120, right: 300, bottom: 260, left: 280 };
+    const layout = computeLayout(1440, 900, insets);
+    for (const cell of grid.cells) {
+      const p = axialToPixel(cell, layout);
+      const corners = hexPoints(p, layout.radius);
+      for (let i = 0; i < 12; i += 2) {
+        expect(corners[i]).toBeGreaterThanOrEqual(insets.left);
+        expect(corners[i]).toBeLessThanOrEqual(1440 - insets.right);
+        expect(corners[i + 1]).toBeGreaterThanOrEqual(insets.top);
+        expect(corners[i + 1]).toBeLessThanOrEqual(900 - insets.bottom);
+      }
+    }
   });
 });
 
@@ -133,21 +131,30 @@ describe('tweening', () => {
   });
 });
 
-describe('glyphs and effects level', () => {
-  test('every enemy has a distinct ASCII glyph', () => {
-    const ids = ['cron-d', 'heap-warden', 'gc-daemon', 'kernel-panic', ...MINIONS.map((m) => m.id), ...PATTERN_ENEMIES.map((e) => e.id)];
-    const glyphs = ids.map(enemyGlyph);
-    expect(new Set(glyphs).size).toBe(ids.length);
-    for (const g of glyphs) {
-      expect(g).not.toBe('??');
-      expect(/^[\x20-\x7e]+$/.test(g)).toBe(true);
-    }
+describe('pictures', () => {
+  test('every module, enemy, place and tile has a rendered picture', () => {
+    const enemies = [...ENEMIES, ...MINIONS].map((e) => e.id);
+    const places = ['prop-shop', 'prop-rest', 'prop-event', 'prop-victory', 'board'];
+    const tiles = ['0', '0x0D', '0x0A', '0x80', '0x00', '0xFF', '0x7F'].map((t) => `tile-${t}`);
+    expect([...MODULES.map((m) => m.id), ...enemies, ...places, ...tiles].filter((id) => !artUrl(id))).toEqual([]);
   });
 
-  test('field accent colours are defined for every field address', () => {
-    for (const a of ['0x0D', '0x0A', '0x80', '0x00', '0xFF', '0x7F']) expect(fieldAccentColor(a)).not.toBe(fieldAccentColor('none'));
+  test('every card and relic has its own drawing', () => {
+    expect(CARD_LIBRARY.filter((c) => !CARD_PICTURES[c.id]?.length).map((c) => c.id)).toEqual([]);
+    expect(RELIC_LIBRARY.filter((r) => !RELIC_PICTURES[r.id]?.length).map((r) => r.id)).toEqual([]);
+    expect(new Set(Object.values(CARD_PICTURES).map((p) => p.join())).size).toBe(Object.keys(CARD_PICTURES).length);
   });
 
+  test('card names are punched in the real card code', () => {
+    expect(punches('A')).toEqual([12, 1]);
+    expect(punches('m')).toEqual([11, 4]);
+    expect(punches('Z')).toEqual([0, 9]);
+    expect(punches('7')).toEqual([7]);
+    expect(punches(' ')).toEqual([]);
+  });
+});
+
+describe('effects level', () => {
   test('fx levels cycle full -> low -> off -> full', () => {
     expect(nextFxLevel('full')).toBe('low');
     expect(nextFxLevel('low')).toBe('off');

@@ -32,7 +32,7 @@ test('boots to the module screen without errors', async ({ page }) => {
   const errors = trackErrors(page);
   await page.goto('./');
   await expect(page).toHaveTitle('NULL_POINTER');
-  await expect(page.locator('.module-select-title')).toHaveText('SELECT KERNEL MODULE');
+  await expect(page.locator('.module-select-title')).toHaveText('Choose your module');
   await expect(page.locator('.module-card.locked')).toHaveCount(2);
   await expect(page.locator('canvas')).toHaveCount(1);
   expect(errors).toEqual([]);
@@ -128,7 +128,7 @@ test('settings: language switch is instant, persistent and keeps focus inside th
   await page.keyboard.press('o');
   const dialog = page.locator('.modal-overlay');
   await expect(dialog).toBeVisible();
-  await expect(dialog.locator('.deck-viewer-title')).toHaveText('SYSTEM CONFIGURATION');
+  await expect(dialog.locator('.deck-viewer-title')).toHaveText('System');
 
   // Tab many times: focus must never leave the dialog.
   for (let i = 0; i < 25; i += 1) {
@@ -138,14 +138,14 @@ test('settings: language switch is instant, persistent and keeps focus inside th
   }
 
   await dialog.getByRole('radio', { name: 'Deutsch' }).click();
-  await expect(dialog.locator('.deck-viewer-title')).toHaveText('SYSTEMKONFIGURATION');
+  await expect(dialog.locator('.setting-group h3').first()).toHaveText('Ton');
   await page.keyboard.press('Escape');
   await expect(dialog).toBeHidden();
-  await expect(page.locator('.module-select-title')).toHaveText('KERNEL-MODUL WÄHLEN');
+  await expect(page.locator('.module-select-title')).toHaveText('Wähle dein Modul');
   expect(await page.evaluate(() => document.documentElement.lang)).toBe('de');
 
   await page.reload();
-  await expect(page.locator('.module-select-title')).toHaveText('KERNEL-MODUL WÄHLEN');
+  await expect(page.locator('.module-select-title')).toHaveText('Wähle dein Modul');
   expect(errors).toEqual([]);
 });
 
@@ -402,5 +402,5 @@ test('step with the mouse or arrow keys, take it back, step again', async ({ pag
   });
   await page.mouse.click(target.x, target.y);
   await expect.poll(pos).not.toBe(start);
-  await expect(page.locator('.end-turn-cost')).toHaveText(/lose \d+ HP|No damage|LETHAL/);
+  await expect(page.locator('.end-turn-cost')).toHaveText(/lose \d+ HP|No damage|Lethal/);
 });

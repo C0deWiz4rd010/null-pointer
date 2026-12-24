@@ -2,7 +2,8 @@ import type { CombatSnapshot } from '../../game/combat/CombatSystem';
 import type { ShopItem } from '../../game/combat/state';
 import { cardDescription, rarityLabel } from '../../i18n/content';
 import { t } from '../../i18n';
-import { buildCard, buildRelicCard, describe } from '../components/cards';
+import { buildCard, buildRelicCard, describe, pickCard } from '../components/cards';
+import { figure, icon, withKeys } from '../art/pictures';
 import { h } from '../dom';
 import type { KeyMap, Screen } from './types';
 
@@ -23,7 +24,8 @@ function serviceItem(item: Extract<ShopItem, { kind: 'remove' | 'heal' }>, index
     aria: { label: `${t('shop.serviceAria', { title, text, price: item.price })}${affordable ? '' : t('shop.notEnoughAria')}` },
     on: { click: buy },
   },
-    h('div', { class: 'draft-shortcut-hint', text: `[${index + 1}]`, aria: { hidden: true } }),
+    h('kbd', { class: 'card-shortcut', text: String(index + 1), aria: { hidden: true } }),
+    h('div', { class: 'relic-stage' }, icon(isRemove ? 'close' : 'hp')),
     h('h3', { class: 'card-name', text: title }),
     h('div', { class: 'draft-desc' }, ...describe(text)));
 }
@@ -31,25 +33,18 @@ function serviceItem(item: Extract<ShopItem, { kind: 'remove' | 'heal' }>, index
 export function buildShopScreen(snap: CombatSnapshot, removeIndex: number | null, actions: ShopActions): Screen {
   const picking = removeIndex !== null;
 
-  const header = h('header', null,
-    h('div', { class: 'outcome-tag', text: t('shop.tag') }),
-    h('h2', { class: 'outcome-title', id: 'screen-title', text: t('shop.cycles', { n: snap.cycles }) }),
-    h('p', { class: 'outcome-subtitle', text: picking ? t('shop.pickPurge') : t('shop.hint') }));
+  const header = h('header', { class: 'shop-header' },
+    figure('prop-shop', 'place'),
+    h('div', null,
+      h('div', { class: 'outcome-tag', text: t('shop.tag') }),
+      h('h2', { class: 'outcome-title', id: 'screen-title', text: t('shop.cycles', { n: snap.cycles }) }),
+      h('p', { class: `outcome-subtitle${picking ? '' : ' key-line'}` }, ...withKeys(picking ? t('shop.pickPurge') : t('shop.hint')))));
 
   if (picking) {
     const el = h('div', { class: 'outcome-screen shop-screen' },
       header,
       h('div', { class: 'shop-remove-list' },
-        ...snap.deckContents.map((card) => {
-          const desc = cardDescription(card);
-          return h('button', {
-            class: 'action-button shop-remove-card',
-            type: 'button',
-            aria: { label: t('shop.purgeAria', { name: card.name, desc }) },
-            dataset: { tipTitle: card.name, tip: desc },
-            on: { click: () => actions.removeCard(card.id) },
-          }, `${card.id} ${card.name}`);
-        })),
+        ...snap.deckContents.map((card) => pickCard(card, t('shop.purgeAria', { name: card.name, desc: cardDescription(card) }), () => actions.removeCard(card.id)))),
       h('button', { class: 'action-button', type: 'button', text: t('common.cancel'), on: { click: actions.cancelRemove } }));
     return { el, keys: { escape: actions.cancelRemove, l: actions.cancelRemove } };
   }
@@ -59,7 +54,7 @@ export function buildShopScreen(snap: CombatSnapshot, removeIndex: number | null
     const onBuy = () => actions.buy(idx);
     let face: HTMLElement;
     if (item.kind === 'card') {
-      face = buildCard({ card: item.card, variant: 'draft', tag: rarityLabel(item.card.rarity), onClick: onBuy });
+      face = buildCard({ card: item.card, variant: 'draft', shortcut: idx + 1, tag: rarityLabel(item.card.rarity), onClick: onBuy });
     } else if (item.kind === 'relic') {
       face = buildRelicCard(item.relic, { shortcut: idx + 1, onClick: onBuy });
     } else {
@@ -67,13 +62,13 @@ export function buildShopScreen(snap: CombatSnapshot, removeIndex: number | null
     }
     return h('div', { class: `shop-item${affordable ? '' : ' unaffordable'}` },
       face,
-      h('div', { class: 'shop-price', text: `${item.price} ⚙`, aria: { label: `${t('shop.priceAria', { price: item.price })}${affordable ? '' : t('shop.priceShort')}` } }));
+      h('div', { class: 'shop-price', aria: { label: `${t('shop.priceAria', { price: item.price })}${affordable ? '' : t('shop.priceShort')}` } }, icon('cycles'), String(item.price)));
   });
 
   const el = h('div', { class: 'outcome-screen shop-screen' },
     header,
     h('div', { class: 'shop-grid' }, ...items),
-    h('button', { class: 'action-button draft-skip', type: 'button', text: t('shop.leave'), aria: { keyshortcuts: 'L' }, on: { click: actions.leave } }));
+    h('button', { class: 'action-button draft-skip', type: 'button', aria: { keyshortcuts: 'L' }, on: { click: actions.leave } }, ...withKeys(t('shop.leave'))));
 
   const keys: KeyMap = { l: actions.leave, escape: actions.leave };
   snap.shopStock.forEach((_, idx) => { keys[String(idx + 1)] = () => actions.buy(idx); });

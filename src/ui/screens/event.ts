@@ -1,6 +1,7 @@
 import type { GameEvent } from '../../game/data/events';
 import { eventText } from '../../i18n/content';
 import { t } from '../../i18n';
+import { figure, withKeys } from '../art/pictures';
 import { h } from '../dom';
 import { CHOICE_KEYS, type KeyMap, type Screen } from './types';
 
@@ -24,12 +25,13 @@ export function buildEventScreen(event: GameEvent, cycles: number, choose: (inde
   });
 
   const el = h('div', { class: 'outcome-screen event-screen' },
-    h('div', null,
+    figure('prop-event', 'place'),
+    h('div', { class: 'printout' },
       h('div', { class: 'event-prompt', text: text.prompt }),
-      h('div', { class: 'event-title', id: 'screen-title', text: event.title })),
-    h('div', { class: 'event-body', text: text.body }),
-    h('div', { class: 'event-choices' }, ...choices),
-    h('p', { class: 'outcome-subtitle', text: t('event.footer', { cycles }) }),
+      h('h2', { class: 'event-title', id: 'screen-title', text: event.title }),
+      h('div', { class: 'event-body', text: text.body }),
+      h('div', { class: 'event-choices' }, ...choices)),
+    h('p', { class: 'outcome-subtitle' }, ...withKeys(t('event.footer', { cycles }))),
   );
 
   const keys: KeyMap = {};

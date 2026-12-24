@@ -103,6 +103,7 @@ export class Tutorial {
     const step = this.steps[this.index];
     const last = this.index === this.steps.length - 1;
     this.el.classList.remove('hidden');
+    this.el.dataset.step = step.id;
     setChildren(
       this.el,
       h('div', { class: 'tutorial-count', text: t('tut.count', { n: this.index + 1, total: this.steps.length }) }),

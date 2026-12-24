@@ -70,6 +70,7 @@ in-world terminal language and are deliberately outside the i18n layer. All UI c
 - `keyboard.ts` is a pure `resolveKey(input, context)` function. The app only translates its result into actions.
 - `dom.ts` — `h(tag, props, ...children)`. All text goes through text nodes, never `innerHTML`.
 - `tooltip.ts`, `glossary.ts` — hover / focus / long-press tooltips and keyword highlighting inside card text.
+- `art/` — card pictures, relics and icons as two-ink SVG paths (`draw.ts` explains the notation).
 - `a11y.ts` — focus trap, focus restore across re-renders, polite live region.
 - `tutorial.ts` — the guided first fight (steps are data, texts live in i18n).
 - `share.ts` — challenge links (`?seed=…&module=…&asc=…`), strictly validated.
@@ -82,9 +83,11 @@ dialogs and by card id for the hand.
 PixiJS draws the hex board, entities, telegraphs and effects; HTML/CSS draws everything else.
 
 - A **retained scene graph**: tiles and entities are created once and updated (no per-frame rebuilds).
-- `hexGeometry.ts`, `tween.ts`, `crtMath.ts`, `glyphs.ts` are pure and unit-tested.
+- `Tiles.ts`, `Figures.ts` and `Effects.ts` draw one layer each; `PixiRenderer.ts` connects them to the snapshot. Sizes and
+  anchors of the rendered pictures live in `textures.ts`, colours in `theme.ts`.
+- `hexGeometry.ts` and `tween.ts` are pure and unit-tested. The board leaves room for the panels around it (`Insets`).
 - Three effect levels (`full` / `low` / `off`, see `core/fx.ts`). `off` is also the default when the OS asks for
-  reduced motion. `full` adds the CRT shader, glow and ambient code rain.
+  reduced motion. `full` adds breathing figures, glowing plates and dust in the light.
 - Telegraphs: the snapshot carries one intent per enemy, taken from a trial run of the enemy phase. Fixed attacks mark
   their hexes with red hatching and the damage each hex would cost; a dashed line means that enemy follows the player.
 
@@ -112,10 +115,10 @@ navigations network-first (falling back to the cached shell), and everything els
 
 | I want to add… | Do this |
 |----------------|---------|
-| A card | Add it to `CardLibraryExpansion.ts` using existing effect types, then its German text to `contentDe.ts` (`cards`). Tests check ids, structure, translation and number parity. |
-| A relic | Add to `RELIC_LIBRARY` and its id to `RelicId`, implement the hook in `CombatSystem`, add a DE text and a test in `tests/relics.test.ts`. |
+| A card | Add it to `CardLibraryExpansion.ts` using existing effect types, then its German text to `contentDe.ts` (`cards`) and its picture to `ui/art/cards*.ts`. Tests check ids, structure, pictures, translation and number parity. |
+| A relic | Add to `RELIC_LIBRARY` and its id to `RelicId`, implement the hook in `CombatSystem`, add a picture (`ui/art/relics.ts`), a DE text and a test in `tests/relics.test.ts`. |
 | An event | Add to `data/events.ts` (use `requiresCycles` for costs), DE text in `contentDe.ts` (`events`). |
-| An enemy | Add an `EnemyTemplate` to `PATTERN_ENEMIES`, a glyph in `renderer/glyphs.ts`, DE text in `contentDe.ts` (`enemies`). The intent-vs-damage test covers it automatically. |
+| An enemy | Add an `EnemyTemplate` to `PATTERN_ENEMIES`, a figure in `art/figures/` (then `node art/render.mjs <id>`), DE text in `contentDe.ts` (`enemies`). The intent-vs-damage test covers it automatically. |
 | A module | Add to `MODULES`, a starting deck in `CardLibrary.ts` (`MODULE_DECKS`), DE text. Run the balance test. |
 | A language | Add `xx.ts` with all `I18nKey`s, register it in `i18n/index.ts` and `LANGS`, add content translations. |
 

@@ -181,7 +181,7 @@ describe('UI in German', () => {
     setLang('de');
     const el = buildCard({ card: cardById('OP-002') });
     expect(el.textContent).toContain('Brennen');
-    expect(el.textContent).toContain('schaden');
+    expect(el.textContent).toContain('Schaden');
     expect(el.getAttribute('aria-label')).toContain('kostet 1 CPU');
   });
 
@@ -192,7 +192,7 @@ describe('UI in German', () => {
       { meta: defaultMeta(), savedRun: null, ascension: 0, seedText: '', today: '2026-10-16', challengeSeed: 'abc' },
       { pick: noop, continueRun: noop, changeAscension: noop, setSeed: noop, useDailySeed: noop, openSettings: noop },
     );
-    expect(screen.el.textContent).toContain('KERNEL-MODUL WÄHLEN');
+    expect(screen.el.textContent).toContain('Wähle dein Modul');
     expect(screen.el.textContent).toContain('Paketfilter-Daemon');
     expect(screen.el.querySelector('.challenge-banner')?.textContent).toContain('abc');
   });

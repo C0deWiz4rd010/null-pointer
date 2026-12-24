@@ -12,36 +12,46 @@ export interface HexLayout {
   radius: number;
 }
 
-/** Board radius in hexes (the grid is `new HexGrid(2)`: 5 cells across, 5 rows). */
-const BOARD_COLS = 5;
-const BOARD_ROWS = 5;
+/** Space at the edges of the canvas that is covered by the page. */
+export interface Insets {
+  top: number;
+  right: number;
+  bottom: number;
+  left: number;
+}
 
-/**
- * Fits the pointy-top board into `width` x `height`. The board is roughly
- * `radius * sqrt(3) * BOARD_COLS` wide and `radius * 1.5 * BOARD_ROWS + radius / 2` tall.
- * `topInset` reserves space at the top (for the intent boxes on small screens).
- */
-export function computeLayout(width: number, height: number, topInset = 0): HexLayout {
-  const usable = Math.max(1, height - topInset);
-  const byWidth = (width * 0.96) / (Math.sqrt(3) * BOARD_COLS);
-  const byHeight = (usable * 0.94) / (1.5 * BOARD_ROWS + 0.5);
-  const radius = Math.max(18, Math.min(byWidth, byHeight, 96));
-  return { centerX: width / 2, centerY: topInset + usable / 2, radius };
+export const NO_INSETS: Insets = { top: 0, right: 0, bottom: 0, left: 0 };
+
+/** The board is seen from above at an angle: depth is squashed by this factor (same value in art/kit.py). */
+export const TILT = 0.75;
+
+// What the board (`new HexGrid(2)`) needs around its centre, in hex radii. Figures rise above the last row.
+const HALF_WIDTH = 4.45;
+const ABOVE = 3.75;
+const BELOW = 3.25;
+
+/** Fits the pointy-top board into the part of the canvas that is not covered. */
+export function computeLayout(width: number, height: number, insets: Insets = NO_INSETS): HexLayout {
+  const w = Math.max(1, width - insets.left - insets.right);
+  const h = Math.max(1, height - insets.top - insets.bottom);
+  const radius = Math.max(16, Math.min(w / (2 * HALF_WIDTH), h / (ABOVE + BELOW), 120));
+  const slack = Math.max(0, h - radius * (ABOVE + BELOW));
+  return { centerX: insets.left + w / 2, centerY: insets.top + slack / 2 + radius * ABOVE, radius };
 }
 
 export function axialToPixel(pos: HexPos, layout: HexLayout): Point {
   return {
     x: layout.centerX + layout.radius * Math.sqrt(3) * (pos.q + pos.r / 2),
-    y: layout.centerY + layout.radius * 1.5 * pos.r,
+    y: layout.centerY + layout.radius * 1.5 * TILT * pos.r,
   };
 }
 
-/** Corner points (flat array x0,y0,x1,y1,...) of a pointy-top hex centered at `center`. */
+/** Corner points (flat array x0,y0,x1,y1,...) of a pointy-top hex lying on the board. */
 export function hexPoints(center: Point, radius: number): number[] {
   const pts: number[] = [];
   for (let i = 0; i < 6; i += 1) {
     const angle = (Math.PI / 180) * (60 * i - 30);
-    pts.push(center.x + radius * Math.cos(angle), center.y + radius * Math.sin(angle));
+    pts.push(center.x + radius * Math.cos(angle), center.y + radius * TILT * Math.sin(angle));
   }
   return pts;
 }
@@ -72,11 +82,11 @@ export function pixelToHex(
   sy: number,
   layout: HexLayout,
   inside?: (pos: HexPos) => boolean,
-  tolerance = 0.9,
+  tolerance = 0.95,
 ): HexPos | null {
   const r = layout.radius;
   if (r <= 0) return null;
-  const rCoord = (sy - layout.centerY) / (r * 1.5);
+  const rCoord = (sy - layout.centerY) / (r * 1.5 * TILT);
   const qCoord = (sx - layout.centerX) / (r * Math.sqrt(3)) - rCoord / 2;
   const s = -qCoord - rCoord;
 
@@ -93,14 +103,7 @@ export function pixelToHex(
   const candidate = { q: rq + 0, r: rr + 0 };
   if (inside && !inside(candidate)) return null;
   const point = axialToPixel(candidate, layout);
-  const dx = sx - point.x;
-  const dy = sy - point.y;
-  return Math.hypot(dx, dy) < r * tolerance ? candidate : null;
-}
-
-/** Label text for a plain (non-field) cell, e.g. `3,2`. */
-export function formatCell(pos: HexPos): string {
-  return `${(pos.q + 2).toString(16).toUpperCase()},${(pos.r + 2).toString(16).toUpperCase()}`;
+  return Math.hypot(sx - point.x, (sy - point.y) / TILT) < r * tolerance ? candidate : null;
 }
 
 export function hexKey(pos: HexPos): string {

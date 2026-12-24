@@ -29,7 +29,7 @@ import { PixiRenderer } from '../renderer/PixiRenderer';
 import { Announcer, captureFocusIndex, focusFirst, makeDialog, restoreFocusIndex, trapTab, rememberFocus, restoreFocus, type FocusMemory } from './a11y';
 import { canTransition, isInRun, type AppState } from './appState';
 import { buildHand } from './components/hand';
-import { buildBoardOverlay, buildBoot, buildLog, buildRelics, buildStats, buildTelemetry, describeBoard, fighterArchetype, intentText } from './components/hud';
+import { buildBoardOverlay, buildBoot, buildLog, buildStats, describeBoard, fighterArchetype, intentText } from './components/hud';
 import { flashNotice, showCombatIntro, showRoundBanner } from './components/toasts';
 import { h, setChildren } from './dom';
 import { moveCursor, type CursorDirection } from '../renderer/boardAim';
@@ -51,6 +51,9 @@ import { Tutorial } from './tutorial';
 
 const OVERLAY_STATES: ReadonlySet<AppState> = new Set<AppState>(['draft', 'map', 'event', 'rest', 'shop', 'gameover', 'victory']);
 
+/** Below this width the panels sit above the board instead of beside it (same value in styles.css). */
+const NARROW = 860;
+
 export class NullPointerApp {
   private readonly combat = new CombatSystem({ seed: `NP-${Date.now().toString(36)}` });
   private readonly renderer = new PixiRenderer();
@@ -59,7 +62,7 @@ export class NullPointerApp {
 
   // DOM
   private readonly shell = h('div', { class: 'shell' });
-  private readonly boardHost = h('div', { class: 'board-shell panel' });
+  private readonly boardHost = h('div', { class: 'board-shell' });
   private readonly layoutEl = h('div', { class: 'layout' });
   private readonly screenOverlay = h('div', { class: 'outcome-overlay hidden' });
   private readonly moduleSelectOverlay = h('div', { class: 'module-select-overlay' });
@@ -132,9 +135,9 @@ export class NullPointerApp {
 
     const overlayTop = h('div', { class: 'overlay-top' });
     this.boardHost.appendChild(overlayTop);
-    const hud = h('aside', { class: 'hud panel', dataset: { role: 'hud' }, aria: { label: 'Status' } });
-    const hand = h('div', { class: 'hand-panel panel', dataset: { role: 'hand' }, aria: { label: 'Hand' } });
-    setChildren(this.layoutEl, hud, h('section', { class: 'battle-column' }, this.boardHost, hand));
+    const hud = h('aside', { class: 'hud', dataset: { role: 'hud' }, aria: { label: 'Status' } });
+    const hand = h('div', { class: 'hand-panel', dataset: { role: 'hand' }, aria: { label: 'Hand' } });
+    setChildren(this.layoutEl, this.boardHost, hud, hand);
 
     setChildren(
       this.shell,
@@ -158,6 +161,7 @@ export class NullPointerApp {
     canvas?.setAttribute('role', 'img');
     canvas?.addEventListener('contextmenu', (e) => { e.preventDefault(); this.cancelSelection(); });
 
+    window.addEventListener('resize', () => this.fitBoard());
     this.renderer.onHexClick((hex) => this.onHexClick(hex));
     this.renderer.onHexHover((hex, x, y) => this.onHexHover(hex, x, y));
     document.addEventListener('keydown', (e) => this.onKeyDown(e));
@@ -1068,8 +1072,6 @@ export class NullPointerApp {
     setChildren(hud,
       buildBoot(live, () => this.openModal('settings')),
       buildStats(live),
-      buildRelics(live),
-      buildTelemetry(live),
       buildLog(live.log));
     setChildren(top, ...buildBoardOverlay(live, this.acting));
     setChildren(hand, buildHand(live, (card) => this.previewFor(card, live), {
@@ -1078,13 +1080,14 @@ export class NullPointerApp {
       onDeck: () => this.toggleModal('deck'),
       onEndTurn: () => this.endTurn(),
       onUndo: () => this.undo(),
+      onLog: () => { this.layoutEl.classList.toggle('log-open'); },
     }, {
       forecast: this.appState === 'combat' && !(this.shown && this.skipOnly) && this.combat.snapshot().canEndTurn ? this.combat.forecastTurn() : null,
       canUndo: this.undoStack.length > 0,
     }));
     if (focus) restoreFocus(focus);
 
-    this.renderer.setTopInset(window.innerWidth <= 720 ? top.offsetHeight + 6 : 0);
+    this.fitBoard();
     this.renderer.render(live, live.validTargetHexes);
     this.boardHost.querySelector('canvas')?.setAttribute('aria-label', describeBoard(live));
 
@@ -1093,6 +1096,18 @@ export class NullPointerApp {
 
     this.renderOverlay(state === this.appState ? live : this.combat.snapshot());
     this.tutorial.refresh();
+  }
+
+  /** The board fills the window; the figures and plates keep to the part that nothing covers. */
+  private fitBoard(): void {
+    const [hud, top, hand] = this.rebuiltParts();
+    const box = (el: Element | null) => el?.getBoundingClientRect() ?? new DOMRect();
+    const boot = box(hud.querySelector('.boot'));
+    const player = box(hud.querySelector('.stat-card'));
+    const enemies = box(top);
+    const bottom = window.innerHeight - box(hand).top;
+    if (window.innerWidth > NARROW) this.renderer.setInsets({ top: boot.bottom, left: player.right, right: window.innerWidth - enemies.left, bottom });
+    else this.renderer.setInsets({ top: Math.max(player.bottom, enemies.bottom), left: 0, right: 0, bottom });
   }
 
   private renderOverlay(snap: CombatSnapshot): void {

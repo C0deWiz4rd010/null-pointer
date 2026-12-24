@@ -2,6 +2,7 @@ import { MODULES } from '../../game/run/modules';
 import type { RunStats } from '../../game/combat/state';
 import type { RunOutcome } from '../../game/meta/Meta';
 import { t, type I18nKey } from '../../i18n';
+import { figure, icon, withKeys } from '../art/pictures';
 import { h } from '../dom';
 import type { Screen } from './types';
 
@@ -53,34 +54,27 @@ export function buildRunRewards(view: EndView): HTMLElement {
         copyButton(t('common.copy'), t('end.copySeedAria'), view.seed),
         copyButton(t('end.copyLink'), t('end.copyLinkAria'), view.shareUrl))),
     view.outcome && h('div', { class: 'run-reward-row', text: t('end.bounty', { gained: view.outcome.bountyGained, total: view.bounty }) }),
-    ...(view.outcome?.newAchievements ?? []).map((a) => h('div', { class: 'run-reward-row achievement', text: t('end.achievement', { name: t(`ach.${a.id}.name` as I18nKey), desc: t(`ach.${a.id}.desc` as I18nKey) }) })),
-    view.newAscension !== null && h('div', { class: 'run-reward-row achievement', text: t('end.ascUnlocked', { n: view.newAscension }) }),
+    ...(view.outcome?.newAchievements ?? []).map((a) => h('div', { class: 'run-reward-row achievement' }, icon('trophy'), t('end.achievement', { name: t(`ach.${a.id}.name` as I18nKey), desc: t(`ach.${a.id}.desc` as I18nKey) }))),
+    view.newAscension !== null && h('div', { class: 'run-reward-row achievement' }, icon('star'), t('end.ascUnlocked', { n: view.newAscension })),
   );
 }
 
-export function buildGameOver(view: EndView, again: () => void): Screen {
+function endScreen(view: EndView, won: boolean, again: () => void): Screen {
   const mod = MODULES.find((m) => m.id === view.moduleId);
-  const addr = `0x${Math.floor(Math.random() * 0xffff).toString(16).toUpperCase().padStart(4, '0')}`;
-  const el = h('div', { class: 'outcome-screen gameover-screen' },
-    h('div', { class: 'outcome-tag danger', text: t('end.overTag') }),
-    h('h2', { class: 'outcome-title', id: 'screen-title', text: t('end.overTitle') }),
-    h('pre', { class: 'bsod-art', text: `*** STOP: 0x0000007B\n  INACCESSIBLE_BOOT_DEVICE\n  Module: ${mod?.name ?? view.moduleId}\n  Segment_0x00 has been garbage collected.\n  Memory freed: ${addr}` }),
-    statsGrid(view),
-    buildRunRewards(view),
-    h('button', { class: 'action-button primary outcome-reboot', type: 'button', text: t('end.reboot'), dataset: { autofocus: '1' }, on: { click: again } }),
+  const el = h('div', { class: `outcome-screen end-screen ${won ? 'victory-screen' : 'gameover-screen'}` },
+    h('div', { class: 'end-stage' },
+      figure(won ? 'prop-victory' : 'kernel-panic', 'end-back'),
+      figure(view.moduleId, 'end-front')),
+    h('div', { class: 'end-body' },
+      h('div', { class: `outcome-tag${won ? '' : ' danger'}`, text: `${t(won ? 'end.winTag' : 'end.overTag')} · ${mod?.name ?? view.moduleId}` }),
+      h('h2', { class: 'outcome-title', id: 'screen-title', text: t(won ? 'end.winTitle' : 'end.overTitle') }),
+      statsGrid(view),
+      buildRunRewards(view),
+      h('button', { class: 'action-button primary outcome-reboot', type: 'button', dataset: { autofocus: '1' }, on: { click: again } }, ...withKeys(t(won ? 'end.newRun' : 'end.reboot')))),
   );
   return { el, keys: { r: again } };
 }
 
-export function buildVictory(view: EndView, again: () => void): Screen {
-  const mod = MODULES.find((m) => m.id === view.moduleId);
-  const el = h('div', { class: 'outcome-screen victory-screen' },
-    h('div', { class: 'outcome-tag victory-tag', text: t('end.winTag') }),
-    h('h2', { class: 'outcome-title victory-title', id: 'screen-title', text: t('end.winTitle') }),
-    h('pre', { class: 'victory-art', text: `Module: ${mod?.name ?? view.moduleId}\n  Segment_0x00 survived.\n  kernel.panic :: TERMINATED\n  Garbage collector :: OFFLINE\n  All daemons :: KILLED` }),
-    statsGrid(view),
-    buildRunRewards(view),
-    h('button', { class: 'action-button primary outcome-reboot victory-btn', type: 'button', text: t('end.newRun'), dataset: { autofocus: '1' }, on: { click: again } }),
-  );
-  return { el, keys: { r: again } };
-}
+export const buildGameOver = (view: EndView, again: () => void): Screen => endScreen(view, false, again);
+
+export const buildVictory = (view: EndView, again: () => void): Screen => endScreen(view, true, again);
