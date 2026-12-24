@@ -51,9 +51,13 @@ export class TooltipManager {
       if ((e as PointerEvent).pointerType === 'touch') return;
       if (find(e.target)) this.hide();
     });
+    let finger = false;
+    this.root.addEventListener('pointerdown', (e) => { finger = (e as PointerEvent).pointerType === 'touch'; }, true);
+    this.root.addEventListener('keydown', () => { finger = false; }, true);
     this.root.addEventListener('focusin', (e) => {
       const el = find(e.target);
-      if (el) this.showFor(el);
+      // A tap also moves the focus, but it asks for the button, not for its explanation.
+      if (el && !finger) this.showFor(el);
     });
     this.root.addEventListener('focusout', () => this.hide());
 

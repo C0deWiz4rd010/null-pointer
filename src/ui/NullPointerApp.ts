@@ -261,6 +261,8 @@ export class NullPointerApp {
 
   /** A click on a module: unlock it, or start a run. Both ask first if something would be lost. */
   private pickModule(mod: ModuleDefinition): void {
+    // Clicks during loading queue up; the first one counts.
+    if (this.appState !== 'module-select') return;
     if (!isModuleUnlocked(this.meta, mod.id)) {
       const cost = mod.unlockCost ?? 0;
       if (this.meta.bounty < cost) { this.tryUnlockModule(mod); return; }
@@ -307,6 +309,7 @@ export class NullPointerApp {
   }
 
   private continueRun(): void {
+    if (this.appState !== 'module-select') return;
     const run = this.save.loadRun();
     if (!run || !this.combat.restoreRun(run)) {
       this.save.clearRun();
@@ -429,6 +432,7 @@ export class NullPointerApp {
       this.playCard(card);
       return;
     }
+    if (this.touch) this.clearAim();
     this.aimingAbility = false;
     const wasSelected = snap.selectedUid === card.uid;
     this.combat.selectCard(card.uid);
@@ -462,6 +466,7 @@ export class NullPointerApp {
     }
     if (!ability.aim) { this.runAbility(); return; }
     if (this.aimingAbility) { this.cancelSelection(); return; }
+    if (this.touch) this.clearAim();
     if (selectedUid) this.combat.selectCard(selectedUid);
     this.aimingAbility = true;
     soundSystem.play('cardSelect');
@@ -539,6 +544,7 @@ export class NullPointerApp {
     const release = () => { setTimeout(() => this.playback.release(), 0); };
     document.addEventListener('keydown', (e) => {
       this.swallowNext = false;
+      this.touch = false;
       if (['Shift', 'Control', 'Alt', 'Meta', 'Tab'].includes(e.key) || /^F\d+$/.test(e.key) || e.ctrlKey || e.altKey || e.metaKey) return;
       if (!skip(e) && e.key === ' ') this.playback.hold(); // Space clicks a button when it is released
     }, { capture: true });
@@ -586,11 +592,11 @@ export class NullPointerApp {
     this.playCard(card, hex);
   }
 
-  /** Touch has no hovering: the first tap shows what a card would do on a hex, the second does it. */
+  /** Touch has no hovering: the first tap shows what a card or a step would do on a hex, the second does it. Attacks show it on the card already. */
   private previewsFirst(snap: CombatSnapshot, hex: HexPos): boolean {
     const card = snap.hand.find((c) => c.uid === snap.selectedUid);
-    const targets = this.aimingAbility ? snap.ability.targets : snap.validTargetHexes;
-    if (!this.touch || (!card && !this.aimingAbility) || card?.target === 'enemy') return false;
+    const targets = this.aimingAbility ? snap.ability.targets : card ? snap.validTargetHexes : snap.stepTargets;
+    if (!this.touch || card?.target === 'enemy') return false;
     if (!targets.some((h2) => sameHex(h2, hex)) || (this.tappedHex && sameHex(this.tappedHex, hex))) return false;
     this.tappedHex = hex;
     this.aimedHex = hex;
@@ -1213,7 +1219,9 @@ export class NullPointerApp {
       buildBoot(live, () => this.openModal('settings')),
       buildStats(live),
       buildLog(live.log));
-    setChildren(top, ...buildBoardOverlay(live, this.acting));
+    const panels = buildBoardOverlay(live, this.acting);
+    top.classList.toggle('is-crowded', panels.length > 2);
+    setChildren(top, ...panels);
     this.renderHand(live, hand);
     if (focus) restoreFocus(focus);
 

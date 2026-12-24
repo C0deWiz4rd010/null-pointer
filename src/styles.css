@@ -254,6 +254,11 @@ kbd {
 .intent-missing { --tone: #8d7aa8; }
 .intent-missing .intent-result { color: var(--mint); }
 .intent-acting { transform: translateX(-14px); box-shadow: inset 5px 0 0 var(--gold), 0 0 0 2px var(--gold), 0 8px 20px rgba(8, 2, 16, 0.5); }
+.intent-down { opacity: 0.75; }
+.intent-down .intent-head { align-self: center; }
+.status-role { color: var(--silk); }
+.status-guarded { color: var(--gold-light); }
+.chip-short { display: none; }
 .phase-two-badge { flex: none; white-space: nowrap; padding: 1px 7px; border-radius: 4px; background: var(--danger); color: #fff; font: 700 0.8rem/1.4 var(--title); }
 
 .log { position: absolute; left: 22px; bottom: 268px; width: 250px; pointer-events: none; }
@@ -396,12 +401,14 @@ kbd {
   height: calc(262px + var(--more) * 130px);
   /* The fan closes as far as it must to stay between the buttons (cqw: the width of the hand). */
   --wide: calc(172px + var(--more) * 110px);
-  margin: 0 calc((min(var(--wide) - 18px, (100cqw - 50px - var(--more) * 40px - var(--wide)) / max(1, var(--count, 5) - 1)) - var(--wide)) / 2);
+  --overlap: calc((min(var(--wide) - 18px, (100cqw - 50px - var(--more) * 40px - var(--wide)) / max(1, var(--count, 5) - 1)) - var(--wide)) / 2);
+  margin: 0 var(--overlap);
   transform: translateY(calc(16px + var(--fan) * var(--fan) * 4px)) rotate(calc(var(--fan) * 2.4deg));
   transform-origin: 50% 130%;
 }
 .hand-grid .card:hover, .hand-grid .card:focus-visible, .hand-grid .card.selected { z-index: 5; margin: 0 3px; transform: translateY(-22px) scale(1.08); filter: drop-shadow(0 16px 18px rgba(8, 2, 16, 0.65)); }
-.hand-grid .card.selected { transform: translateY(-38px) scale(1.08); filter: drop-shadow(0 0 0 var(--gold)) drop-shadow(0 0 9px var(--gold-light)) drop-shadow(0 16px 18px rgba(8, 2, 16, 0.65)); }
+/* The chosen card stays up for a while: it must not push the others over the buttons. */
+.hand-grid .card.selected { margin: 0 var(--overlap); transform: translateY(-38px) scale(1.08); filter: drop-shadow(0 0 0 var(--gold)) drop-shadow(0 0 9px var(--gold-light)) drop-shadow(0 16px 18px rgba(8, 2, 16, 0.65)); }
 /* A lifted card keeps the ground it came from, or it would slip away from the pointer. */
 .hand-grid .card:hover::after { content: ''; position: absolute; inset: 100% 0 auto; height: 90px; }
 .hand-grid .card.is-long .card-window { flex-basis: 24px; min-height: 24px; }
@@ -519,7 +526,10 @@ button.draft-card:hover, button.draft-card:focus-visible { transform: translateY
 .map-stage { position: absolute; left: 0; right: 0; top: -64px; height: 236px; }
 .map-figure { position: absolute; inset: 0; }
 .map-minion { position: absolute; left: -4px; bottom: 6px; width: 120px; height: 135px; }
+.map-minion-2 { left: auto; right: -8px; bottom: 0; }
+.map-minion-3 { left: 64px; bottom: -8px; width: 96px; height: 108px; }
 .map-node:has(.map-minion) .map-figure { left: 36px; }
+.map-node:has(.map-minion-2) .map-figure { left: 0; }
 .map-node .figure { filter: drop-shadow(0 10px 10px rgba(8, 2, 16, 0.55)); transition: transform 200ms; }
 .map-node:hover .figure { transform: scale(1.05); }
 .map-node-icon { display: grid; place-items: center; width: 42px; height: 42px; margin-top: -10px; border-radius: 50%; background: var(--tone); color: var(--ground); font-size: 1.3rem; --paper: var(--tone); z-index: 1; }
@@ -810,6 +820,8 @@ button[data-gloss], button[data-tip], button [data-gloss] { cursor: pointer; }
   .map-stage { left: 4px; right: auto; top: -6px; width: 134px; height: 150px; }
   .map-node:has(.map-minion) .map-figure { left: 0; }
   .map-minion { left: -8px; bottom: 0; width: 66px; height: 74px; z-index: 1; }
+  .map-minion-2 { left: auto; right: -8px; }
+  .map-minion-3 { left: 38px; width: 54px; height: 60px; bottom: -6px; }
   .map-node-icon { position: absolute; right: 12px; top: 12px; width: 34px; height: 34px; margin: 0; font-size: 1.05rem; }
   .map-node-sub { min-height: 0; text-align: left; }
   .map-node-reward { text-align: left; padding-top: 6px; }
@@ -887,8 +899,19 @@ button[data-gloss], button[data-tip], button [data-gloss] { cursor: pointer; }
   .intent .bar { height: 6px; }
   .intent-plan { font-size: 0.76rem; }
   .status-chip { font-size: 0.76rem; padding: 1px 6px 1px 4px; }
+  .status-chip:has(.chip-short) .chip-long { display: none; }
+  .status-chip .chip-short { display: inline; }
+  .status-chip:has(.chip-short:empty) { padding-inline: 4px; }
+  /* Three enemies and more: one line each, their announcements stand over the figures. */
+  .is-crowded .intent { padding-block: 3px 4px; }
+  .is-crowded .intent .portrait { grid-row: span 3; width: 34px; height: 36px; }
+  .is-crowded .intent-body { grid-template-columns: minmax(0, 1fr) auto; }
+  .is-crowded .intent-body > .intent-head, .is-crowded .intent .bar { grid-column: 1; }
+  .is-crowded .intent-plan { grid-area: 1 / 2 / span 2 / 3; flex-wrap: nowrap; }
+  .is-crowded .intent-text, .is-crowded .status-cpu { display: none; }
+  .is-crowded .intent-down .portrait { height: 24px; }
   .log { display: none; }
-  .log-open .log { display: block; left: 16px; bottom: 270px; }
+  .log-open .log { display: block; left: 16px; bottom: calc(342px + var(--more) * 90px); }
 
   .hand-panel { height: auto; }
   .hand-panel::before { inset: 0; }
@@ -953,6 +976,17 @@ button[data-gloss], button[data-tip], button [data-gloss] { cursor: pointer; }
   .intent .bar { height: 5px; }
   .intent-plan { font-size: 0.74rem; }
   .intent-text { display: none; }
+  .status-chip:has(.chip-short) .chip-long { display: none; }
+  .status-chip .chip-short { display: inline; }
+  .status-chip:has(.chip-short:empty) { padding-inline: 4px; }
+  /* Three enemies and more: one line each, their announcements stand over the figures. */
+  .is-crowded .intent { padding-block: 3px 4px; }
+  .is-crowded .intent .portrait { grid-row: span 3; width: 34px; height: 36px; }
+  .is-crowded .intent-body { grid-template-columns: minmax(0, 1fr) auto; }
+  .is-crowded .intent-body > .intent-head, .is-crowded .intent .bar { grid-column: 1; }
+  .is-crowded .intent-plan { grid-area: 1 / 2 / span 2 / 3; flex-wrap: nowrap; }
+  .is-crowded .intent-text, .is-crowded .status-cpu { display: none; }
+  .is-crowded .intent-down .portrait { height: 24px; }
   .log-open .log { display: block; left: 180px; bottom: 112px; }
 
   .hand-panel { height: 104px; }
@@ -973,7 +1007,7 @@ button[data-gloss], button[data-tip], button [data-gloss] { cursor: pointer; }
   .hand-grid .card-cost { width: 24px; height: 24px; font-size: 1.1rem; }
   .hand-grid .card-name { font-size: 0.86rem; }
   .hand-grid .card-id, .hand-grid .punches, .hand-grid .card-shortcut, .hand-grid .card-desc, .hand-grid .card-foot { display: none; }
-  .hand-grid .card:hover, .hand-grid .card:focus-visible, .hand-grid .card.selected { width: 156px; height: 204px; transform: none; }
+  .hand-grid .card:hover, .hand-grid .card:focus-visible, .hand-grid .card.selected { flex: none; width: calc(156px + var(--more) * 90px); height: auto; min-height: 204px; max-height: calc(100dvh - 6px); margin: 0 3px; transform: none; }
   .hand-grid .card:is(:hover, :focus-visible, .selected) .card-window { flex: 0 1 44px; }
   .hand-grid .card:is(:hover, :focus-visible, .selected) .card-desc { display: block; font-size: 0.76rem; line-height: 1.2; }
   .hand-grid .card:is(:hover, :focus-visible, .selected) .card-foot { display: grid; font-size: 0.72rem; }

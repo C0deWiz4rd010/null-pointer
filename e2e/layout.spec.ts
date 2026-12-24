@@ -93,3 +93,56 @@ test('by touch, the first tap on a hex shows what the card does and the second p
   await page.touchscreen.tap(spot.x, spot.y);
   await expect.poll(uses).toBe(1);
 });
+
+interface Np {
+  combat: { snapshot: () => { player: { position: { q: number; r: number } }; stepTargets: unknown[]; selectedModuleId: string; hand: { name: string }[] } };
+  renderer: { hexToClient: (h: unknown) => { x: number; y: number } };
+}
+
+test('by touch, a step also shows its price first', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'touch only');
+  await startFight(page);
+  const spot = await page.evaluate(() => { const np = (window as unknown as { __np: Np }).__np; return np.renderer.hexToClient(np.combat.snapshot().stepTargets[0]); });
+  const place = () => page.evaluate(() => { const { q, r } = (window as unknown as { __np: Np }).__np.combat.snapshot().player.position; return `${q},${r}`; });
+  await page.touchscreen.tap(spot.x, spot.y);
+  await expect(page.locator('#np-tooltip')).toBeVisible();
+  expect(await place()).toBe('0,2');
+  await page.touchscreen.tap(spot.x, spot.y);
+  await expect.poll(place).not.toBe('0,2');
+});
+
+test('only the first of several impatient module picks starts a run', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('null_pointer.meta', JSON.stringify({ settings: { tutorialDone: true, speed: 0 } })));
+  await page.goto('./');
+  await expect(page.locator('.module-card')).toHaveCount(5);
+  await page.evaluate(() => {
+    const [first, second] = document.querySelectorAll<HTMLElement>('.module-card');
+    for (const card of [first, first, second]) card.click();
+  });
+  await expect(page.locator('.hand-grid .card')).toHaveCount(5);
+  const { module, engine } = await page.evaluate(() => {
+    const snap = (window as unknown as { __np: Np }).__np.combat.snapshot();
+    return { module: snap.selectedModuleId, engine: snap.hand.map((c) => c.name) };
+  });
+  expect(module).toBe('netfilter');
+  expect(await page.locator('.hand-grid .card-name').allTextContents()).toEqual(engine);
+});
+
+test('a raised card shows its whole text on a phone held sideways', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'touch only');
+  await page.setViewportSize({ width: 667, height: 375 });
+  for (const textScale of [1, 1.5]) {
+    await startFight(page, { lang: 'de', textScale });
+    const cards = page.locator('.hand-grid .card');
+    for (let i = 0; i < 5; i += 1) {
+      const cut = await cards.nth(i).evaluate((el) => {
+        el.classList.add('selected');
+        const foot = el.querySelector<HTMLElement>('.card-foot')!.getBoundingClientRect();
+        const box = el.getBoundingClientRect();
+        el.classList.remove('selected');
+        return foot.bottom > innerHeight || foot.bottom > box.bottom + 1 || box.top < 0;
+      });
+      expect(cut, `card ${i}, text ${textScale}`).toBe(false);
+    }
+  }
+});

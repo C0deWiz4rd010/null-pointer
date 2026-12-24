@@ -12,10 +12,12 @@ export function onLongPress(el: HTMLElement, hold: (clientX: number, clientY: nu
   let start = { x: 0, y: 0 };
   let held = false;
   let swallow = false;
+  let finger = false;
 
   el.addEventListener('pointerdown', (e) => {
     clearTimeout(timer);
     held = swallow = false;
+    finger = e.pointerType === 'touch';
     if (e.pointerType !== 'touch' || !e.isPrimary) return;
     start = { x: e.clientX, y: e.clientY };
     timer = setTimeout(() => { held = swallow = hold(start.x, start.y, false); }, HOLD_MS);
@@ -32,6 +34,10 @@ export function onLongPress(el: HTMLElement, hold: (clientX: number, clientY: nu
     if (swallow) e.stopImmediatePropagation();
     swallow = false;
   }, true);
-  // Android opens its context menu on a long press.
-  el.addEventListener('contextmenu', (e) => { if (held) e.preventDefault(); });
+  // Android opens its context menu on a long press, sometimes before `HOLD_MS`. It is no right click.
+  el.addEventListener('contextmenu', (e) => {
+    if (!finger) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+  });
 }

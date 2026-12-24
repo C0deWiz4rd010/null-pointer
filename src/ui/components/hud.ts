@@ -71,10 +71,12 @@ const ROLE_ICON: Record<EnemyRole, IconName> = { leak: 'floor', revive: 'undo', 
 /** What a small enemy does besides its attack, and whether a guard protects this one. */
 function roleChips(enemy: Fighter, guarded: boolean): HTMLElement[] {
   const { role } = templateOf(enemy.id);
-  const chip = (gloss: EnemyRole, text: string, tone = 'role') => h('span', { class: `status-chip status-${tone}`, tabIndex: 0, dataset: { gloss } }, icon(ROLE_ICON[gloss]), text);
+  // Phones show the short form.
+  const chip = (gloss: EnemyRole, text: string, short = '', tone = 'role') => h('span', { class: `status-chip status-${tone}`, tabIndex: 0, dataset: { gloss }, aria: { label: text } },
+    icon(ROLE_ICON[gloss]), h('span', { class: 'chip-long', text }), h('span', { class: 'chip-short', text: short }));
   return [
-    ...(guarded ? [chip('guard', t('role.guarded'), 'guarded')] : []),
-    ...(role ? [chip(role, role === 'fork' ? (enemy.timer ? t('role.fork', { n: enemy.timer }) : t('role.forkNow')) : t(`role.${role}`))] : []),
+    ...(guarded ? [chip('guard', t('role.guarded'), '½', 'guarded')] : []),
+    ...(role ? [chip(role, role === 'fork' ? (enemy.timer ? t('role.fork', { n: enemy.timer }) : t('role.forkNow')) : t(`role.${role}`), role === 'fork' ? String(enemy.timer ?? '') : '')] : []),
   ];
 }
 
