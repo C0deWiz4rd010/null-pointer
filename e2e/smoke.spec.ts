@@ -257,6 +257,24 @@ test('challenge links pre-fill the seed and clean the address bar', async ({ pag
   expect(new URL(page.url()).search).toBe('');
 });
 
+test('after playing a focused card, focus moves to the next copy of it', async ({ page }) => {
+  await startRun(page);
+  await page.locator('.tutorial-actions .action-button:not(.primary)').click();
+  await page.evaluate(() => {
+    interface Card { id: string; uid: string; effects: unknown[]; target: string; cost: number }
+    const np = (window as unknown as { __np: { combat: { combat: { hand: Card[] } }; render: () => void } }).__np;
+    const { combat } = np.combat;
+    combat.hand = combat.hand.map((c, i) => (i % 2 ? c : { ...c, id: 'TWIN', target: 'self', cost: 0, effects: [{ type: 'armor', value: 1 }] }));
+    np.render();
+  });
+  const twins = page.locator('.hand-grid [data-card-id="TWIN"]');
+  await expect(twins).toHaveCount(3);
+  await twins.first().focus();
+  await page.keyboard.press('Enter');
+  await expect(twins).toHaveCount(2);
+  await expect(twins.first()).toBeFocused();
+});
+
 test('hostile challenge links are ignored', async ({ page }) => {
   await page.goto(`./?seed=${encodeURIComponent('<img src=x onerror=window.pwned=1>')}`);
   await expect(page.locator('.module-card')).toHaveCount(5);

@@ -1,7 +1,7 @@
 import { Application, BLEND_MODES, BlurFilter, Container, Graphics, Rectangle, Text, type Filter } from 'pixi.js';
 import type { FxLevel } from '../core/fx';
 import type { CombatSnapshot } from '../game/combat/CombatSystem';
-import type { IntentKind } from '../game/combat/intents';
+import type { IntentKind } from '../game/combat/enemyPlans';
 import { sameHex, type HexPos } from '../game/grid/HexGrid';
 import { createCrtFilter } from './crt';
 import { crtUnwarp } from './crtMath';
@@ -594,12 +594,11 @@ export class PixiRenderer {
   }
 
   private syncThreats(snapshot: CombatSnapshot): void {
-    const living = snapshot.enemies.filter((e) => e.hp > 0);
     this.threats = [];
-    living.forEach((enemy, i) => {
-      const kind = snapshot.enemyIntentKinds[i];
-      if (kind === 'attack' || kind === 'debuff') this.threats.push({ fromId: entityKey(enemy), kind });
-    });
+    for (const { uid, kind } of snapshot.intents) {
+      const enemy = snapshot.enemies.find((e) => e.uid === uid);
+      if (enemy && (kind === 'attack' || kind === 'debuff')) this.threats.push({ fromId: entityKey(enemy), kind });
+    }
   }
 
   // ── Effects ────────────────────────────────────────────────────────────────

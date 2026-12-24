@@ -40,6 +40,7 @@ const fight = (id: string, encounterId = 'cron-d') => {
 describe('events', () => {
   test('old state + events = new state, over whole runs with every module', () => {
     const types = new Set<string>();
+    const ruleNames = new Set<string>(); // 'setup' belongs to the opening only
     for (const mod of MODULES) {
       for (let i = 0; i < 6; i += 1) {
         const c = new CheckedCombat();
@@ -47,8 +48,10 @@ describe('events', () => {
         expect(c.checked).toBeGreaterThan(10);
         expect(c.seen.map((e) => e.seq)).toEqual([...c.seen.map((e) => e.seq)].sort((a, b) => a - b));
         c.seen.forEach((e) => types.add(e.type));
+        c.seen.forEach((e) => { if (e.cause.kind === 'rule' && e.cause.id !== 'repair') ruleNames.add(e.cause.id); });
       }
     }
+    expect(ruleNames).toEqual(new Set(['turn', 'end']));
     for (const t of ['card', 'hit', 'heal', 'move', 'armor', 'cpu', 'status', 'statuses', 'cards', 'shuffle', 'field', 'phase', 'death', 'round', 'enemyPhase', 'action', 'end', 'stack']) {
       expect([...types], t).toContain(t);
     }

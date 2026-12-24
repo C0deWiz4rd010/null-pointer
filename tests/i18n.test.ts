@@ -203,6 +203,8 @@ describe('challenge links', () => {
     const url = buildShareUrl('https://x.test/game/', { seed: 'my seed-1', module: 'bpf', ascension: 3 });
     const params = parseShareParams(url.slice(url.indexOf('?')));
     expect(params).toEqual({ seed: 'my seed-1', module: 'bpf', ascension: 3 });
+    expect(parseShareParams(buildShareUrl('/g', { seed: 's', rules: 7 }).slice(2))).toEqual({ seed: 's', rules: 7 });
+    expect(parseShareParams('?seed=s&rv=x')).toEqual({ seed: 's' });
   });
 
   test('ascension 0 is omitted and invalid values are ignored', () => {

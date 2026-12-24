@@ -2,10 +2,14 @@ import { cardById } from '../cards/cardById';
 import type { RunStats } from '../combat/state';
 import { RELIC_LIBRARY } from '../data/relics';
 import { MODULES } from './modules';
+import { RULES_VERSION } from './rules';
 import { MAX_ASCENSION, TOTAL_FLOORS, type MapNode, type NodeType } from './RunPlan';
 
 export interface RunSave {
+  /** Format of this object. */
   v: 1;
+  /** Rules the run was played with; saves from before this field existed count as version 1. */
+  rules: number;
   seed: string;
   resumeCount: number;
   moduleId: string;
@@ -59,7 +63,7 @@ function parseNode(raw: unknown): MapNode | null {
  * touches the game state, so a damaged save can never leave a half-restored run behind.
  */
 export function parseRunSave(raw: unknown): RunSave | null {
-  if (!isObject(raw) || raw.v !== 1) return null;
+  if (!isObject(raw) || raw.v !== 1 || (raw.rules ?? 1) !== RULES_VERSION) return null;
   if (typeof raw.seed !== 'string' || raw.seed === '') return null;
   const mod = MODULES.find((m) => m.id === raw.moduleId);
   if (!mod) return null;
@@ -79,6 +83,7 @@ export function parseRunSave(raw: unknown): RunSave | null {
   const stats = isObject(raw.runStats) ? raw.runStats : {};
   return {
     v: 1,
+    rules: RULES_VERSION,
     seed: raw.seed,
     resumeCount: count(raw.resumeCount),
     moduleId: mod.id,

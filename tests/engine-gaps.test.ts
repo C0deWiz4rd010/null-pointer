@@ -136,7 +136,7 @@ describe('enemy phase two', () => {
 });
 
 describe('enemy behaviour', () => {
-  test('gc.daemon sweeps the stack, but not when its CPU is drained', () => {
+  test('GC_SWEEP the stack, but not when its CPU is drained', () => {
     const run = (drain: boolean) => {
       const deck = [cardById('OP-006'), cardById('OP-037'), cardById('OP-037'), cardById('OP-037'), cardById('OP-018')];
       const c = new CombatSystem({ seed: 'gc', encounterId: 'gc-daemon', deck, playerStart: { q: 0, r: 1 }, enemyStart: { q: 0, r: 0 } });
@@ -146,11 +146,11 @@ describe('enemy behaviour', () => {
       return c.snapshot();
     };
     const normal = run(false);
-    expect(normal.log.join('|')).toContain('gc.daemon sweeps');
+    expect(normal.log.join('|')).toContain('GC_SWEEP');
     expect(normal.playerStackCount).toBe(0);
     const starved = run(true);
-    expect(starved.log.join('|')).not.toContain('gc.daemon sweeps');
-    expect(starved.log.join('|')).toContain('gc.daemon corrupts');
+    expect(starved.log.join('|')).not.toContain('GC_SWEEP');
+    expect(starved.log.join('|')).toContain('CORRUPT');
   });
 
   test('phase-two gc.daemon makes you discard a card', () => {
@@ -159,7 +159,7 @@ describe('enemy behaviour', () => {
     internals(c).enemies[0].hp = 30;
     c.playCard('OP-006', bossHex(c));
     c.endTurn();
-    expect(c.snapshot().log.join('|')).toContain('gc.daemon frenzied');
+    expect(c.snapshot().log.join('|')).toContain('DISCARD ::');
   });
 
   test('kernel.panic escalates with the round number', () => {
@@ -180,9 +180,9 @@ describe('enemy behaviour', () => {
     (id) => {
       const c = new CombatSystem({ seed: `intent-${id}`, encounterId: id, deck: five('OP-018'), playerStart: { q: 0, r: 1 }, enemyStart: { q: 0, r: 0 } });
       const snap = c.snapshot();
-      if (snap.enemyIntentKinds[0] !== 'attack') return; // first move is a buff, debuff or heal
-      const m = /(?:(\d+)x)?(\d+) (?:damage|dmg)/.exec(snap.enemyIntent);
-      expect(m, snap.enemyIntent).not.toBeNull();
+      if (snap.intents[0].kind !== 'attack') return; // first move is a buff, debuff or heal
+      const m = /(?:(\d+)x)?(\d+) (?:damage|dmg)/.exec(snap.intents[0].text);
+      expect(m, snap.intents[0].text).not.toBeNull();
       const expected = Number(m?.[1] ?? 1) * Number(m?.[2]);
       c.endTurn();
       expect(snap.player.hp - c.snapshot().player.hp).toBe(expected);

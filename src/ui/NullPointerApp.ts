@@ -6,6 +6,7 @@ import type { Mood } from '../audio/musicTheory';
 import { CombatSystem, type CardPreview, type CombatSnapshot, type DraftItem } from '../game/combat/CombatSystem';
 import type { DeckCard } from '../game/combat/state';
 import type { ModuleDefinition } from '../game/run/modules';
+import { RULES_VERSION } from '../game/run/rules';
 import type { CardDefinition } from '../game/cards/types';
 import { GAME_EVENTS, type GameEvent } from '../game/data/events';
 import {
@@ -27,7 +28,7 @@ import { PixiRenderer } from '../renderer/PixiRenderer';
 import { Announcer, captureFocusIndex, focusFirst, makeDialog, restoreFocusIndex, trapTab } from './a11y';
 import { canTransition, isInRun, type AppState } from './appState';
 import { buildHand } from './components/hand';
-import { buildBoardOverlay, buildBoot, buildLog, buildRelics, buildStats, buildTelemetry, describeBoard, fighterArchetype } from './components/hud';
+import { buildBoardOverlay, buildBoot, buildLog, buildRelics, buildStats, buildTelemetry, describeBoard, fighterArchetype, intentText } from './components/hud';
 import { flashNotice, showCombatIntro, showRoundBanner } from './components/toasts';
 import { h, setChildren } from './dom';
 import { resolveKey, type KeyContext, type ModalKind } from './keyboard';
@@ -81,6 +82,8 @@ export class NullPointerApp {
   private seedText = '';
   /** Seed from a shared challenge link, shown as a banner on the module screen. */
   private challengeSeed: string | undefined;
+  /** The link was made with other rules, so the run will not play out like the sender's. */
+  private challengeOutdated = false;
 
   // Run state
   private runDaily: string | undefined;
@@ -149,6 +152,7 @@ export class NullPointerApp {
     if (!challenge) return;
     this.seedText = challenge.seed;
     this.challengeSeed = challenge.seed;
+    this.challengeOutdated = (challenge.rules ?? 1) !== RULES_VERSION;
     if (challenge.ascension !== undefined) this.ascensionLevel = Math.min(challenge.ascension, this.meta.maxAscension);
     try {
       window.history.replaceState(null, '', window.location.pathname);
@@ -447,13 +451,11 @@ export class NullPointerApp {
       title = snap.player.name;
       lines.push(t('tip.stats', { hp: snap.player.hp, max: snap.player.maxHp, armor: snap.player.armor, cpu: snap.player.cpu, cpuMax: snap.player.cpuMax }));
     }
-    const living = snap.enemies.filter((e) => e.hp > 0);
-    const enemyIdx = living.findIndex((e) => sameHex(e.position, hex));
-    if (enemyIdx >= 0) {
-      const e = living[enemyIdx];
+    const e = snap.enemies.find((en) => en.hp > 0 && sameHex(en.position, hex));
+    if (e) {
       title = e.name;
       lines.push(`${fighterArchetype(e)}. ${t('tip.stats', { hp: e.hp, max: e.maxHp, armor: e.armor, cpu: e.cpu, cpuMax: e.cpuMax })}`);
-      lines.push(t('tip.next', { intent: snap.enemyIntents[enemyIdx] ?? '…' }));
+      lines.push(t('tip.next', { intent: intentText(snap, e.uid) }));
       for (const s of e.statuses) lines.push(t('tip.status', { kind: s.kind, value: s.value, turns: s.duration }));
     }
     const field = snap.fieldCells.find((fc) => sameHex(fc.pos, hex));
@@ -774,7 +776,7 @@ export class NullPointerApp {
       this.prevRound = snap.round;
       showRoundBanner(this.shell, snap.round);
       soundSystem.play('roundStart');
-      this.announcer.say(t('say.round', { n: snap.round, intents: snap.enemyIntents.join('. ') }));
+      this.announcer.say(t('say.round', { n: snap.round, intents: snap.intents.map((i) => i.text).join('. ') }));
     }
 
     // Deaths
@@ -826,8 +828,8 @@ export class NullPointerApp {
     const top = this.boardHost.querySelector<HTMLElement>('.overlay-top');
     if (!hud || !hand || !top) throw new Error('UI container missing');
 
-    // Keep keyboard focus on the same card across the rebuild.
-    const focusedCard = document.activeElement instanceof HTMLElement ? document.activeElement.dataset.cardUid : undefined;
+    // Keep keyboard focus on the same card across the rebuild, or on another copy once it was played.
+    const { cardUid, cardId } = document.activeElement instanceof HTMLElement ? document.activeElement.dataset : ({} as DOMStringMap);
 
     setChildren(hud,
       buildBoot(live, () => this.openModal('settings')),
@@ -842,7 +844,11 @@ export class NullPointerApp {
       onDeck: () => this.toggleModal('deck'),
       onEndTurn: () => this.endTurn(),
     }));
-    if (focusedCard) hand.querySelector<HTMLElement>(`[data-card-uid="${CSS.escape(focusedCard)}"]`)?.focus({ preventScroll: true });
+    if (cardUid && cardId) {
+      const same = hand.querySelector<HTMLElement>(`[data-card-uid="${CSS.escape(cardUid)}"]`)
+        ?? hand.querySelector<HTMLElement>(`[data-card-id="${CSS.escape(cardId)}"]:not(:disabled)`);
+      same?.focus({ preventScroll: true });
+    }
 
     this.renderer.setTopInset(window.innerWidth <= 720 ? top.offsetHeight + 6 : 0);
     this.renderer.render(live, live.validTargetHexes);
@@ -951,6 +957,7 @@ export class NullPointerApp {
       seedText: this.seedText,
       today: todayKey(),
       challengeSeed: this.challengeSeed,
+      challengeOutdated: this.challengeOutdated,
     }, {
       pick: (mod) => this.pickModule(mod),
       continueRun: () => this.continueRun(),
@@ -986,7 +993,7 @@ export class NullPointerApp {
       maxFloors: snap.maxEncounters,
       moduleId: snap.selectedModuleId,
       seed: this.combat.getSeed(),
-      shareUrl: buildShareUrl(`${window.location.origin}${window.location.pathname}`, { seed: this.combat.getSeed(), module: snap.selectedModuleId, ascension: snap.ascension }),
+      shareUrl: buildShareUrl(`${window.location.origin}${window.location.pathname}`, { seed: this.combat.getSeed(), module: snap.selectedModuleId, ascension: snap.ascension, rules: RULES_VERSION }),
       bounty: this.meta.bounty,
       outcome: this.lastOutcome,
       newAscension: this.newAscensionUnlocked,

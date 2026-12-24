@@ -45,6 +45,7 @@ export const de: Record<I18nKey, string> = {
   'ms.loss': 'NIEDERLAGE',
   'ms.runRow': '{result} · {module} · A{asc} · Etage {floors}/{max} · {seed}',
   'ms.challenge': 'Herausforderungs-Link geladen: Seed „{seed}“. Wähle ein Modul, um ihn zu spielen.',
+  'ms.challengeOld': 'Er stammt aus einer anderen Spielversion, der Lauf wird also anders verlaufen als beim Absender.',
 
   // ── Routenkarte ────────────────────────────────────────────────────────────
   'map.header': 'AKT {act} · ETAGE {floor}/{total} · {cycles} ZYKLEN',

@@ -72,7 +72,7 @@ describe('CombatSystem', () => {
       enemyStart: { q: 0, r: -1 },
     });
 
-    expect(combat.snapshot().enemyIntent).toContain('SCAN');
+    expect(combat.snapshot().intents[0].text).toContain('SCAN');
     combat.endTurn();
     const updated = combat.snapshot();
 
