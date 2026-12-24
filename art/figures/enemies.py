@@ -15,6 +15,9 @@ LOOKS.update({
     'en_eye': ('#ff1c08', 0, 0.3, 0.5, 1.5),
     'en_volt': ('#ffae00', 0, 0.4, 0, 1.3),
     'en_sand': ('#ff7a08', 0, 0.5, 0, 0.9),
+    'en_relay': ('#e09a2c', 0, 0.36, 0.5, 0),
+    'en_guard': ('#6f9be0', 0, 0.35, 0.5, 0),
+    'en_amber': ('#ff8a00', 0, 0.4, 0, 1.1),
     'en_wood': ('#7a3b22', 0, 0.42, 0.4, 0),
 })
 
@@ -428,6 +431,100 @@ def fork_bomb():
         ball(0.045, (s * r * 0.4, 0, r * 1.75), 'en_volt', parent=k)
 
 
+def watchdog_d():
+    """A relay on four legs that lets nobody near its pack: one paw on the shield, the tail reports that all is well."""
+    z = base('enemy')
+    d = group((0.06, 0.1, z), (0, 0, -40))
+    # body: relay housing with its contacts, a deep chest
+    box((0.42, 0.62, 0.34), (0, 0.16, 0.47), 'en_relay', 0.08, parent=d)
+    box((0.52, 0.34, 0.46), (0, -0.16, 0.52), 'en_relay', 0.1, parent=d)
+    for s in (-1, 1):
+        for y in (0.08, 0.2, 0.32):
+            box((0.04, 0.06, 0.14), (s * 0.215, y, 0.35), 'gold', 0.012, parent=d)
+    # heatsink along the back
+    box((0.3, 0.6, 0.05), (0, 0.14, 0.65), 'black', 0.015, parent=d)
+    for i in range(6):
+        box((0.3, 0.04, 0.2 - 0.012 * i), (0, -0.1 + i * 0.1, 0.75 - 0.006 * i), 'steel', 0.012, parent=d)
+    # legs; the left front paw rests on the shield
+    for s in (-1, 1):
+        ball(0.15, (s * 0.2, 0.38, 0.4), 'en_relay', (0.8, 1.1, 1.2), parent=d)
+        tube([(s * 0.23, 0.42, 0.36), (s * 0.24, 0.5, 0.2), (s * 0.24, 0.42, 0.04)], 0.06, 'steel_dark', parent=d)
+        box((0.18, 0.24, 0.1), (s * 0.24, 0.36, 0.05), 'black', 0.035, parent=d)
+    cyl(0.085, 0.36, (-0.2, -0.2, 0.24), 'steel_dark', 0.02, parent=d)
+    box((0.21, 0.28, 0.12), (-0.2, -0.26, 0.06), 'black', 0.04, parent=d)
+    # tail with its status LED
+    tube([(0, 0.44, 0.56), (0, 0.6, 0.62), (0, 0.66, 0.84), (0, 0.6, 1.02)], 0.045, 'black', parent=d)
+    cyl(0.07, 0.05, (0, 0.6, 1.02), 'steel', 0.015, parent=d)
+    ball(0.075, (0, 0.6, 1.08), 'en_eye', (1, 1, 1.25), parent=d)
+    # collar: a pin header bent around the neck
+    n = group((0, -0.3, 0.76), (38, 0, 0))
+    n.parent = d
+    cyl(0.2, 0.34, (0, 0, 0.02), 'en_relay', 0.03, parent=n)
+    cyl(0.27, 0.11, (0, 0, 0.02), 'red', 0.025, parent=n)
+    for x, y, a in around(10, 0.31, 18):
+        cyl(0.045, 0.15, (x, y, 0.02), 'steel', 0, rot=(0, 90, a), sides=4, top=0.0, parent=n)
+    # head, turned to the viewer
+    f = face((-0.28, -0.3, z + 1.04), 66, -16)
+    box((0.48, 0.38, 0.38), (0, 0.02, 0), 'en_relay', 0.1, parent=f)
+    box((0.29, 0.2, 0.34), (0, -0.09, 0.28), 'black', 0.06, parent=f)
+    box((0.27, 0.07, 0.3), (0, -0.225, 0.22), 'steel_dark', 0.025, parent=f)
+    ball(0.065, (0, 0.0, 0.45), 'rubber', (1.25, 0.8, 0.7), parent=f)
+    for s in (-1, 1):
+        cyl(0.045, 0.17, (s * 0.095, -0.14, 0.42), 'silk', 0, rot=(-90, 0, 0), sides=4, top=0.0, parent=f)
+        eye(0.08, (s * 0.145, 0.07, 0.19), 'en_eye', (0, s * 12, 0), parent=f)
+        prism([(-0.1, 0), (0.1, 0), (0.07, 0.2), (0.0, 0.34), (-0.08, 0.18)], 0.07, (s * 0.18, 0.16, -0.08), 'black', 0.02, rot=(0, 0, -s * 14), parent=f)
+    brows(f, 0.145, 0.165, 0.22, (0.2, 0.06, 0.07), 'black', 20)
+    # shield
+    k = face((0.3, -0.42, z + 0.3), 62, 8)
+    plate = [(-0.25, 0.24), (0, 0.29), (0.25, 0.24), (0.25, -0.02), (0.15, -0.21), (0, -0.31), (-0.15, -0.21), (-0.25, -0.02)]
+    prism(plate, 0.07, (0, 0, -0.04), 'steel', 0.02, parent=k)
+    prism([(x * 0.78, y * 0.78) for x, y in plate], 0.03, (0, 0, 0.03), 'en_guard', 0.01, parent=k)
+    ball(0.095, (0, -0.07, 0.06), 'gold', (1.15, 0.85, 0.35), parent=k)
+    for x, y in ((-0.12, 0.03), (-0.045, 0.09), (0.045, 0.09), (0.12, 0.03)):
+        ball(0.042, (x, y, 0.06), 'gold', (0.85, 1.15, 0.6), parent=k)
+    tube([(0.1, -0.06, z + 0.5), (0.24, -0.22, z + 0.66), (0.29, -0.36, z + 0.66)], 0.1, 'en_relay')
+    box((0.2, 0.2, 0.13), (0.3, -0.42, z + 0.66), 'black', 0.045, rot=(20, 0, 8))
+
+
+def service():
+    """One of the blocks systemd juggles, grown legs: ribbed arms, a gear for a crown, a star where PID 1 wears its number."""
+    z = base('enemy')
+    for s in (-1, 1):
+        box((0.13, 0.07, 0.4), (s * 0.14, 0.03, z + 0.22), 'gold', 0.015)
+        box((0.21, 0.29, 0.1), (s * 0.15, -0.04, z + 0.05), 'black', 0.04)
+    b = group((0, 0.05, z + 0.4), (-14, 0, 0))
+    box((0.5, 0.42, 0.1), (0, 0, 0.04), 'black', 0.03, parent=b)
+    box((0.6, 0.5, 0.56), (0, 0, 0.36), 'red', 0.1, parent=b)
+    box((0.62, 0.52, 0.05), (0, 0, 0.2), 'gold', 0.02, parent=b)
+    eye(0.14, (0, -0.25, 0.41), 'en_amber', (84, 0, 0), parent=b)
+    box((0.36, 0.12, 0.08), (0, -0.27, 0.61), 'gold', 0.025, parent=b)
+    # gear and star
+    c = group((0, -0.01, 0.7), (-14, 0, 0))
+    c.parent = b
+    cyl(0.17, 0.12, (0, 0, -0.02), 'red_dark', 0.02, parent=c)
+    cyl(0.31, 0.11, (0, 0, 0.07), 'gold', 0.025, parent=c)
+    for x, y, a in around(8, 0.34, 22.5):
+        box((0.15, 0.13, 0.11), (x, y, 0.07), 'gold', 0.025, rot=(0, 0, a), parent=c)
+    cyl(0.215, 0.03, (0, 0, 0.135), 'ceramic', 0.01, parent=c)
+    for a in (30, 90, 150):
+        box((0.32, 0.065, 0.03), (0, 0, 0.16), 'black', 0.008, rot=(0, 0, a), parent=c)
+    # arms: cable sleeves like the big one's
+    for pts in ([(-0.28, 0, z + 0.72), (-0.5, -0.02, z + 0.66), (-0.58, -0.12, z + 0.5), (-0.5, -0.24, z + 0.4)],
+                [(0.28, 0, z + 0.72), (0.52, -0.02, z + 0.62), (0.66, -0.08, z + 0.74), (0.6, -0.14, z + 0.96)]):
+        tube(pts, 0.065, 'red')
+        for t in (0.25, 0.42, 0.59, 0.76):
+            u = 1 - t
+            at = [u ** 3 * p + 3 * u * u * t * q + 3 * u * t * t * r + t ** 3 * e for p, q, r, e in zip(*pts)]
+            way = [u * u * (q - p) + 2 * u * t * (r - q) + t * t * (e - r) for p, q, r, e in zip(*pts)]
+            ring = torus(0.068, 0.018, at, 'red_dark')
+            ring.rotation_euler = Vector(way).to_track_quat('Z', 'Y').to_euler()
+        ball(0.09, pts[-1], 'gold')
+    # spanner
+    w = group((0.6, -0.16, z + 0.96), (62, 0, -18))
+    box((0.075, 0.46, 0.05), (0, 0.08, 0), 'steel', 0.015, parent=w)
+    prism([(-0.05, 0), (0.05, 0), (0.12, 0.07), (0.12, 0.2), (0.05, 0.22), (0.05, 0.11), (-0.05, 0.11), (-0.05, 0.22), (-0.12, 0.2), (-0.12, 0.07)], 0.07, (0, 0.28, -0.035), 'steel', 0.012, parent=w)
+
+
 FIGURES = {
     'cron-d': cron_d,
     'heap-warden': heap_warden,
@@ -438,4 +535,6 @@ FIGURES = {
     'proc-leak': proc_leak,
     'zombie-proc': zombie_proc,
     'fork-bomb': fork_bomb,
+    'watchdog-d': watchdog_d,
+    'service': service,
 }
