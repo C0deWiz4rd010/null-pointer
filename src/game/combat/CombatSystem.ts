@@ -652,7 +652,7 @@ export class CombatSystem {
         const dist = this.grid.distance(this.player.position, e.position);
         return dist >= range.min && dist <= range.max;
       })
-      ?? this.enemy;
+      ?? this.defaultFoe;
 
     const vulnerable = this.statusValue(foe, 'vulnerable');
     const withVulnerable = (raw: number) => raw + (vulnerable > 0 ? Math.ceil(raw * 0.5 * vulnerable) : 0);
@@ -1481,7 +1481,8 @@ export class CombatSystem {
         this.applyStatus(this.player, 'regen', Math.round(effect.value * mul), effect.duration ?? 3, 'player');
         break;
       case 'onNextPlayDamage':
-        this.pendingTriggers.push({ kind: 'damageMultiplier', value: effect.value });
+        // Newest first: the card says "next damage card", older triggers wait behind it.
+        this.pendingTriggers.unshift({ kind: 'damageMultiplier', value: effect.value });
         this.pushLog(`Trigger armed :: next damage card deals ×${effect.value} damage.`);
         break;
       case 'stackPush': {
@@ -1636,7 +1637,6 @@ export class CombatSystem {
     switch (action.kind) {
       case 'armor':
         this.applyArmor(this.enemy, action.armor ?? 0, 'enemy');
-        this.pushLog(`${template.name} ${action.label} :: +${action.armor ?? 0} armor.`);
         break;
       case 'heal': {
         const amount = Math.min(action.heal ?? 0, this.enemy.maxHp - this.enemy.hp);
@@ -1670,7 +1670,7 @@ export class CombatSystem {
     const tag = `${starved ? ' [STARVED]' : ''}${p2tag}`;
     const statusText = action.status && !starved ? ` + ${action.status.kind} ${action.status.value}` : '';
     switch (action.kind) {
-      case 'armor': return `${action.label} :: gain ${action.armor ?? 0} armor${tag}`;
+      case 'armor': return `${action.label} :: ${this.armorIntent(action.armor ?? 0)}${tag}`;
       case 'heal':  return `${action.label} :: restore ${action.heal ?? 0} HP${tag}`;
       case 'status': return `${action.label} :: ${action.status?.kind ?? 'curse'} ${action.status?.value ?? 0}${starved ? ' (drained)' : ''}${p2tag}`;
       default: {
@@ -1735,7 +1735,6 @@ export class CombatSystem {
       return;
     }
     this.applyArmor(this.enemy, p2 ? 5 : 3, 'enemy');
-    this.pushLog(`heap.warden hardens :: +${p2 ? 5 : 3} armor.`);
   }
 
   private runCollectorTurn(): void {
@@ -2172,7 +2171,7 @@ export class CombatSystem {
         if (this.round % interval === 0 && this.enemy.cpu >= 3) return `SCHEDULED_TASK :: ${dmg} damage${p2tag}`;
         if (distance > 1) return this.walkIntent(p2);
         if (this.enemy.cpu >= 2) return `HOURLY :: ${this.dm(p2 ? 9 : 6)} damage${p2tag}`;
-        return `BUFFER :: gain ${p2 ? 3 : 2} armor`;
+        return `BUFFER :: ${this.armorIntent(p2 ? 3 : 2)}`;
       }
       case 'sentinel': {
         // The player's debuffs lose one turn before the enemy acts, so a last-turn mark is gone by then.
@@ -2180,10 +2179,14 @@ export class CombatSystem {
         if (!marked && distance <= 3 && this.enemy.cpu >= 2) return `SCAN :: apply vulnerable${p2tag}`;
         if (distance <= 2 && this.enemy.cpu >= 3) return `QUARANTINE :: ${this.dm(p2 ? 7 : 4)} dmg + root${p2 ? ' + shieldBreak' : ''}`;
         if (distance > 2) return this.walkIntent(p2);
-        return `BARRIER :: gain ${p2 ? 5 : 3} armor`;
+        return `BARRIER :: ${this.armorIntent(p2 ? 5 : 3)}`;
       }
       default: return 'IDLE';
     }
+  }
+
+  private armorIntent(amount: number): string {
+    return this.hasStatus(this.enemy, 'shieldBreak') ? 'armor denied (shield break)' : `gain ${amount} armor`;
   }
 
   private walkIntent(p2: boolean): string {

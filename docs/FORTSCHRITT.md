@@ -24,6 +24,7 @@ und welche Entscheidungen unterwegs gefallen sind.
 | Schritt | Stand |
 |---|---|
 | A Ausgangslage | erledigt |
+| B Fehler | erledigt |
 
 ## A – Ausgangslage
 
@@ -43,6 +44,23 @@ Balance-Bot, 300 Läufe je Modul, Ascension 0:
 | wireguard | 15,0 % | 5,77 | 9,05 | 17,1 |
 | bpf | 2,3 % | 3,83 | 6,12 | 23,6 |
 | **Mittel** | **19,7 %** | | | |
+
+## B – Fehler
+
+Alle Punkte der Liste sind behoben, jeweils mit einem Test, der vorher rot war (`tests/rule-fixes.test.ts`,
+`tests/reachability.test.ts`, `e2e/smoke.spec.ts`). Ein unabhängiges Review fand sieben weitere Fehler, auch die sind behoben.
+
+Entscheidungen und Abweichungen:
+- `MEMORY_LEAK` erhöht das CPU-Maximum um 1. Der Bonus „über dem Maximum“ wäre beim Nachladen wieder abgeschnitten worden.
+- Mehrere „nächste Schadenskarte ×n“ stapeln sich: die neueste wirkt zuerst, ältere warten.
+- Der Erreichbarkeitstest lässt acht statt sechs Runden zu, weil langsame Gegner erst laufen und dann einen Status setzen.
+- `0x80` entzieht laufenden Gegnern CPU ohne spürbare Folge (volles Nachladen am Rundenende). Bleibt bis H, dort kommen neue Feldregeln.
+- Zusätzlich gefunden und behoben: Einstellungen, Hilfe und Startbildschirm liefen auf Handys seitlich über; Figuren blieben nach
+  dem Erscheinen klein; gehaltenes Enter klickte sich durch Folgebildschirme; Reste beim Abschalten der Effekte.
+
+Bot nach B (300 Läufe je Modul): netfilter 12,0 %, ext4 9,3 %, nvidia 48,3 %, wireguard 7,0 %, bpf 3,0 %, Mittel **15,9 %**
+(vorher 19,7 %). Schwerer, weil Gegner-Rüstung jetzt wirkt und Nahkämpfer überall ankommen. Der Schadensfaktor bleibt bis H
+unverändert, dort wird ohnehin neu eingestellt.
 
 ## Offen für den Auftraggeber
 

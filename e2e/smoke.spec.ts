@@ -170,6 +170,36 @@ test('dialogs open above the start screen', async ({ page }) => {
   }
 });
 
+test('nothing scrolls sideways on phones, even with large German text', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'only meaningful on the touch project');
+  await page.setViewportSize({ width: 360, height: 740 });
+  await page.addInitScript(() => localStorage.setItem('null_pointer.meta', JSON.stringify({ settings: { lang: 'de', textScale: 1.5, tutorialDone: true } })));
+  await page.goto('./');
+  await expect(page.locator('.module-card')).toHaveCount(5);
+  const sideways = (selector: string) => page.$eval(selector, (el) => el.scrollWidth - el.clientWidth);
+  expect(await sideways('.module-select-screen')).toBeLessThanOrEqual(0);
+  for (const key of ['o', '?']) {
+    await page.keyboard.press(key);
+    expect(await sideways('.modal-overlay > *'), key).toBeLessThanOrEqual(0);
+    await page.keyboard.press('Escape');
+  }
+});
+
+test('a held Enter does not click through the next screens', async ({ page }) => {
+  await startRun(page);
+  await page.locator('.tutorial-actions .action-button:not(.primary)').click();
+  await page.evaluate(() => {
+    const np = (window as unknown as { __np: { combat: { enemies: Array<{ hp: number }>; endTurn: () => void }; render: () => void } }).__np;
+    np.combat.enemies.forEach((e) => { e.hp = 0; });
+    np.combat.endTurn();
+    np.render();
+  });
+  await page.locator('.draft-card').first().focus();
+  for (let i = 0; i < 4; i += 1) await page.keyboard.down('Enter'); // repeats after the first
+  await page.keyboard.up('Enter');
+  await expect(page.locator('.map-screen')).toBeVisible();
+});
+
 test('a new run over a saved one asks first', async ({ page }) => {
   await startRun(page);
   await page.locator('.tutorial-actions .action-button:not(.primary)').click();

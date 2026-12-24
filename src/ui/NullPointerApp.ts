@@ -705,6 +705,9 @@ export class NullPointerApp {
       || target instanceof HTMLTextAreaElement
       || target instanceof HTMLSelectElement;
 
+    // A held Enter would click its way through every screen that opens under it.
+    if (e.repeat && !typing && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); return; }
+
     const activeOverlay = this.modal
       ? this.modalOverlay
       : this.appState === 'module-select'

@@ -672,6 +672,7 @@ export class PixiRenderer {
     this.fxLayer.removeChildren().forEach((c) => c.destroy());
     this.shakeMagnitude = 0;
     this.world.position.set(0, 0);
+    for (const t of this.tiles.values()) t.gfx.alpha = 1;
   }
 
   private snapEntities(): void {

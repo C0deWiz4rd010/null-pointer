@@ -138,6 +138,15 @@ describe('announced turns', () => {
     expect(c.snapshot().enemyIntent).toContain('ROOTED');
   });
 
+  test('armor that shield break will deny is not promised', () => {
+    const c = duel('dockerd');
+    const e = internals(c);
+    expect(c.snapshot().enemyIntent).toContain('gain 8 armor');
+    e.applyStatus(e.enemies[0], 'shieldBreak', 1, 2, 'enemy');
+    expect(c.snapshot().enemyIntent).toContain('armor denied');
+    expect(c.snapshot().enemyIntentKinds[0]).toBe('defend');
+  });
+
   test('a rooted kernel.panic does not log a move', () => {
     const c = far('kernel-panic');
     root(c);
@@ -192,6 +201,27 @@ describe('cards and relics', () => {
     const hp = c.snapshot().enemy.hp;
     c.playCard('OP-001', { q: 0, r: 1 });
     expect(hp - c.snapshot().enemy.hp).toBe(8);
+  });
+
+  test('the newest multiplier applies first, older ones wait', () => {
+    const c = duel('cron-d', [cardById('SC-025'), ...cards('OP-001', 4)]);
+    const e = internals(c);
+    e.player.cpu = 9;
+    (c as unknown as { pendingTriggers: unknown[] }).pendingTriggers.push({ kind: 'damageMultiplier', value: 1.5 }); // bpf passive
+    c.playCard('SC-025'); // ×3
+    const hit = () => { const hp = c.snapshot().enemy.hp; c.playCard('OP-001', { q: 0, r: 1 }); return hp - c.snapshot().enemy.hp; };
+    expect([hit(), hit(), hit()]).toEqual([12, 6, 4]);
+  });
+
+  test('previews compare with the living enemy, like the card itself', () => {
+    const c = duel('cron-d', cards('OP-031'));
+    const e = internals(c);
+    e.enemies[0].hp = 0;
+    e.player.hp = 20;
+    const announced = c.previewCard('OP-031')!.heal;
+    c.playCard('OP-031');
+    expect(announced).toBe(12);
+    expect(c.snapshot().player.hp).toBe(32);
   });
 
   test('MEMORY_LEAK grants one more CPU every round', () => {
