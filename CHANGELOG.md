@@ -21,6 +21,9 @@
   damage, friendly fire, tamer field zones, rising pressure from round 8. Runs saved under the old rules cannot be continued.
 - The board shows where you will be hit and for how much; the end turn button tells what the turn will cost.
 - Undo (`U`, `Ctrl+Z`) and full keyboard control of the board (arrow keys, `Enter`).
+- **New look:** the board is a circuit board with figures modelled in Blender, cards are punch cards with 90 pictures of
+  their own, relics and icons are drawn, events come out of the line printer. The fight fills the whole window on desktop
+  and phone. New app icon. The CRT filter, code rain, ASCII figures and emojis are gone.
 - MIT license file.
 
 ## [0.2.0] — 2026-10-23
