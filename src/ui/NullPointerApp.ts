@@ -828,8 +828,8 @@ export class NullPointerApp {
     const top = this.boardHost.querySelector<HTMLElement>('.overlay-top');
     if (!hud || !hand || !top) throw new Error('UI container missing');
 
-    // Keep keyboard focus on the same card across the rebuild.
-    const focusedCard = document.activeElement instanceof HTMLElement ? document.activeElement.dataset.cardUid : undefined;
+    // Keep keyboard focus on the same card across the rebuild, or on another copy once it was played.
+    const { cardUid, cardId } = document.activeElement instanceof HTMLElement ? document.activeElement.dataset : ({} as DOMStringMap);
 
     setChildren(hud,
       buildBoot(live, () => this.openModal('settings')),
@@ -844,7 +844,11 @@ export class NullPointerApp {
       onDeck: () => this.toggleModal('deck'),
       onEndTurn: () => this.endTurn(),
     }));
-    if (focusedCard) hand.querySelector<HTMLElement>(`[data-card-uid="${CSS.escape(focusedCard)}"]`)?.focus({ preventScroll: true });
+    if (cardUid && cardId) {
+      const same = hand.querySelector<HTMLElement>(`[data-card-uid="${CSS.escape(cardUid)}"]`)
+        ?? hand.querySelector<HTMLElement>(`[data-card-id="${CSS.escape(cardId)}"]:not(:disabled)`);
+      same?.focus({ preventScroll: true });
+    }
 
     this.renderer.setTopInset(window.innerWidth <= 720 ? top.offsetHeight + 6 : 0);
     this.renderer.render(live, live.validTargetHexes);

@@ -64,7 +64,7 @@ async function capture(name, options) {
   await shot('09-event');
   await force('rest');
   await shot('10-rest');
-  await app('(np) => { np.combat.cycles = 120; np.combat.openShop(); }');
+  await app('(np) => { np.combat.addCycles(120); np.combat.openShop(); }');
   await force('shop');
   await shot('11-shop');
   await force('gameover');

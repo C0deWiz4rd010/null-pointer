@@ -98,6 +98,12 @@ unverändert, dort wird ohnehin neu eingestellt.
 - Spezialfelder gehören zum Kampfzustand (`zones`).
 - `RULES_VERSION` (derzeit 1) steht im Spielstand und als `rv` im Challenge-Link. H erhöht sie.
 - Speichern mitten im Kampf folgt nach H, damit das Format nur einmal wechselt.
+- Gegenprüfung von D–F: rund 1.400 Zufallsläufe alt gegen neu ergaben keinen Unterschied bei HP, Händen und Ankündigungen,
+  mit einer Ausnahme: `0x7F` und verbrauchte Karten entfernen jetzt genau die gespielte Kopie statt der ersten gleichen
+  Karte im Deck. Danach mischt derselbe Seed anders. Das ist gewollt und gehört zur Regelversion 2 (H).
+- Neu sichtbar und gewollt: Heilzahl und Ton auch bei Regeneration, Reparatur nach dem Kampf, `SWAP_PARTITION` und `NULL_DEREFERENCE`.
+- Behoben: Fokus springt nach dem Ausspielen auf die nächste gleiche Karte, Ereignisse einer Runde nennen ihre Ursache,
+  `npm run screens` zeigt im Laden wieder Guthaben.
 
 ## Offen für den Auftraggeber
 

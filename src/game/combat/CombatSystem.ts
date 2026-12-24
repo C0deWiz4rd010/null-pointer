@@ -907,7 +907,7 @@ export class CombatSystem {
   }
 
   endTurn(): void {
-    this.act(() => this.endTurnInner());
+    this.act(() => this.withActor(null, { kind: 'rule', id: 'turn' }, () => this.endTurnInner()));
   }
 
   private get outcome(): CombatSnapshot['combatOutcome'] {
@@ -920,7 +920,9 @@ export class CombatSystem {
     const before = this.outcome;
     command();
     const { outcome } = this;
-    if (before === 'ongoing' && outcome !== 'ongoing') this.emit({ type: 'end', outcome });
+    if (before === 'ongoing' && outcome !== 'ongoing') {
+      this.withActor(null, { kind: 'rule', id: 'end' }, () => this.emit({ type: 'end', outcome }));
+    }
     this.claimVictory();
   }
 
