@@ -1468,7 +1468,7 @@ export class CombatSystem {
         const pushed = this.grid.pushFrom(this.player.position, tgt.position, effect.value, this.occupiedHexes(tgt));
         tgt.position = pushed;
         this.pushLog(`Push :: ${tgt.name} displaced to ${this.formatPos(tgt.position)}.`);
-        this.applyEnemyFieldEntryEffects(tgt);
+        this.applyEnemyFieldEntryEffects(tgt, 'push');
         break;
       }
       case 'pull': {
@@ -1481,7 +1481,7 @@ export class CombatSystem {
         }
         tgt.position = pullPos;
         this.pushLog(`Pull :: ${tgt.name} reeled to ${this.formatPos(tgt.position)}.`);
-        this.applyEnemyFieldEntryEffects(tgt);
+        this.applyEnemyFieldEntryEffects(tgt, 'pull');
         break;
       }
       case 'cleanse': {
@@ -1576,7 +1576,7 @@ export class CombatSystem {
     if (distance > 1) {
       const blockers = [this.player.position, ...this.enemies.filter((e) => e !== minion && e.hp > 0).map((e) => e.position)];
       minion.position = this.grid.stepToward(minion.position, this.player.position, blockers);
-      this.applyEnemyFieldEntryEffects(minion);
+      this.applyEnemyFieldEntryEffects(minion, 'step');
       this.pushLog(`${minion.name} spreads :: advancing to ${this.formatPos(minion.position)}.`);
       return;
     }
@@ -1969,14 +1969,15 @@ export class CombatSystem {
       this.pendingDamageEvents.push({ pos: { ...this.player.position }, amount: 2, kind: 'heal' });
       this.pushLog('Field 0x0D CR :: +2 HP on entry.');
       for (const e of this.enemies.filter((en) => en.hp > 0)) {
-        const pushed = this.grid.pushFrom(this.player.position, e.position, 1, [this.player.position]);
+        const pushed = this.grid.pushFrom(this.player.position, e.position, 1, this.occupiedHexes(e));
         e.position = pushed;
         this.pushLog(`Field 0x0D CR :: ${e.name} pushed to ${this.formatPos(e.position)}.`);
       }
     }
     if (addr === '0x0A') {
       if (!this.hasStatus(this.player, 'root')) {
-        const advanced = this.grid.stepToward(this.player.position, this.enemy.position, [this.enemy.position]);
+        const goal = this.enemies.find((e) => e.hp > 0) ?? this.enemy;
+        const advanced = this.grid.stepToward(this.player.position, goal.position, this.livingEnemyHexes());
         if (!sameHex(advanced, this.player.position)) {
           this.player.position = advanced;
           this.pushLog(`Field 0x0A LF :: advanced to ${this.formatPos(this.player.position)}.`);
@@ -1987,7 +1988,8 @@ export class CombatSystem {
     }
   }
 
-  private applyEnemyFieldEntryEffects(enemy: FighterState): void {
+  /** `cause` tells a walking enemy from one that a card moved: only the latter bounces off 0x0D. */
+  private applyEnemyFieldEntryEffects(enemy: FighterState, cause: 'step' | 'push' | 'pull'): void {
     const addr = this.getFieldAddress(enemy.position);
     if (!addr) return;
     switch (addr) {
@@ -1996,15 +1998,15 @@ export class CombatSystem {
         this.pushLog(`Field 0xFF OVERFLOW :: ${enemy.name} overflows — 8 damage.`);
         break;
       case '0x0D':
-        if (!this.hasStatus(enemy, 'root')) {
-          const bounced = this.grid.pushFrom(this.player.position, enemy.position, 1, [this.player.position]);
+        if (cause === 'push' && !this.hasStatus(enemy, 'root')) {
+          const bounced = this.grid.pushFrom(this.player.position, enemy.position, 1, this.occupiedHexes(enemy));
           enemy.position = bounced;
           this.pushLog(`Field 0x0D CR :: ${enemy.name} bounced to ${this.formatPos(enemy.position)}.`);
         }
         break;
       case '0x0A':
         if (!this.hasStatus(enemy, 'root')) {
-          const pulled = this.grid.stepToward(enemy.position, this.player.position, [this.player.position]);
+          const pulled = this.grid.stepToward(enemy.position, this.player.position, this.occupiedHexes(enemy));
           if (!sameHex(pulled, enemy.position)) {
             enemy.position = pulled;
             this.pushLog(`Field 0x0A LF :: ${enemy.name} dragged to ${this.formatPos(enemy.position)}.`);
@@ -2227,7 +2229,7 @@ export class CombatSystem {
     }
     const otherBlockers = this.enemies.slice(1).filter((e) => e.hp > 0).map((e) => e.position);
     this.enemy.position = this.grid.stepToward(this.enemy.position, this.player.position, [this.player.position, ...otherBlockers]);
-    this.applyEnemyFieldEntryEffects(this.enemy);
+    this.applyEnemyFieldEntryEffects(this.enemy, 'step');
     return true;
   }
 
