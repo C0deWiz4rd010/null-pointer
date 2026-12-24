@@ -1467,11 +1467,11 @@ export class CombatSystem {
     return this.grid.closerStep(enemy.position, this.player.position, this.occupiedHexes(enemy));
   }
 
-  /** Would this action hit the player where everyone stands now? */
-  private lands(enemy: FighterState, { aim }: EnemyPlan): boolean {
+  /** Would this action of an enemy on `from` hit the player? A chasing one has jumped already. */
+  private hitsFrom(from: HexPos, { aim }: EnemyPlan): boolean {
     if (!aim) return false;
     if (aim.mode === 'locked') return aim.cells.some((cell) => sameHex(cell, this.player.position));
-    return this.grid.distance(this.lungeStep(enemy, aim.range) ?? enemy.position, this.player.position) <= aim.range;
+    return this.grid.distance(from, this.player.position) <= aim.range;
   }
 
   private enemyIntents(): EnemyIntent[] {
@@ -1483,7 +1483,7 @@ export class CombatSystem {
         ...plan,
         uid: enemy.uid,
         text: planText(plan),
-        lands: this.lands(enemy, plan),
+        lands: this.hitsFrom((plan.aim?.mode === 'chase' && this.lungeStep(enemy, plan.aim.range)) || enemy.position, plan),
         total: attack?.type === 'attack' ? attack.hits * this.modifiedDamage(this.player, attack.damage) : 0,
       };
     });
@@ -1504,7 +1504,7 @@ export class CombatSystem {
       }
       if (enemy.hp <= 0) return;
     }
-    const lands = this.lands(enemy, plan);
+    const lands = this.hitsFrom(enemy.position, plan);
     if (aim && !lands) {
       this.emit({ type: 'miss', target: enemy.uid });
       this.pushLog(`MISS :: ${enemy.name} hits nothing but air.`);

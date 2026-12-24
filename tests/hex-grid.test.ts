@@ -16,11 +16,11 @@ describe('HexGrid', () => {
     expect(grid.distance(next, { q: 0, r: -2 })).toBeLessThan(4);
   });
 
-  test('pushPath moves a target away from origin', () => {
+  test('push moves a target away from origin', () => {
     const grid = new HexGrid(2);
     const origin = { q: 0, r: 2 };
     const target = { q: 0, r: 0 };
-    const pushed = grid.pushPath(origin, target, 1).at(-1)!;
+    const pushed = grid.push(origin, target, 1).path.at(-1)!;
     expect(grid.distance(origin, pushed)).toBeGreaterThan(grid.distance(origin, target));
   });
 

@@ -62,7 +62,7 @@ describe('enemy armor', () => {
 
 describe('statuses', () => {
   test('regen ticks for its full duration', () => {
-    const c = new CombatSystem({ seed: 'regen', deck: cards('DP-023', 7), playerStart: { q: 0, r: 2 }, enemyStart: { q: 0, r: -2 } });
+    const c = new CombatSystem({ seed: 'regen', encounterId: 'heap-warden', deck: cards('DP-023', 7), playerStart: { q: 0, r: 2 }, enemyStart: { q: 0, r: -2 } });
     c.applyEventDamage(30);
     const e = internals(c);
     e.enemies.forEach((en) => e.applyStatus(en, 'root', 1, 9, 'enemy'));
@@ -159,7 +159,8 @@ describe('announced turns', () => {
   test('a rooted cron.d still announces its scheduled task', () => {
     const c = far('cron-d');
     root(c);
-    internals(c).combat.round = 5;
+    internals(c).combat.round = 3;
+    c.endTurn();
     expect(c.snapshot().intents[0].text).toContain('SCHEDULED_TASK');
   });
 
