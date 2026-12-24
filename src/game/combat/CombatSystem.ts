@@ -35,6 +35,7 @@ import {
   type MapNode,
   type NodeType,
 } from '../run/RunPlan';
+import { ABILITIES, DROP_DAMAGE, JOURNAL_ARMOR, MAX_DROPS, PARALLEL_SHARE, PARALLEL_STACK, ROLLBACK_MAX, VERIFIER_ROLLS, type Ability } from '../modules/moduleKits';
 import { MODULES } from '../run/modules';
 import { RULES_VERSION } from '../run/rules';
 import { parseRunSave, type RunSave } from '../run/runSave';
@@ -42,6 +43,8 @@ import { parseRunSave, type RunSave } from '../run/runSave';
 export interface CardPlayability {
   canPlay: boolean;
   reason: string | null;
+  /** What the card costs right now. */
+  cost: number;
 }
 
 // ── Draft Items ────────────────────────────────────────────────────────────────
@@ -105,6 +108,20 @@ export interface CombatSnapshot {
   /** Hexes the player can step to right now, and what a step costs (0 for the first one each round). */
   stepTargets: HexPos[];
   stepCost: number;
+  ability: AbilityState;
+  /** DROP rules on the board. */
+  drops: HexPos[];
+}
+
+export interface AbilityState extends Ability {
+  moduleId: string;
+  ready: boolean;
+  /** Why it cannot be used right now. */
+  reason: string | null;
+  /** Hexes it can be aimed at. */
+  targets: HexPos[];
+  /** The number behind it: rolled multiplier, HP to restore, rules on the board. */
+  value: number | null;
 }
 
 // ── Internal interfaces ────────────────────────────────────────────────────────
@@ -115,6 +132,8 @@ interface EffectContext {
   targetHex?: HexPos;
   primaryTarget?: FighterState;
   aoeEnemies?: FighterState[];
+  /** Single hits also reach the other enemies (`nvidia.ko` with enough stack). */
+  parallel?: boolean;
 }
 
 
@@ -142,7 +161,7 @@ const BASE_PLAYER = {
   cpuMax: 8,
 };
 
-const NETFILTER_DROP_DAMAGE = 6;
+const NETFILTER_DROP_DAMAGE = 3;
 const MAX_VULNERABLE_STACKS = 2;
 const DRAFT_RARITY_WEIGHT: Record<'common' | 'uncommon' | 'rare', number> = { common: 60, uncommon: 30, rare: 10 };
 const DRAFT_RARE_MIN_ENCOUNTER = 2;
@@ -325,6 +344,8 @@ export class CombatSystem {
       ascension: this.run.ascension,
       stepTargets: this.stepTargets(),
       stepCost: this.stepCost(),
+      ability: this.abilityState(),
+      drops: this.combat.drops,
     };
   }
 
@@ -384,6 +405,7 @@ export class CombatSystem {
   private moveFighter(target: FighterState, how: MoveKind, path: HexPos[]): boolean {
     if (path.length < 2) return false;
     this.emit({ type: 'move', target: target.uid, how, path });
+    if (!this.isPlayer(target)) this.triggerDrops(target, path);
     return true;
   }
 
@@ -445,7 +467,7 @@ export class CombatSystem {
     for (const event of events) {
       if (event.type === 'fizzle') out.fizzles = true;
       const byCard = event.cause.kind === 'card';
-      if (event.type === 'hit' && (byCard || event.cause.id === 'collision' || event.cause.kind === 'field')) {
+      if (event.type === 'hit' && (byCard || event.cause.id === 'collision' || event.cause.kind === 'field' || event.cause.kind === 'module')) {
         if (event.target === this.player.uid) out.selfDamage += event.net;
         else {
           const known = out.hits.find((x) => x.uid === event.target);
@@ -560,8 +582,9 @@ export class CombatSystem {
 
   private armBpfTrigger(): void {
     if (this.run.moduleId !== 'bpf') return;
-    if (this.combat.pendingTriggers.some((t) => t.kind === 'damageMultiplier')) return;
-    this.combat.pendingTriggers.push({ kind: 'damageMultiplier', value: 1.5 });
+    const value = this.rng.pick(VERIFIER_ROLLS);
+    this.combat.pendingTriggers = [...this.combat.pendingTriggers.filter((t) => !t.roll), { kind: 'damageMultiplier', value, roll: true }];
+    this.pushLog(`VERIFIER :: next damage card ×${value}.`);
   }
 
   /** Snapshot of the run for autosave. Only valid between combats (map, rest, shop, event screens). */
@@ -890,13 +913,12 @@ export class CombatSystem {
 
     // HIGH BIT field doubles cost/effects
     const highBit = this.isPlayerOnField('0x80');
-    let cpuCost = highBit ? card.cost * 2 : card.cost;
+    const cpuCost = this.costOf(card);
     const effectMul = highBit ? 2 : 1;
     if (highBit) this.pushLog(`HIGH BIT field :: costs doubled to ${cpuCost} CPU.`);
 
     // Branch predictor relic: first card each round costs 1 less
     if (this.combat.firstCardThisRound && this.hasRelic('branch_predictor')) {
-      cpuCost = Math.max(0, cpuCost - 1);
       this.pushLog('BRANCH_PREDICTOR :: first card costs -1 CPU.');
     }
     this.combat.firstCardThisRound = false;
@@ -934,8 +956,9 @@ export class CombatSystem {
         ? this.enemies.filter((e) => e.hp > 0 && this.grid.distance(targetHex ?? this.player.position, e.position) <= blastRadius(card))
         : undefined;
 
+    const parallel = this.run.moduleId === 'nvidia' && this.player.stackCount >= PARALLEL_STACK;
     for (const effect of card.effects) {
-      this.resolveEffect(effect, { effectMul, totalDmgMul: finalDmgMul, targetHex, primaryTarget, aoeEnemies });
+      this.resolveEffect(effect, { parallel, effectMul, totalDmgMul: finalDmgMul, targetHex, primaryTarget, aoeEnemies });
       if (this.enemies.every((e) => e.hp <= 0) || this.player.hp <= 0) break;
     }
 
@@ -997,6 +1020,129 @@ export class CombatSystem {
     return true;
   }
 
+  // ── Module ability ─────────────────────────────────────────────────────────
+
+  private get ability(): Ability {
+    return ABILITIES[this.run.moduleId] ?? ABILITIES.netfilter;
+  }
+
+  abilityState(): AbilityState {
+    const { ability } = this;
+    const targets = this.abilityTargets();
+    const reason = this.abilityFault(targets);
+    return { ...ability, moduleId: this.run.moduleId, ready: reason === null, reason, targets: reason === null ? targets : [], value: this.abilityValue() };
+  }
+
+  private abilityValue(): number | null {
+    switch (this.run.moduleId) {
+      case 'netfilter': return this.combat.drops.length;
+      case 'ext4': return Math.min(ROLLBACK_MAX, this.combat.lastPhaseLoss, this.player.maxHp - this.player.hp);
+      case 'bpf': return this.combat.pendingTriggers.find((t) => t.roll)?.value ?? null;
+      default: return null;
+    }
+  }
+
+  private abilityFault(targets: HexPos[]): string | null {
+    const { ability } = this;
+    if (this.outcome !== 'ongoing') return 'combat is over';
+    if (this.combat.abilityUses[ability.limit] > 0) return ability.limit === 'round' ? 'ready again next round' : 'already used in this fight';
+    if (this.player.cpu < ability.cost) return `needs ${ability.cost} CPU`;
+    if (ability.aim && targets.length === 0) return 'no target in range';
+    if (this.run.moduleId === 'ext4' && this.abilityValue() === 0) return 'nothing to restore';
+    if (this.run.moduleId === 'bpf' && this.abilityValue() === null) return 'multiplier already spent';
+    return null;
+  }
+
+  private abilityTargets(): HexPos[] {
+    const { aim, range } = this.ability;
+    const near = (hex: HexPos) => this.grid.distance(this.player.position, hex) <= range;
+    if (aim === 'enemy') return this.livingEnemyHexes().filter(near);
+    if (aim !== 'hex') return [];
+    const taken = [this.player.position, ...this.livingEnemyHexes(), ...this.combat.drops, ...this.combat.zones.map((z) => z.pos)];
+    return this.grid.cells.filter((cell) => near(cell) && !taken.some((t) => sameHex(t, cell)));
+  }
+
+  /** Uses the ability of the module. Returns whether that was possible. */
+  useAbility(hex?: HexPos): boolean {
+    const { ability } = this;
+    const targets = this.abilityTargets();
+    if (this.abilityFault(targets) !== null || (ability.aim && !targets.some((t) => hex && sameHex(t, hex)))) return false;
+    const { moduleId } = this.run;
+    this.act(() => this.withActor(this.player, { kind: 'module', id: moduleId }, () => {
+      this.combat.selectedUid = null;
+      this.combat.abilityUses.round += 1;
+      this.combat.abilityUses.fight += 1;
+      this.emit({ type: 'ability', moduleId });
+      this.changeCpu(this.player, -ability.cost);
+      this.pushLog(`ABILITY :: ${ability.name}`);
+      this.runAbility(moduleId, hex);
+    }));
+    return true;
+  }
+
+  private runAbility(moduleId: string, hex: HexPos | undefined): void {
+    switch (moduleId) {
+      case 'netfilter':
+        if (hex) this.emit({ type: 'drops', drops: [...this.combat.drops, { ...hex }].slice(-MAX_DROPS) });
+        break;
+      case 'ext4':
+        this.heal(this.player, Math.min(ROLLBACK_MAX, this.combat.lastPhaseLoss));
+        break;
+      case 'nvidia':
+        this.combat.costMode = 'half';
+        break;
+      case 'wireguard': {
+        const enemy = this.enemies.find((e) => e.hp > 0 && hex && sameHex(e.position, hex));
+        if (enemy) this.swapWith(enemy);
+        break;
+      }
+      case 'bpf':
+        this.armBpfTrigger();
+        break;
+    }
+  }
+
+  private swapWith(enemy: FighterState): void {
+    const mine = { ...this.player.position };
+    const theirs = { ...enemy.position };
+    this.leaveOverflowIfMoved(enemy, () => this.moveFighter(enemy, 'pull', [theirs, mine]));
+    this.leaveOverflowIfMoved(this.player, () => this.moveFighter(this.player, 'jump', [mine, theirs]));
+    if (this.player.hp <= 0) return;
+    if (enemy.hp > 0) this.applyEnemyFieldEntryEffects(enemy, 'pull');
+    this.applyPlayerFieldEntryEffects();
+  }
+
+  /** An enemy walked, jumped or was shoved along `path`: every DROP rule on it goes off once. */
+  private triggerDrops(enemy: FighterState, path: HexPos[]): void {
+    const hit = this.combat.drops.filter((drop) => path.slice(1).some((cell) => sameHex(cell, drop)));
+    if (hit.length === 0) return;
+    this.withActor(this.player, { kind: 'module', id: 'netfilter' }, () => {
+      this.emit({ type: 'drops', drops: this.combat.drops.filter((drop) => !hit.includes(drop)) });
+      for (const _ of hit) this.applyDamage(enemy, DROP_DAMAGE);
+      this.pushLog(`DROP :: ${enemy.name} runs into a rule.`);
+    });
+  }
+
+  /** What a card costs right now. */
+  private costOf(card: CardDefinition): number {
+    const { costMode, firstCardThisRound } = this.combat;
+    let cost = card.cost;
+    if (costMode === 'half') cost = Math.ceil(cost / 2);
+    if (costMode === 'plusOne') cost += 1;
+    if (this.isPlayerOnField('0x80')) cost *= 2;
+    return firstCardThisRound && this.hasRelic('branch_predictor') ? Math.max(0, cost - 1) : cost;
+  }
+
+  /** Damage of a card to its one target. */
+  private strike(amount: number, { primaryTarget, parallel }: EffectContext): void {
+    const target = primaryTarget ?? this.defaultFoe;
+    this.applyDamage(target, amount);
+    if (!parallel) return;
+    for (const other of this.enemies) {
+      if (other !== target && other.hp > 0) this.applyDamage(other, Math.round(amount * PARALLEL_SHARE));
+    }
+  }
+
   // ── Enemy phase ────────────────────────────────────────────────────────────
 
   private endTurnInner(): void {
@@ -1008,6 +1154,7 @@ export class CombatSystem {
     this.pushLog(`ROUND ${this.combat.round} -> enemy phase`);
 
     // Enemy armor lasts through the player's turn and drops when the enemy acts again (or is halted).
+    const hpBefore = this.player.hp;
     this.emit({ type: 'enemyPhase' });
     for (const e of this.enemies.filter((en) => en.hp > 0)) {
       this.applyStartOfTurnStatuses(e);
@@ -1024,11 +1171,14 @@ export class CombatSystem {
       this.runEnemyTurn();
     }
     if (this.player.hp <= 0) return;
+    this.combat.lastPhaseLoss = Math.max(0, hpBefore - this.player.hp);
 
     for (const e of this.enemies) this.expireStatuses(e);
 
     if (this.enemies.some((e) => e.hp > 0)) {
-      this.emit({ type: 'round', round: this.combat.round + 1 });
+      this.emit({ type: 'round', round: this.combat.round + 1, armorKept: this.run.moduleId === 'ext4' ? JOURNAL_ARMOR : 0 });
+      this.combat.abilityUses.round = 0;
+      this.combat.costMode = this.combat.costMode === 'half' ? 'plusOne' : 'normal';
       this.run.stats.totalRoundsSurvived += 1;
 
       // netfilter passive: dropped packets damage every enemy at the start of each round
@@ -1089,6 +1239,10 @@ export class CombatSystem {
       stepUsed: false,
       fieldsUsed: [],
       plans: {},
+      abilityUses: { round: 0, fight: 0 },
+      drops: [],
+      costMode: 'normal',
+      lastPhaseLoss: 0,
       watchdogArmed: true,
       swapArmed: true,
       jitArmed: true,
@@ -1108,7 +1262,7 @@ export class CombatSystem {
       this.withActor(null, { kind: 'module', id: 'ext4' }, () => this.setArmor(this.player, 4));
     }
 
-    // bpf.o passive: the first card each round hits harder
+    // bpf.o passive: every round rolls a damage multiplier
     this.armBpfTrigger();
 
     // FIREWALL relic: start each combat with 6 armor
@@ -1250,7 +1404,7 @@ export class CombatSystem {
           for (const t of context.aoeEnemies) this.applyDamage(t, Math.round(effect.value * dmgMul) + jitBonus);
           if (context.aoeEnemies.length === 0) this.pushLog('AoE :: no targets in range.');
         } else {
-          this.applyDamage(context.primaryTarget ?? this.defaultFoe, Math.round(effect.value * dmgMul) + jitBonus);
+          this.strike(Math.round(effect.value * dmgMul) + jitBonus, context);
         }
         break;
       }
@@ -1379,7 +1533,7 @@ export class CombatSystem {
           const popped = Math.min(avail, effect.value);
           this.setStack(avail - popped);
           const burst = Math.round(popped * 4 * dmgMul);
-          this.applyDamage(context.primaryTarget ?? this.defaultFoe, burst);
+          this.strike(burst, context);
           this.pushLog(`Stack pop :: ${popped} entries freed → ${burst} burst damage.`);
         } else {
           this.pushLog('Stack empty :: POP yields nothing.');
@@ -1389,7 +1543,7 @@ export class CombatSystem {
       case 'damagePerStack': {
         const entries = Math.max(1, this.player.stackCount);
         const total = Math.round(entries * effect.value * dmgMul);
-        this.applyDamage(context.primaryTarget ?? this.defaultFoe, total);
+        this.strike(total, context);
         this.pushLog(`LOOP :: ${entries} iter${entries === 1 ? '' : 's'} → ${total} damage (stack intact).`);
         break;
       }
@@ -1949,24 +2103,24 @@ export class CombatSystem {
   // ── Card playability ───────────────────────────────────────────────────────
 
   private evaluateCardPlayability(card: CardDefinition): CardPlayability {
+    const cost = this.costOf(card);
     if (this.player.hp <= 0 || this.enemies.every((e) => e.hp <= 0)) {
-      return { canPlay: false, reason: 'combat is over' };
+      return { canPlay: false, reason: 'combat is over', cost };
     }
 
     const isHighBit = this.isPlayerOnField('0x80');
-    let actualCost = isHighBit ? card.cost * 2 : card.cost;
-    if (this.combat.firstCardThisRound && this.hasRelic('branch_predictor')) actualCost = Math.max(0, actualCost - 1);
 
-    if (actualCost > this.player.cpu) {
+    if (cost > this.player.cpu) {
       return {
         canPlay: false,
         reason: isHighBit
-          ? `needs ${actualCost} CPU (HIGH BIT doubles cost)`
-          : `needs ${card.cost} CPU`,
+          ? `needs ${cost} CPU (HIGH BIT doubles cost)`
+          : `needs ${cost} CPU`,
+        cost,
       };
     }
     if (card.effects.some((e) => e.type === 'moveSelf') && this.hasStatus(this.player, 'root')) {
-      return { canPlay: false, reason: 'is blocked by root' };
+      return { canPlay: false, reason: 'is blocked by root', cost };
     }
     if (card.target === 'enemy') {
       const range = card.range ?? { min: 1, max: 1 };
@@ -1975,9 +2129,9 @@ export class CombatSystem {
         const dist = this.grid.distance(this.player.position, e.position);
         return dist >= range.min && dist <= range.max;
       });
-      if (!anyInRange) return { canPlay: false, reason: `out of range (${range.min}-${range.max})` };
+      if (!anyInRange) return { canPlay: false, reason: `out of range (${range.min}-${range.max})`, cost };
     }
-    return { canPlay: true, reason: null };
+    return { canPlay: true, reason: null, cost };
   }
 
   // ── Conditions ─────────────────────────────────────────────────────────────

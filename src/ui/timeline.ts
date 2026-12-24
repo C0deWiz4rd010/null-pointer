@@ -23,6 +23,8 @@ export const CARD_MS = 900;
 
 const HOLD: Record<GameEvent['type'], number> = {
   card: 90,
+  ability: 200,
+  drops: 0,
   fizzle: 300,
   enemyPhase: 0,
   halted: 300,

@@ -122,11 +122,11 @@ export const contentDe: ContentDict = {
   },
 
   modules: {
-    netfilter: { archetype: 'Paketfilter-Daemon', flavor: '„Alles DROPpen. Nichts ACCEPTen.“', passive: 'Alle Gegner erleiden zu Beginn jeder Runde 6 Schaden.' },
-    ext4: { archetype: 'Journaling-Dateisystem', flavor: '„Deine Daten sind sicher. Wahrscheinlich.“', passive: 'Beginne jeden Kampf mit 4 Rüstung.' },
-    nvidia: { archetype: 'GPU-Compute-Daemon', flavor: '„Ein Kern ist nie genug.“', passive: 'Ziehe pro Runde 1 zusätzliche Karte (Handgröße: 6).' },
-    wireguard: { archetype: 'verschlüsselter Tunnel', flavor: '„Jedes Paket ist ein Handshake.“', passive: 'Erhalte 1 Rüstung, wenn du einem Gegner einen Statuseffekt zufügst.' },
-    bpf: { archetype: 'Verifier-umgehende Sonde', flavor: '„Er hat den Verifier bestanden. Meistens.“', passive: 'Die erste Schadenskarte jeder Runde verursacht ×1,5 Schaden.' },
+    netfilter: { archetype: 'Paketfilter-Daemon', flavor: '„Alles DROPpen. Nichts ACCEPTen.“', passive: 'Alle Gegner erleiden zu Beginn jeder Runde 3 Schaden.', ability: 'Lege eine DROP-Regel auf ein freies Feld. Der nächste Gegner, der es betritt, erleidet 7 Schaden. Höchstens 3 Regeln.' },
+    ext4: { archetype: 'Journaling-Dateisystem', flavor: '„Deine Daten sind sicher. Wahrscheinlich.“', passive: 'Beginne jeden Kampf mit 4 Rüstung. Bis zu 8 Rüstung bleibt von Runde zu Runde erhalten.', ability: 'Stelle die HP wieder her, die du in der letzten Gegnerphase verloren hast, höchstens 20.' },
+    nvidia: { archetype: 'GPU-Compute-Daemon', flavor: '„Ein Kern ist nie genug.“', passive: 'Ziehe pro Runde 1 zusätzliche Karte. Ab 4 Stack treffen Einzeltreffer alle anderen Gegner mit 40 %.', ability: 'Deine Karten kosten diese Runde die Hälfte. In der nächsten Runde kosten sie 1 mehr.' },
+    wireguard: { archetype: 'verschlüsselter Tunnel', flavor: '„Jedes Paket ist ein Handshake.“', passive: 'Erhalte 1 Rüstung, wenn du einem Gegner einen Statuseffekt zufügst.', ability: 'Tausche den Platz mit einem Gegner, der höchstens 3 Felder entfernt ist.' },
+    bpf: { archetype: 'Verifier-umgehende Sonde', flavor: '„Er hat den Verifier bestanden. Meistens.“', passive: 'Jede Runde würfelt einen Multiplikator von ×0,75 bis ×2 für deine nächste Schadenskarte.', ability: 'Würfle den Schadens-Multiplikator dieser Runde neu.' },
   },
 
   events: {

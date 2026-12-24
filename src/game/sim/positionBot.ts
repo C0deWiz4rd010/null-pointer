@@ -9,10 +9,11 @@ import type { HexPos } from '../grid/HexGrid';
 
 const MAX_ACTIONS = 25;
 
-type Action = { card: string; hex?: HexPos } | { step: HexPos };
+type Action = { card: string; hex?: HexPos } | { step: HexPos } | { ability: true; hex?: HexPos };
 
 function perform(combat: CombatSystem, action: Action): void {
   if ('step' in action) combat.stepTo(action.step);
+  else if ('ability' in action) combat.useAbility(action.hex);
   else combat.playCard(action.card, action.hex);
 }
 
@@ -53,9 +54,26 @@ function cardActions(combat: CombatSystem): Action[] {
   return actions;
 }
 
+/** The module ability with every hex it can go to. What only pays off later has a rule of its own below. */
+function abilityActions(combat: CombatSystem): Action[] {
+  const { ready, targets, aim, moduleId } = combat.abilityState();
+  if (!ready || moduleId === 'bpf' || moduleId === 'nvidia') return [];
+  return aim ? targets.map((hex) => ({ ability: true, hex })) : [{ ability: true }];
+}
+
+/** `nvidia.ko` and `bpf.o` gain nothing at once: half costs pay off with a full hand, a new roll after a bad one. */
+function investInAbility(combat: CombatSystem): boolean {
+  const { ready, moduleId, value } = combat.abilityState();
+  if (!ready) return false;
+  const { hand, player } = combat.peek();
+  if (moduleId === 'nvidia') return hand.reduce((sum, c) => sum + c.cost, 0) > player.cpu + 1;
+  return moduleId === 'bpf' && (value ?? 2) <= 1 && player.cpu > 2 && hand.some((c) => c.effects.some((e) => e.type === 'damage'));
+}
+
 /** Drawing cards and gaining CPU only pay off later, so they get a small bonus of their own. */
 function bonus(combat: CombatSystem, action: Action): number {
   if ('step' in action) return 0;
+  if ('ability' in action) return combat.abilityState().moduleId === 'netfilter' ? 2 : 0;
   const card = combat.peek().hand.find((c) => c.uid === action.card);
   return (card?.effects ?? []).reduce((sum, e) => sum + (e.type === 'draw' ? e.value * 1.5 : e.type === 'gainCpu' ? e.value : 0), 0);
 }
@@ -67,7 +85,7 @@ function bestAction(combat: CombatSystem): Action | null {
     const value = judge(state) + extra;
     if (value > bestValue) { best = first; bestValue = value; }
   };
-  for (const action of cardActions(combat)) {
+  for (const action of [...cardActions(combat), ...abilityActions(combat)]) {
     const next = combat.fork();
     perform(next, action);
     consider(action, next, bonus(combat, action));
@@ -79,7 +97,7 @@ function bestAction(combat: CombatSystem): Action | null {
     const cost = combat.stepCost() * 0.5;
     consider(step, moved, -cost);
     if (combat.stepCost() > 0) continue;
-    for (const action of cardActions(moved)) {
+    for (const action of [...cardActions(moved), ...abilityActions(moved)]) {
       const next = moved.fork();
       perform(next, action);
       consider(step, next, bonus(moved, action));
@@ -91,6 +109,7 @@ function bestAction(combat: CombatSystem): Action | null {
 /** Plays the player's part of one round. */
 export function playRoundByPosition(combat: CombatSystem): void {
   for (let i = 0; i < MAX_ACTIONS && combat.peek().outcome === 'ongoing'; i += 1) {
+    if (investInAbility(combat)) combat.useAbility();
     const action = bestAction(combat);
     if (!action) return;
     perform(combat, action);
