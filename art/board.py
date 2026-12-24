@@ -236,7 +236,7 @@ def build(name):
         lights(0.5)
         area((-11, 6, 11), (-3, 1, 0), 4, 4300, '#ffd9a0')
         area((13, -7, 9), (3, 0, 0), 8, 1500, '#9a7dff')
-        camera(27, 15.5, (0, 0.3, 0), px=84)
+        camera(27, 15.5, (0, 0.3, 0), px=100)
         return
     TILES[name]()
     lights()
