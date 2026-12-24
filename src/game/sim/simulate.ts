@@ -77,10 +77,10 @@ export function playCombat(combat: CombatSystem): void {
             hex = targets.find((t) => sameHex(t, boss.position)) ?? targets[0];
           }
         }
-        const before = snap.player.cpu + snap.hand.length;
+        const before = snap.runStats.totalCardsPlayed;
         combat.playCard(card.id, hex);
         const after = combat.snapshot();
-        if (after.player.cpu + after.hand.length !== before || after.combatOutcome !== 'ongoing') {
+        if (after.runStats.totalCardsPlayed !== before || after.combatOutcome !== 'ongoing') {
           progress = true;
           break;
         }
