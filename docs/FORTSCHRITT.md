@@ -27,6 +27,7 @@ und welche Entscheidungen unterwegs gefallen sind.
 | B Fehler | erledigt |
 | C Absichern | erledigt (kein Release, das entscheidet der Auftraggeber) |
 | D Kampf-Zustand | erledigt |
+| E Ereignisstrom | erledigt |
 
 ## A – Ausgangslage
 
@@ -80,6 +81,13 @@ unverändert, dort wird ohnehin neu eingestellt.
   sind jetzt einzeln wählbar.
 - Module, Relikte, Gegner-Vorlagen und Speicherformat liegen in eigenen Dateien statt in `CombatSystem.ts`.
 - Aufzeichnungs-Tests unverändert grün.
+
+## E – Ereignisstrom
+
+- `src/game/combat/events.ts`: Im Kampf ändert nur noch `applyEvent()` Figuren, Kartenstapel und Runde. „Alter Zustand +
+  Ereignisse = neuer Zustand“ gilt damit durch den Aufbau und wird über 30 ganze Läufe geprüft.
+- Jedes Ereignis nennt Verursacher und Grund (Karte, Gegner, Status, Feld, Relikt, Modul). `DamageEvent` ist weg.
+- Sichtbar neu: Heilzahlen zeigen, was wirklich geheilt wurde (bei vollem Leben nichts).
 
 ## Offen für den Auftraggeber
 

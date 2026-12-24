@@ -1,7 +1,6 @@
 import { Application, BLEND_MODES, BlurFilter, Container, Graphics, Rectangle, Text, type Filter } from 'pixi.js';
 import type { FxLevel } from '../core/fx';
 import type { CombatSnapshot } from '../game/combat/CombatSystem';
-import type { DamageEvent } from '../game/combat/state';
 import type { IntentKind } from '../game/combat/intents';
 import { sameHex, type HexPos } from '../game/grid/HexGrid';
 import { createCrtFilter } from './crt';
@@ -299,7 +298,7 @@ export class PixiRenderer {
   }
 
   /** Floating damage / heal number plus hit feedback (flash, sparks, beam, lunge). */
-  addFloatingText(pos: HexPos, amount: number, kind: DamageEvent['kind']): void {
+  addFloatingText(pos: HexPos, amount: number, kind: 'hit' | 'heal' | 'self'): void {
     if (this.layout.radius === 0) return;
     const p = axialToPixel(pos, this.layout);
 

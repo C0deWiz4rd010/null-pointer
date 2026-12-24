@@ -55,25 +55,26 @@ export class HexGrid {
   }
 
   /**
-   * Move `target` up to `steps` hexes directly away from `origin`.
+   * Path of `target` (start included) when moved up to `steps` hexes directly away from `origin`.
    * Each step picks the neighbor that increases distance from origin the most.
    * Stops at grid boundary or if blocked.
    */
-  pushFrom(origin: HexPos, target: HexPos, steps: number, blocked: HexPos[] = []): HexPos {
+  pushPath(origin: HexPos, target: HexPos, steps: number, blocked: HexPos[] = []): HexPos[] {
     const blockedKeys = new Set(blocked.map((cell) => this.key(cell)));
-    let current = { ...target };
+    const path = [target];
 
     for (let i = 0; i < steps; i += 1) {
+      const current = path[path.length - 1];
       const currentDist = this.distance(origin, current);
       const candidates = this.neighbors(current)
         .filter((n) => !blockedKeys.has(this.key(n)) && this.distance(origin, n) > currentDist)
         .sort((a, b) => this.distance(origin, b) - this.distance(origin, a));
 
       if (candidates.length === 0) break;
-      current = candidates[0];
+      path.push(candidates[0]);
     }
 
-    return current;
+    return path;
   }
 
   /**

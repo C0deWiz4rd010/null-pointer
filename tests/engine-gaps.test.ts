@@ -364,15 +364,15 @@ describe('hex grid edge cases', () => {
 
   test('pushing at the border stops at the edge', () => {
     const edge = { q: 2, r: -2 };
-    expect(grid.pushFrom({ q: 1, r: -1 }, edge, 3)).toEqual(edge);
+    expect(grid.pushPath({ q: 1, r: -1 }, edge, 3).at(-1)).toEqual(edge);
   });
 
   test('a push can be blocked by occupied hexes', () => {
     const target = { q: 0, r: -1 };
-    const free = grid.pushFrom({ q: 0, r: 0 }, target, 1);
+    const free = grid.pushPath({ q: 0, r: 0 }, target, 1).at(-1)!;
     expect(sameHex(free, target)).toBe(false);
     const blocked = grid.neighbors(target).filter((n) => grid.distance({ q: 0, r: 0 }, n) > 1);
-    expect(grid.pushFrom({ q: 0, r: 0 }, target, 1, blocked)).toEqual(target);
+    expect(grid.pushPath({ q: 0, r: 0 }, target, 1, blocked).at(-1)).toEqual(target);
   });
 
   test('stepToward gives up when every neighbour is blocked', () => {

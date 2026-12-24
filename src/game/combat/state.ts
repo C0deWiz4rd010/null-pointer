@@ -13,12 +13,6 @@ export interface RunStats {
   highestSingleHit: number;
 }
 
-export interface DamageEvent {
-  pos: HexPos;
-  amount: number;
-  kind: 'hit' | 'heal' | 'self';
-}
-
 export interface FieldCellDef {
   address: FieldAddress;
   pos: HexPos;
@@ -126,7 +120,6 @@ export interface CombatState {
   victoryClaimed: boolean;
   /** Newest entry first. */
   log: string[];
-  damageEvents: DamageEvent[];
 }
 
 /** The complete, copyable state of the engine: plain data, no functions or shared mutable parts. */
@@ -167,7 +160,6 @@ export function cloneCombat(combat: CombatState): CombatState {
     hand: [...combat.hand],
     pendingTriggers: combat.pendingTriggers.map((t) => ({ ...t })),
     log: [...combat.log],
-    damageEvents: [...combat.damageEvents],
   };
 }
 

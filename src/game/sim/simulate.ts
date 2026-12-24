@@ -133,9 +133,8 @@ function chooseNode(combat: CombatSystem): number {
   return elite >= 0 ? elite : 0;
 }
 
-export function simulateRun(moduleId: string, seed: string, onTurn?: TurnObserver): RunResult {
+export function simulateRun(moduleId: string, seed: string, onTurn?: TurnObserver, combat = new CombatSystem()): RunResult {
   // Same order as the app, so a seed plays out the same way in both.
-  const combat = new CombatSystem();
   combat.setSeed(seed);
   combat.setAscension(0);
   combat.selectModule(moduleId);

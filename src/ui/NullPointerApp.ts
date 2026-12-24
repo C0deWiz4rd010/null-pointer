@@ -384,7 +384,7 @@ export class NullPointerApp {
 
   private afterPlay(card: DeckCard): void {
     soundSystem.playCard(card);
-    this.flushDamageEvents();
+    this.flushEvents();
     this.tutorial.notify('cardPlayed');
     this.render();
   }
@@ -416,22 +416,23 @@ export class NullPointerApp {
     if (this.appState !== 'combat' || !this.combat.snapshot().canEndTurn) return;
     this.combat.endTurn();
     soundSystem.play('endTurn');
-    this.flushDamageEvents();
+    this.flushEvents();
     this.tutorial.notify('turnEnded');
     this.render();
   }
 
-  private flushDamageEvents(): void {
-    const playerPos = this.combat.snapshot().player.position;
+  private flushEvents(): void {
+    const player = this.combat.snapshot().player.uid;
     let taken = 0;
-    for (const ev of this.combat.takeDamageEvents()) {
-      this.renderer.addFloatingText(ev.pos, ev.amount, ev.kind);
-      if (ev.kind === 'heal') {
+    for (const ev of this.combat.takeEvents()) {
+      if (ev.type === 'heal') {
+        this.renderer.addFloatingText(ev.at, ev.amount, 'heal');
         soundSystem.play('heal');
-      } else {
-        const onPlayer = ev.kind === 'self' || sameHex(ev.pos, playerPos);
-        soundSystem.playDamage(ev.amount, onPlayer);
-        if (onPlayer) taken += ev.amount;
+      } else if (ev.type === 'hit' && ev.net > 0) {
+        const onPlayer = ev.target === player;
+        this.renderer.addFloatingText(ev.at, ev.net, onPlayer && ev.actor === player ? 'self' : 'hit');
+        soundSystem.playDamage(ev.net, onPlayer);
+        if (onPlayer) taken += ev.net;
       }
     }
     if (taken > 0) this.announcer.say(t('say.damage', { n: taken }));
