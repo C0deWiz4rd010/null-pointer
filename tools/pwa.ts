@@ -22,7 +22,8 @@ export function buildVersion(files: ReadonlyArray<{ path: string; content: strin
  * Source of the service worker. Strategy:
  * - the app shell and all built assets are precached on install (the game works fully offline);
  * - page navigations go network-first and fall back to the cached shell, so updates show up as soon
- *   as the player is online but a challenge link (`?seed=...`) still opens offline;
+ *   as the player is online but a challenge link (`?seed=...`) still opens offline. The browser's own
+ *   memory is passed over: right after an update it may hold a page whose scripts are gone;
  * - everything else is cache-first with a runtime cache fill;
  * - old caches are deleted on activation.
  */
@@ -40,7 +41,7 @@ const MATCH = { ignoreVary: true };
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE)
-      .then((cache) => cache.addAll(PRECACHE.map((path) => new URL(path, SCOPE).href)))
+      .then((cache) => cache.addAll(PRECACHE.map((path) => new Request(new URL(path, SCOPE).href, { cache: 'reload' }))))
       .then(() => self.skipWaiting()),
   );
 });
@@ -61,14 +62,7 @@ self.addEventListener('fetch', (event) => {
 
   if (request.mode === 'navigate') {
     event.respondWith(
-      fetch(request)
-        .then((response) => {
-          if (response.ok) {
-            const copy = response.clone();
-            caches.open(CACHE).then((cache) => cache.put(SHELL, copy));
-          }
-          return response;
-        })
+      fetch(request, { cache: 'no-cache' })
         .catch(() => caches.match(SHELL, MATCH).then((cached) => cached || Response.error())),
     );
     return;

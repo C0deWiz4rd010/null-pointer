@@ -13,7 +13,8 @@ type Handler = (event: Record<string, unknown>) => void;
 
 class FakeCache {
   readonly entries = new Map<string, unknown>();
-  async addAll(urls: string[]) { for (const u of urls) this.entries.set(u, `precached:${u}`); }
+  readonly modes = new Set<string | undefined>();
+  async addAll(requests: Array<{ url: string; cache?: string }>) { for (const { url, cache } of requests) { this.entries.set(url, `precached:${url}`); this.modes.add(cache); } }
   async put(key: string | { url: string }, value: unknown) { this.entries.set(typeof key === 'string' ? key : key.url, value); }
 }
 
@@ -21,7 +22,7 @@ function createWorker(files: string[], version: string, options: { online?: bool
   const handlers: Record<string, Handler> = {};
   const stores = new Map<string, FakeCache>();
   let online = options.online ?? true;
-  const calls = { skipWaiting: 0, claim: 0, fetches: [] as string[] };
+  const calls = { skipWaiting: 0, claim: 0, fetches: [] as string[], fetchModes: [] as Array<string | undefined> };
   const matchOptions: Array<{ ignoreVary?: boolean } | undefined> = [];
 
   const caches = {
@@ -47,7 +48,8 @@ function createWorker(files: string[], version: string, options: { online?: bool
     clients: { claim: async () => { calls.claim += 1; } },
   };
 
-  const fetchImpl = async (request: { url: string }) => {
+  const fetchImpl = async (request: { url: string }, init?: { cache?: string }) => {
+    calls.fetchModes.push(init?.cache);
     calls.fetches.push(request.url);
     if (!online) throw new Error('offline');
     const response = { ok: true, type: 'basic', url: request.url, clone() { return this; } };
@@ -57,6 +59,7 @@ function createWorker(files: string[], version: string, options: { online?: bool
   const sandbox = {
     self, caches, URL, fetch: fetchImpl,
     Response: { error: () => ({ error: true }) },
+    Request: class { cache?: string; constructor(readonly url: string, init?: { cache?: string }) { this.cache = init?.cache; } },
     Promise,
   };
   vm.createContext(sandbox);
@@ -153,13 +156,17 @@ describe('service worker behaviour', () => {
     expect(result).toBe('precached:https://game.test/null-pointer/index.html');
   });
 
-  test('navigation prefers the network when online and refreshes the cached shell', async () => {
+  test('navigation asks the server when online, not the memory of the browser', async () => {
     const w = createWorker(FILES, 'v1');
     await w.dispatch('install');
     const { result } = await w.dispatch('fetch', { request: { method: 'GET', url: 'https://game.test/null-pointer/', mode: 'navigate' } });
     expect((result as { url: string }).url).toBe('https://game.test/null-pointer/');
+    // GitHub Pages lets browsers keep a page for ten minutes. After an update its scripts are gone from the server.
+    expect(w.calls.fetchModes).toEqual(['no-cache']);
+    expect([...(w.stores.get('null-pointer-v1')?.modes ?? [])]).toEqual(['reload']);
+    // The kept page has to fit the kept scripts, so a newer one does not replace it.
     await new Promise((r) => setTimeout(r, 0));
-    expect(w.stores.get('null-pointer-v1')?.entries.get('https://game.test/null-pointer/index.html')).toMatchObject({ ok: true });
+    expect(w.stores.get('null-pointer-v1')?.entries.get('https://game.test/null-pointer/index.html')).toBe('precached:https://game.test/null-pointer/index.html');
   });
 
   test('non-GET and cross-origin requests are left alone', async () => {
