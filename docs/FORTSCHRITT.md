@@ -353,7 +353,7 @@ Positions-Bot, 100 Läufe je Modul, vorher gegen nachher:
 
 ## Offen für den Auftraggeber
 
-- Veröffentlichung: Online ist der Stand nach Q (25.12.2026). S, V, W, X, Y und Z liegen nur auf `develop`. Eine Versionsnummer wurde nicht vergeben.
+- Veröffentlichung: Online ist der Stand nach Z (25.12.2026), als App installierbar. Eine Versionsnummer wurde nicht vergeben.
 - Spielspaß (Tor 1) können nur Testspieler beurteilen.
 - Bildrate auf einem echten Mittelklasse-Handy.
 - Klang und Musik anhören.
