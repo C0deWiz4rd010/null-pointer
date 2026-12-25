@@ -11,16 +11,24 @@ describe('the branching route', () => {
     for (const seed of SEEDS) for (let act = 0; act < ACTS; act += 1) expect(ROUTE_RULES[name](drawAct(new RNG(`${seed}:${act}`), act), act), `${seed} act ${act}`).toBe(true);
   });
 
-  test('luck never runs out: an act is found within a few tries', () => {
+  test.each([[0, 200], [1, 60], [2, 60]])('luck never runs out: act %i is found within a few tries', (act, tries) => {
     let draws = 0;
     for (const seed of SEEDS) {
       const rng = new RNG(seed);
       const float = rng.float.bind(rng);
       rng.float = () => { draws += 1; return float(); };
-      drawAct(rng, 1);
+      drawAct(rng, act);
     }
     // One try takes about 20 numbers.
-    expect(draws / SEEDS.length).toBeLessThan(20 * 60);
+    expect(draws / SEEDS.length).toBeLessThan(20 * tries);
+  });
+
+  test('no act comes up again and again', () => {
+    for (let act = 0; act < ACTS; act += 1) {
+      const seen = new Map<string, number>();
+      for (const seed of SEEDS) { const shape = JSON.stringify(drawAct(new RNG(`${seed}:${act}`), act)); seen.set(shape, (seen.get(shape) ?? 0) + 1); }
+      expect(Math.max(...seen.values()), `act ${act}`).toBeLessThan(SEEDS.length / 10);
+    }
   });
 
   test('15 floors, three acts, one boss at the end of each, one fight at the start', () => {
@@ -62,6 +70,17 @@ describe('the branching route', () => {
     expect(inside.length).toBeGreaterThan(50);
     expect(new Set(inside.map((n) => n.type))).toEqual(new Set(['event', 'fight', 'cache', 'shop']));
     for (const n of inside) expect(n.type === 'fight').toBe(n.enemyId !== undefined);
+  });
+
+  test('a signal keeps the promises of the route: no market too early, no place twice in a row', () => {
+    const kind = (n: (typeof plans)[0][0]['nodes'][0]) => n.inside?.type ?? n.type;
+    for (const plan of plans) {
+      expect(plan[1].nodes.map(kind)).not.toContain('shop');
+      plan.forEach((floor, f) => {
+        if (floor.actFloor === FLOORS_PER_ACT - 1) return;
+        for (const n of floor.nodes) for (const to of n.next!) if (kind(n) !== 'fight') expect(kind(plan[f + 1].nodes[to]), `floor ${f}`).not.toBe(kind(n));
+      });
+    }
   });
 
   test('after a boss every way into the next act is open', () => {

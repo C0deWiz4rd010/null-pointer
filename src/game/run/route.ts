@@ -80,7 +80,6 @@ export const ROUTE_RULES: Readonly<Record<string, (shape: ActShape, act: number)
   'every act has a rest and a shop': ({ types }) => RECOVERY.every((type) => types.flat().includes(type)),
   'the second floor offers a fight and something else': ({ types }) => types[1].includes('fight') && types[1].some((type) => type !== 'fight'),
   'a choice on every way': (shape) => pathsThrough(shape).every((path) => path.slice(0, 3).some((n, floor) => shape.ways[floor][n].length > 1)),
-  // Nobody can afford a shop or needs a rest after a single fight.
   'the first act starts gently': ({ types }, act) => act > 0 || !types[1].some((type) => type === 'shop' || type === 'rest' || type === 'elite'),
 };
 
@@ -97,13 +96,19 @@ function draft(rng: RNG, act: number): ActShape {
   const types: NodeType[][] = widths.map((width, floor) => Array.from({ length: width }, () => (floor === 4 ? 'boss' : 'fight')));
   const paths = pathsThrough({ types, ways });
   const spots = widths.flatMap((width, floor) => (floor > (act === 0 ? 1 : 0) && floor < 4 ? Array.from({ length: width }, (_, n) => [floor, n] as const) : []));
-  const pairs = spots.flatMap((one, i) => spots.slice(i + 1).filter((two) => !paths.some((path) => path[one[0]] === one[1] && path[two[0]] === two[1])).map((two) => [one, two]));
+  /** Whether every node before this floor can also go somewhere else than to these places. */
+  const avoidable = (...places: Array<readonly [number, number]>) => places.every(([floor]) => ways[floor - 1].every((next) => next.some((n) => !places.some((p) => p[0] === floor && p[1] === n))));
+  const pairs = spots.flatMap((one, i) => spots.slice(i + 1)
+    .filter((two) => !paths.some((path) => path[one[0]] === one[1] && path[two[0]] === two[1]) && avoidable(one, two))
+    .map((two) => [one, two]));
   const elites = pairs.length > 0 ? rng.pick(pairs) : [];
   for (const [floor, n] of elites) types[floor][n] = 'elite';
   for (let floor = 1; floor < 4; floor += 1) {
     for (let n = 0; n < widths[floor]; n += 1) {
       if (types[floor][n] === 'elite') continue;
       const weights = { ...WEIGHTS[floor] };
+      // Nobody can afford a shop or needs a rest after a single fight.
+      if (act === 0 && floor === 1) for (const type of RECOVERY) delete weights[type];
       ways[floor - 1].forEach((next, parent) => {
         if (!next.includes(n)) return;
         for (const near of [types[floor - 1][parent], ...next.filter((m) => m < n).map((m) => types[floor][m])]) if (near !== 'fight') delete weights[near];
@@ -120,7 +125,7 @@ function draft(rng: RNG, act: number): ActShape {
 }
 
 export function drawAct(rng: RNG, act: number): ActShape {
-  for (let tries = 0; tries < 500; tries += 1) {
+  for (let tries = 0; tries < 2000; tries += 1) {
     const shape = draft(rng, act);
     if (Object.values(ROUTE_RULES).every((rule) => rule(shape, act))) return shape;
   }
@@ -148,11 +153,19 @@ export function generateRunPlan(rng: RNG, encounters: readonly Encounter[]): Flo
         onFloor.add(encounter);
         return { type, enemyId: encounter.members[0].id, encounterId: encounter.id };
       };
-      const node = (type: NodeType): MapNode => {
-        if (type === 'fight' || type === 'elite' || type === 'boss') return group(type);
-        return type === 'signal' ? { type, inside: node(pickWeighted(rng, BEHIND_SIGNAL)) } : { type };
+      /** A signal keeps the promises of the route too: nothing that stands right before or behind it, no market too early. */
+      const behind = (at: number): NodeType => {
+        const weights = { ...BEHIND_SIGNAL };
+        const before = plan.at(-1)?.nodes.filter((n) => n.next?.includes(at)).map((n) => n.inside?.type ?? n.type) ?? [];
+        for (const near of [...before, ...ways[actFloor][at].map((n) => types[actFloor + 1][n])]) if (near !== 'fight') delete weights[near];
+        if (act === 0 && actFloor === 1) delete weights.shop;
+        return pickWeighted(rng, weights);
       };
-      plan.push({ act, actFloor, nodes: types[actFloor].map((type, i) => ({ ...node(type), next: ways[actFloor]?.[i] ?? [] })) });
+      const node = (type: NodeType, at: number): MapNode => {
+        if (type === 'fight' || type === 'elite' || type === 'boss') return group(type);
+        return type === 'signal' ? { type, inside: node(behind(at), at) } : { type };
+      };
+      plan.push({ act, actFloor, nodes: types[actFloor].map((type, i) => ({ ...node(type, i), next: ways[actFloor]?.[i] ?? [] })) });
     }
   }
   return plan;
