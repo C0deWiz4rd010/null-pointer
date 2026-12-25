@@ -264,9 +264,20 @@ export class PixiRenderer {
 
   // ── Effects ────────────────────────────────────────────────────────────────
 
-  /** Shows one event of the fight. Call it before `render` draws the state after it. */
-  showEvent(event: GameEvent, playerUid: string): void {
-    if (this.active) this.events.show(event, playerUid);
+  /** Shows one event of the fight. Call it before `render` draws the state after it. `landed` runs when the blow arrives. */
+  showEvent(event: GameEvent, playerUid: string, landed: () => void = () => undefined): void {
+    if (this.active) this.events.show(event, playerUid, landed);
+    else landed();
+  }
+
+  /** Where the card that is played next lands. */
+  aimCard(target: HexPos | null): void {
+    this.events.focus = target;
+  }
+
+  /** How fast the events of a fight follow each other (0: all at once). */
+  setPace(pace: number): void {
+    this.effects.pace = pace;
   }
 
   // ── Scene ──────────────────────────────────────────────────────────────────
@@ -310,7 +321,9 @@ export class PixiRenderer {
   }
 
   private readonly update = (): void => {
-    const dtMs = Math.min(100, this.app.ticker.deltaMS);
+    const frameMs = Math.min(100, this.app.ticker.deltaMS);
+    this.effects.updateCamera(frameMs / 1000);
+    const dtMs = this.effects.sceneTime(frameMs);
     const dt = dtMs / 1000;
     this.time += dt;
     this.events.update(this.time);

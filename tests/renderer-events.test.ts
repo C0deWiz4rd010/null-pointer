@@ -2,6 +2,7 @@
 import { Container, Texture, type Graphics, type Sprite, type Text } from 'pixi.js';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { FxLevel } from '../src/core/fx';
+import { CARD_LIBRARY } from '../src/game/cards/CardLibrary';
 import { CombatSystem, type CombatSnapshot } from '../src/game/combat/CombatSystem';
 import type { EventBody, GameEvent } from '../src/game/combat/events';
 import { Effects } from '../src/renderer/Effects';
@@ -48,6 +49,7 @@ function stage(fx: FxLevel = 'full') {
       for (let left = ms; left > 0; left -= 10) {
         time += 0.01;
         events.update(time);
+        effects.updateCamera(0.01);
         tweens.tick(10);
         figures.update(0.01, time);
         effects.update(0.01, time, 800);
@@ -168,7 +170,7 @@ describe('events on the board', () => {
     s.draw();
     for (const hp of [96, 92, 88, 84]) { s.hit(4, hp); s.draw(); s.wait(140); }
     s.wait(110);
-    expect(s.texts()).toEqual(['-16']);
+    expect(s.texts()).toEqual(['4 ×4 = 16']);
     s.wait(700);
     s.hit(5, 79);
     s.wait(160);
@@ -229,6 +231,109 @@ describe('events on the board', () => {
     s.effects.clear();
     expect(s.tweens.size).toBe(0);
     s.wait(100);
+    expect(error).not.toHaveBeenCalled();
+  });
+});
+
+describe('weight of a blow', () => {
+  const blow = (s: ReturnType<typeof stage>, net: number, hpAfter: number, id = 'OP-001', extra = {}) => s.show(
+    { type: 'hit', target: s.enemy.uid, at: s.enemy.position, raw: net, blocked: 0, net, hitIndex: 0, hpAfter, armorAfter: 0, ...extra }, s.snapshot.player.uid, { kind: 'card', id });
+
+  test('hits of different size add up without a wrong sum', () => {
+    const s = stage();
+    s.draw();
+    blow(s, 4, 40);
+    s.wait(140);
+    blow(s, 6, 34);
+    s.wait(140);
+    expect(s.texts()).toEqual(['-10']);
+  });
+
+  test('the sound waits for the bolt, also without effects', () => {
+    for (const [fx, before] of [['full', 0], ['off', 1]] as const) {
+      const s = stage(fx);
+      far(s.snapshot);
+      s.draw();
+      const landed = vi.fn();
+      const { player } = s.snapshot;
+      s.events.show({ type: 'hit', target: player.uid, at: player.position, raw: 5, blocked: 0, net: 5, hitIndex: 0, hpAfter: 80, armorAfter: 0, seq: 0, actor: s.enemy.uid, cause: { kind: 'enemy', id: 'x' } }, player.uid, landed);
+      expect(landed).toHaveBeenCalledTimes(before);
+      s.wait(200);
+      expect(landed).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  test('every event tells that it was seen, whoever it is about', () => {
+    const s = stage();
+    s.draw();
+    const landed = vi.fn();
+    const about = (body: EventBody) => s.events.show({ ...body, seq: 0, actor: null, cause: { kind: 'rule', id: 'x' } } as GameEvent, s.snapshot.player.uid, landed);
+    about({ type: 'heal', target: 'nobody', at: { q: 0, r: 0 }, amount: 3, hpAfter: 3 });
+    about({ type: 'status', target: 'nobody', status: 'burn', value: 1, duration: 1 });
+    about({ type: 'hit', target: 'nobody', at: { q: 0, r: 0 }, raw: 1, blocked: 0, net: 1, hitIndex: 0, hpAfter: 1, armorAfter: 0 });
+    about({ type: 'round', round: 2, armorKept: 0 });
+    expect(landed).toHaveBeenCalledTimes(4);
+  });
+
+  test('the scene stands still longer the heavier the hit, and not at all for a light one or without effects', () => {
+    const stops = (fx: FxLevel, net: number, hpAfter: number) => {
+      const s = stage(fx);
+      s.enemy.maxHp = 100;
+      s.draw();
+      blow(s, net, hpAfter);
+      s.wait(120);
+      return 1000 - s.effects.sceneTime(1000);
+    };
+    expect([stops('full', 3, 90), stops('full', 7, 90), stops('full', 14, 80), stops('full', 14, 0)]).toEqual([0, 45, 80, 120]);
+    expect(stops('off', 14, 0)).toBe(0);
+  });
+
+  test('a volley never crawls: after a stop the scene moves on for a while', () => {
+    const s = stage();
+    s.effects.hitStop(80);
+    expect(s.effects.sceneTime(100)).toBe(20);
+    s.effects.hitStop(80);
+    expect(s.effects.sceneTime(100)).toBe(100);
+    s.effects.sceneTime(100);
+    s.effects.hitStop(80);
+    expect(s.effects.sceneTime(100)).toBe(20);
+    s.effects.pace = 0;
+    s.effects.sceneTime(500);
+    s.effects.hitStop(80);
+    expect(s.effects.sceneTime(100)).toBe(100);
+  });
+
+  test('a body gives way in the direction of the blow and comes back', () => {
+    const s = stage();
+    s.snapshot.player.position = { q: -1, r: 0 };
+    s.enemy.position = { q: 0, r: 0 };
+    s.draw();
+    s.wait(500);
+    blow(s, 14, 60);
+    s.wait(110);
+    const view = s.figures.find(s.enemy.uid)!;
+    expect(view.kickX).toBeGreaterThan(0.1);
+    expect(Math.abs(view.kickY)).toBeLessThan(0.02);
+    s.wait(400);
+    expect(view.kickX).toBeCloseTo(0);
+    expect(view.lean).toBeCloseTo(0);
+  });
+
+  test.each(['full', 'low', 'off'] as const)('every card can be played without leaving anything behind (%s)', (fx) => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    for (const card of CARD_LIBRARY) {
+      const s = stage(fx);
+      far(s.snapshot);
+      s.draw();
+      s.events.focus = s.enemy.position;
+      s.show({ type: 'card', uid: 'c', cardId: card.id, to: 'discard' }, s.snapshot.player.uid, { kind: 'card', id: card.id });
+      s.wait(90);
+      blow(s, 5, 30, card.id);
+      s.wait(1500);
+      expect(s.effects.layer.children, card.id).toHaveLength(0);
+      expect(s.tweens.size, card.id).toBe(0);
+      expect(s.effects.busy, card.id).toBe(false);
+    }
     expect(error).not.toHaveBeenCalled();
   });
 });

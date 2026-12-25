@@ -14,6 +14,8 @@ const heights = new Map<string, number>();
 
 /** Loads every picture. A missing one leaves a gap that the callers can live with. */
 export async function loadTextures(): Promise<void> {
+  // Icons are ready before they are needed: the first one of a kind would pop up as an empty disc.
+  for (const name of Object.keys(ICONS) as Array<keyof typeof ICONS>) iconTexture(name);
   await Promise.all(artNames.map(async (name) => {
     try {
       const texture = await Assets.load<Texture>(artUrl(name) as string);

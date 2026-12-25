@@ -32,6 +32,8 @@ export interface PopStyle {
   size: number;
   /** Which part of it stands at the given point: 0 its left edge, 0.5 its middle, 1 its right edge. */
   align?: number;
+  /** Blows of one attack are counted: "3 ×4 = 12". */
+  counts?: boolean;
 }
 
 interface Pop {
@@ -39,11 +41,16 @@ interface Pop {
   tag: string;
   total: number;
   since: number;
+  hits: number;
+  /** What every hit so far did; null if they differed. */
+  each: number | null;
 }
 
 /** Blows this close together count as one attack. */
 const SUM_SECONDS = 0.6;
 const GRAVITY = 620;
+/** After the scene stood still it moves on for at least this long, so that a volley never crawls. */
+const STOP_GAP_MS = 160;
 const METALS = [COLOR.gold, COLOR.steel, COLOR.silk, COLOR.ink];
 
 /** Everything short-lived: flying parts, numbers, rings, bolts, shaking and the dust in the light. */
@@ -57,13 +64,46 @@ export class Effects {
   private readonly pops = new Map<string, Pop>();
   private clock = 0;
   private shakeStrength = 0;
+  /** The camera gives way in the direction of a blow and comes back. */
+  private readonly push: Point = { x: 0, y: 0 };
+  private stopLeft = 0;
+  private sinceStop = STOP_GAP_MS;
+  /** Playing speed: 2 halves every stop, 0 has none. */
+  pace = 1;
   private level: FxLevel = 'full';
 
   constructor(private readonly tweens: TweenPool, private readonly world: Container) {}
 
   /** Is anything flying or shaking apart from the tweens? */
   get busy(): boolean {
-    return this.parts.length > 0 || this.shakeStrength > 0;
+    return this.parts.length > 0 || this.shakeStrength > 0 || this.push.x !== 0 || this.push.y !== 0 || this.stopLeft > 0;
+  }
+
+  /** The scene stands still for a moment, so that a blow has weight. */
+  hitStop(ms: number, now = false): void {
+    if (this.level === 'off' || this.pace === 0 || ms <= 0 || (!now && this.stopLeft <= 0 && this.sinceStop < STOP_GAP_MS)) return;
+    this.stopLeft = Math.max(this.stopLeft, ms / this.pace);
+  }
+
+  /** How much of a frame reaches the scene; the rest is swallowed by a stop. */
+  sceneTime(dtMs: number): number {
+    const swallowed = Math.min(this.stopLeft, dtMs);
+    this.stopLeft -= swallowed;
+    this.sinceStop = swallowed > 0 ? 0 : this.sinceStop + dtMs;
+    return dtMs - swallowed;
+  }
+
+  /** Something drawn anew in every frame for `ms`; `draw` starts with an empty sheet. */
+  paint(ms: number, draw: (g: Graphics, t: number) => void, done: () => void = () => undefined): void {
+    if (this.level === 'off') { done(); return; }
+    const gfx = new Graphics();
+    this.layer.addChild(gfx);
+    this.tweens.add(ms, (t) => { gfx.clear(); draw(gfx, t); }, () => { gfx.destroy(); done(); });
+  }
+
+  /** Runs `then` after `ms` of the scene, at once if effects are off. */
+  wait(ms: number, then: () => void): void {
+    this.tweens.add(this.level === 'off' ? 0 : ms, () => undefined, then);
   }
 
   setLevel(level: FxLevel): void {
@@ -158,13 +198,16 @@ export class Effects {
    * A number or an icon that pops up over a figure and fades. One place shows one pop at a time:
    * the next blow of the same kind within a moment adds up in it instead of covering it.
    */
-  pop(place: string, at: Point, { tag, amount = 0, sign = '', icon, colour, size, align = 0.5 }: PopStyle): void {
+  pop(place: string, at: Point, { tag, amount = 0, sign = '', icon, colour, size, align = 0.5, counts = false }: PopStyle): void {
     const old = this.pops.get(place);
-    const total = amount + (old?.tag === tag && this.clock - old.since < SUM_SECONDS ? old.total : 0);
+    const more = old?.tag === tag && this.clock - old.since < SUM_SECONDS ? old : null;
+    const total = amount + (more?.total ?? 0);
+    const hits = 1 + (more?.hits ?? 0);
+    const each = !more || more.each === amount ? amount : null;
     old?.root.destroy({ children: true });
 
     const root = new Container();
-    const text = total > 0 ? `${sign}${total}` : '';
+    const text = total === 0 ? '' : counts && hits > 1 && each !== null ? `${each} ×${hits} = ${total}` : `${sign}${total}`;
     const big = size * (1 + Math.min(0.5, total / 50));
     let width = 0;
     if (icon) {
@@ -188,7 +231,7 @@ export class Effects {
     }
     root.pivot.x = width * align;
     this.labels.addChild(root);
-    this.pops.set(place, { root, tag, total, since: this.clock });
+    this.pops.set(place, { root, tag, total, since: this.clock, hits, each });
 
     const still = this.level === 'off';
     this.tweens.add(1050, (t) => {
@@ -208,6 +251,24 @@ export class Effects {
   /** Overlapping calls never stack; the stronger one wins. */
   shake(strength: number): void {
     if (this.level !== 'off') this.shakeStrength = Math.max(this.shakeStrength, Math.min(10, strength));
+  }
+
+  /** Pushes the camera along the direction of a blow. */
+  nudge(x: number, y: number): void {
+    if (this.level === 'off') return;
+    this.push.x = Math.max(-8, Math.min(8, this.push.x + x));
+    this.push.y = Math.max(-8, Math.min(8, this.push.y + y));
+  }
+
+  /** The camera moves on while the scene stands still. */
+  updateCamera(dt: number): void {
+    const { push } = this;
+    if (this.shakeStrength === 0 && push.x === 0 && push.y === 0) return;
+    this.shakeStrength = this.shakeStrength > 0.05 ? this.shakeStrength * Math.exp(-dt * 9) : 0;
+    const back = Math.exp(-dt * 11);
+    push.x = Math.abs(push.x) > 0.05 ? push.x * back : 0;
+    push.y = Math.abs(push.y) > 0.05 ? push.y * back : 0;
+    this.world.position.set(push.x + (Math.random() - 0.5) * this.shakeStrength * 2, push.y + (Math.random() - 0.5) * this.shakeStrength * 2);
   }
 
   update(dt: number, time: number, height: number): void {
@@ -232,14 +293,6 @@ export class Effects {
         if (gfx.y < -4) gfx.y = height + 4;
       }
     }
-
-    if (this.shakeStrength > 0.05) {
-      this.shakeStrength *= Math.exp(-dt * 9);
-      this.world.position.set((Math.random() - 0.5) * this.shakeStrength * 2, (Math.random() - 0.5) * this.shakeStrength * 2);
-    } else if (this.shakeStrength !== 0) {
-      this.shakeStrength = 0;
-      this.world.position.set(0, 0);
-    }
   }
 
   clear(): void {
@@ -247,7 +300,7 @@ export class Effects {
     this.parts = [];
     for (const layer of [this.layer, this.labels]) layer.removeChildren().forEach((c) => c.destroy({ children: true }));
     this.pops.clear();
-    this.shakeStrength = 0;
+    this.shakeStrength = this.stopLeft = this.push.x = this.push.y = 0;
     this.world.position.set(0, 0);
   }
 }

@@ -45,10 +45,16 @@ export interface FigureView {
   /** Counts hops and lunges: a tween whose number is no longer the last one has nothing to say. */
   hops: number;
   lunges: number;
+  /** A hit throws the body back, in hex radii. */
+  kickX: number;
+  kickY: number;
+  kicks: number;
   /** Blows on their way to it. Its HP and its fall wait for them. */
   holds: number;
   due: { hp: number; armor: number } | null;
   dying: boolean;
+  /** Side on which it falls: away from the last blow. */
+  fallsTo: number;
   after: Array<() => void>;
   hp: number;
   maxHp: number;
@@ -180,10 +186,23 @@ export class Figures {
     return hits.sort((a, b) => b.y - a.y)[0]?.pos ?? null;
   }
 
-  /** Shakes a figure that was hit. `flash`: it also lights up. */
-  strike(view: FigureView, flash: boolean): void {
+  /** Throws a figure that was hit back along `push` (hex radii). `flash`: it also lights up. */
+  strike(view: FigureView, flash: boolean, push: Point = { x: 0, y: 0 }): void {
     if (flash) view.flashLeft = 1;
-    if (this.fx !== 'off') this.tweens.add(260, (t) => { view.lean = Math.sin(t * Math.PI * 3) * 0.09 * (1 - t); }, () => { view.lean = 0; });
+    if (this.fx === 'off') return;
+    const id = view.kicks += 1;
+    const side = push.x === 0 ? 1 : Math.sign(push.x);
+    view.fallsTo = side;
+    const lean = side * (0.09 + Math.hypot(push.x, push.y) * 0.3);
+    // At its furthest point at once: a stop right after the hit holds this picture.
+    Object.assign(view, { kickX: push.x, kickY: push.y, lean });
+    this.tweens.add(280, (t) => {
+      if (view.kicks !== id) return;
+      const back = (1 - t) ** 2;
+      view.kickX = push.x * back;
+      view.kickY = push.y * back;
+      view.lean = Math.cos(t * Math.PI * 2.5) * lean * back;
+    });
   }
 
   /** Throws the figure at a point and back. */
@@ -214,7 +233,7 @@ export class Figures {
   /** Puts everything at its final place (effects off, fight over). */
   snap(): void {
     for (const view of this.views.values()) {
-      Object.assign(view, { at: { ...view.pos }, lift: 0, lungeX: 0, lungeY: 0, lean: 0, scale: 1, hpShown: view.hp, flashLeft: 0 });
+      Object.assign(view, { at: { ...view.pos }, lift: 0, lungeX: 0, lungeY: 0, kickX: 0, kickY: 0, lean: 0, scale: 1, hpShown: view.hp, flashLeft: 0 });
       view.container.alpha = 1;
       view.plate.alpha = view.intent.alpha = 1;
       this.drawBar(view);
@@ -241,7 +260,7 @@ export class Figures {
     this.bubbles.addChild(intent);
     return {
       uid, art, isPlayer, container, shadow, aura, body, flash, plate, bar, hpText, statuses, intent,
-      pos: { ...position }, at: { ...position }, x: 0, y: 0, lift: 0, lungeX: 0, lungeY: 0, lean: 0, hops: 0, lunges: 0,
+      pos: { ...position }, at: { ...position }, x: 0, y: 0, lift: 0, lungeX: 0, lungeY: 0, lean: 0, hops: 0, lunges: 0, kickX: 0, kickY: 0, kicks: 0, fallsTo: 1,
       holds: 0, due: null, dying: false, after: [], bubble: { y: 0, w: 0, h: 0 },
       hp: 0, maxHp: 1, hpShown: -1, armor: 0, flashLeft: 0, phase: Math.random() * Math.PI * 2, scale: 1, key: '',
     };
@@ -352,8 +371,8 @@ export class Figures {
     const lively = this.fx === 'full';
     const breath = lively ? Math.sin(time * 2.1 + view.phase) : 0;
     Object.assign(view, axialToPixel(view.at, this.layout));
-    const x = view.x + view.lungeX * r;
-    const y = view.y + view.lungeY * r;
+    const x = view.x + (view.lungeX + view.kickX) * r;
+    const y = view.y + (view.lungeY + view.kickY) * r;
     container.position.set(x, y - view.lift * r);
     container.scale.set(view.scale);
     container.zIndex = y;
@@ -416,9 +435,10 @@ export class Figures {
     this.effects.ring(view, COLOR.danger, this.layout.radius, 1.3);
     this.effects.shake(5);
     this.effects.burst({ x: view.x, y: view.y - this.layout.radius * 0.6 }, COLOR.danger, Math.round(10 + 22 * figureHeight(view.art)), 190);
+    view.kicks += 1;
     this.tweens.add(420, (t) => {
       view.body.tint = 0x7a6a8a;
-      view.lean = t * 1.1;
+      view.lean = t * 1.1 * view.fallsTo;
       view.scale = 1 - 0.35 * t;
       view.container.alpha = 1 - t ** 3;
       view.shadow.alpha = 1 - t;
