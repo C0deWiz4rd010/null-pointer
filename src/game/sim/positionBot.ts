@@ -1,4 +1,5 @@
 import type { CombatSystem } from '../combat/CombatSystem';
+import { burnTotal } from '../combat/burn';
 import type { HexPos } from '../grid/HexGrid';
 
 /**
@@ -26,7 +27,7 @@ function judge(before: CombatSystem): number {
   if (outcome === 'victory') return 1000 + player.hp;
   let value = player.hp + player.stackCount * 0.7;
   for (const s of player.statuses) {
-    if (s.kind === 'burn') value -= s.value * s.duration;
+    if (s.kind === 'burn') value -= burnTotal(s.value);
     if (s.kind === 'vulnerable') value -= 3;
     if (s.kind === 'regen') value += s.value * s.duration * 0.7;
   }
@@ -34,7 +35,7 @@ function judge(before: CombatSystem): number {
     if (e.hp <= 0) continue;
     value -= 10 + e.hp * 0.6;
     for (const s of e.statuses) {
-      if (s.kind === 'burn') value += s.value * s.duration * 0.5;
+      if (s.kind === 'burn') value += burnTotal(s.value) * 0.8;
       if (s.kind === 'vulnerable') value += 2;
     }
   }

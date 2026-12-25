@@ -783,7 +783,7 @@ export class NullPointerApp {
       const { role } = templateOf(e.id);
       if (snap.guarded[e.uid]) lines.push(t('role.guarded', { n: snap.guarded[e.uid] }));
       if (role) lines.push(t(`gl.${role}.text`));
-      for (const s of e.statuses) lines.push(t('tip.status', { kind: statusName(s.kind), value: s.value, turns: s.duration }));
+      for (const s of e.statuses) lines.push(s.kind === 'burn' ? `${statusName(s.kind)} ${s.value}` : t('tip.status', { kind: statusName(s.kind), value: s.value, turns: s.duration }));
     }
     for (const down of returning(snap).filter((en) => sameHex(en.position, hex))) lines.push(t('tip.returns', { name: down.name, n: down.timer ?? 0 }));
     const field = snap.fieldCells.find((fc) => sameHex(fc.pos, hex));

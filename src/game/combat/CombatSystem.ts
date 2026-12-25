@@ -1,4 +1,5 @@
 import { RNG } from '../../core/RNG';
+import { burnTicks, cooledBurn } from './burn';
 import { HexGrid, sameHex, type HexPos } from '../grid/HexGrid';
 import { CARD_LIBRARY, startingDeck, startingDeckForModule } from '../cards/CardLibrary';
 import { cardById } from '../cards/cardById';
@@ -207,7 +208,10 @@ const DRAFT_REROLL_BASE = 25;
 const DRAFT_REROLL_STEP = 15;
 const DEFAULT_SEED = 'NULL_POINTER_VERTICAL_SLICE';
 /** Global enemy damage tuning (all enemies, before act/tier scaling). */
-const ENEMY_DAMAGE_BASE = 0.8;
+const ENEMY_DAMAGE_BASE = 0.75;
+/** Entries the stack holds, and what everyone on and next to the player takes when it overflows. */
+const MAX_STACK = 8;
+const STACK_OVERFLOW_DAMAGE = 20;
 /** Marked hexes can be left, so they hit harder than an attack that follows. */
 const LOCKED_DAMAGE = 1.5;
 /** From the round after this one, every enemy attack gains 1 damage per round. */
@@ -1648,10 +1652,13 @@ export class CombatSystem {
         const pushAmount = this.hasRelic('stack_frame') ? effect.value * 2 : effect.value;
         this.setStack(this.player.stackCount + pushAmount);
         this.pushLog(`Stack loaded :: ${this.player.stackCount} entr${this.player.stackCount === 1 ? 'y' : 'ies'} on stack.`);
-        if (this.player.stackCount > 8) {
-          this.applyDamage(this.player, 20);
+        if (this.player.stackCount > MAX_STACK) {
+          this.applyDamage(this.player, STACK_OVERFLOW_DAMAGE);
+          for (const enemy of this.enemies) {
+            if (enemy.hp > 0 && this.grid.distance(enemy.position, this.player.position) === 1) this.applyDamage(enemy, STACK_OVERFLOW_DAMAGE);
+          }
           this.setStack(0);
-          this.pushLog('STACK OVERFLOW :: −20 HP, stack flushed.');
+          this.pushLog(`STACK OVERFLOW :: −${STACK_OVERFLOW_DAMAGE} HP for you and everyone next to you, stack flushed.`);
         }
         break;
       }
@@ -1672,7 +1679,9 @@ export class CombatSystem {
         const entries = Math.max(1, this.player.stackCount);
         const total = Math.round(entries * effect.value * dmgMul);
         this.strike(total, context);
-        this.pushLog(`LOOP :: ${entries} iter${entries === 1 ? '' : 's'} → ${total} damage (stack intact).`);
+        const spent = Math.min(this.player.stackCount, effect.spends ?? 0);
+        if (spent > 0) this.setStack(this.player.stackCount - spent);
+        this.pushLog(`LOOP :: ${entries} iter${entries === 1 ? '' : 's'} → ${total} damage (${spent > 0 ? `${spent} entry used` : 'stack intact'}).`);
         break;
       }
       default:
@@ -2054,18 +2063,19 @@ export class CombatSystem {
     if (target.hp <= 0) return;
     const current = target.statuses.find((s) => s.kind === kind);
     const cap = kind === 'vulnerable' ? MAX_VULNERABLE_STACKS : Infinity;
+    const total = Math.min(cap, (current?.value ?? 0) + value);
     this.emit({
       type: 'status',
       target: target.uid,
       status: kind,
-      value: Math.min(cap, (current?.value ?? 0) + value),
-      duration: Math.max(current?.duration ?? 0, duration),
+      value: total,
+      duration: kind === 'burn' ? burnTicks(total) : Math.max(current?.duration ?? 0, duration),
     });
     if (kind === 'shieldBreak') this.setArmor(target, 0);
     if (!this.isPlayer(target) && this.run.moduleId === 'wireguard') {
       this.withActor(null, { kind: 'module', id: 'wireguard' }, () => this.setArmor(this.player, this.player.armor + 1));
     }
-    this.pushLog(`${this.label(target)} :: ${formatStatus(kind, value, duration)}.`);
+    this.pushLog(`${this.label(target)} :: ${kind === 'burn' ? `burn ×${value}` : formatStatus(kind, value, duration)}.`);
   }
 
   private setStatuses(target: FighterState, statuses: StatusInstance[], removed: StatusKind[]): void {
@@ -2076,7 +2086,15 @@ export class CombatSystem {
     const burn = this.statusValue(target, 'burn');
     if (burn > 0) {
       const tick = burn + (!this.isPlayer(target) && this.hasRelic('fuzzer') ? 2 : 0);
-      this.withActor(null, { kind: 'status', id: 'burn' }, () => this.applyDamage(target, tick));
+      const rest = cooledBurn(burn);
+      this.withActor(null, { kind: 'status', id: 'burn' }, () => {
+        this.applyDamage(target, tick);
+        if (target.hp <= 0) return;
+        this.setStatuses(target, target.statuses.flatMap((s) => {
+          if (s.kind !== 'burn') return [s];
+          return rest > 0 ? [{ ...s, value: rest, duration: burnTicks(rest) }] : [];
+        }), rest > 0 ? [] : ['burn']);
+      });
       this.pushLog(`${this.label(target)} burn tick :: ${tick}.`);
     }
     const regen = target.statuses.find((s) => s.kind === 'regen');
@@ -2095,9 +2113,11 @@ export class CombatSystem {
     }
   }
 
+  /** Counts down what lasts a number of turns. Burn and regen run down with their own ticks. */
   private expireStatuses(target: FighterState): void {
-    if (!target.statuses.some((s) => s.kind !== 'regen')) return;
-    const counted = target.statuses.map((s) => (s.kind === 'regen' ? s : { ...s, duration: s.duration - 1 }));
+    const ownTick = (s: StatusInstance) => s.kind === 'regen' || s.kind === 'burn';
+    if (target.statuses.every(ownTick)) return;
+    const counted = target.statuses.map((s) => (ownTick(s) ? s : { ...s, duration: s.duration - 1 }));
     const expired = counted.filter((s) => s.duration <= 0).map((s) => s.kind);
     this.setStatuses(target, counted.filter((s) => s.duration > 0), expired);
     if (expired.length > 0) this.pushLog(`${this.label(target)} status clear :: ${expired.map(formatStatusLabel).join(', ')}.`);

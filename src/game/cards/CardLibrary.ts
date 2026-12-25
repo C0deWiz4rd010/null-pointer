@@ -10,11 +10,11 @@ const BASE_CARDS: CardDefinition[] = [
     ascii: 'MOV AX, ??',
     cost: 1,
     rarity: 'common',
-    description: 'Adjacent strike. Deal 4 damage.',
+    description: 'Adjacent strike. Deal 6 damage.',
     tags: ['opcode', 'damage', 'adjacent'],
     target: 'enemy',
     range: { min: 1, max: 1 },
-    effects: [{ type: 'damage', value: 4 }],
+    effects: [{ type: 'damage', value: 6 }],
   },
   {
     id: 'OP-002',
@@ -22,13 +22,13 @@ const BASE_CARDS: CardDefinition[] = [
     ascii: 'ADD ??, 5',
     cost: 1,
     rarity: 'common',
-    description: 'Ranged packet. Deal 4 damage and apply Burn 2 for 2 turns.',
+    description: 'Ranged packet. Deal 4 damage and apply Burn 3.',
     tags: ['opcode', 'damage', 'burn', 'ranged'],
     target: 'enemy',
     range: { min: 1, max: 3 },
     effects: [
       { type: 'damage', value: 4 },
-      { type: 'applyStatus', value: 2, duration: 2, status: 'burn', target: 'enemy' },
+      { type: 'applyStatus', value: 3, status: 'burn', target: 'enemy' },
     ],
   },
   {
@@ -81,12 +81,12 @@ const BASE_CARDS: CardDefinition[] = [
     ascii: 'CALL ??',
     cost: 1,
     rarity: 'common',
-    description: 'Long-range call. Deal 3 damage and draw 1 card.',
+    description: 'Long-range call. Deal 4 damage and draw 1 card.',
     tags: ['opcode', 'damage', 'draw', 'ranged'],
     target: 'enemy',
-    range: { min: 1, max: 4 },
+    range: { min: 2, max: 4 },
     effects: [
-      { type: 'damage', value: 3 },
+      { type: 'damage', value: 4 },
       { type: 'draw', value: 1 },
     ],
   },
@@ -123,14 +123,14 @@ const BASE_CARDS: CardDefinition[] = [
     ascii: 'INT 0x80',
     cost: 2,
     rarity: 'uncommon',
-    description: 'Broadcast interrupt. Select a hex; deal 5 damage and Burn 2 to all enemies on it and next to it.',
+    description: 'Broadcast interrupt. Select a hex; deal 5 damage and Burn 3 to all enemies on it and next to it.',
     tags: ['opcode', 'aoe', 'damage', 'burn', 'interrupt'],
     target: 'aoe',
     range: { min: 0, max: 3 },
     radius: 1,
     effects: [
       { type: 'damage', value: 5 },
-      { type: 'applyStatus', value: 2, duration: 2, status: 'burn', target: 'enemy' },
+      { type: 'applyStatus', value: 3, status: 'burn', target: 'enemy' },
     ],
   },
   {
@@ -139,12 +139,12 @@ const BASE_CARDS: CardDefinition[] = [
     ascii: 'PUSH ??',
     cost: 1,
     rarity: 'common',
-    description: 'Deal 2 damage and load 1 entry onto the stack. POP entries for burst.',
+    description: 'Deal 4 damage and load 1 entry onto the stack. POP entries for burst.',
     tags: ['opcode', 'damage', 'stack', 'adjacent'],
     target: 'enemy',
-    range: { min: 1, max: 2 },
+    range: { min: 1, max: 1 },
     effects: [
-      { type: 'damage', value: 2 },
+      { type: 'damage', value: 4 },
       { type: 'stackPush', value: 1 },
     ],
   },
@@ -280,12 +280,12 @@ const BASE_CARDS: CardDefinition[] = [
     ascii: 'XCHG AX, BX',
     cost: 1,
     rarity: 'common',
-    description: 'Exchange registers. Deal 3 damage and push enemy 1 hex.',
+    description: 'Exchange registers. Deal 5 damage and push enemy 1 hex.',
     tags: ['opcode', 'damage', 'push', 'position'],
     target: 'enemy',
-    range: { min: 1, max: 2 },
+    range: { min: 1, max: 1 },
     effects: [
-      { type: 'damage', value: 3 },
+      { type: 'damage', value: 5 },
       { type: 'push', value: 1 },
     ],
   },
@@ -340,13 +340,13 @@ const BASE_CARDS: CardDefinition[] = [
     ascii: 'NOT ??',
     cost: 2,
     rarity: 'uncommon',
-    description: 'Invert: deal 3 damage, apply Burn 3, and cleanse all your debuffs.',
+    description: 'Invert: deal 3 damage, apply Burn 4, and cleanse all your debuffs.',
     tags: ['opcode', 'damage', 'burn', 'cleanse'],
     target: 'enemy',
     range: { min: 1, max: 3 },
     effects: [
       { type: 'damage', value: 3 },
-      { type: 'applyStatus', value: 3, duration: 2, status: 'burn', target: 'enemy' },
+      { type: 'applyStatus', value: 4, status: 'burn', target: 'enemy' },
       { type: 'cleanse', value: 0 },
     ],
   },
@@ -412,11 +412,11 @@ const BASE_CARDS: CardDefinition[] = [
     ascii: 'LOOP 0x??',
     cost: 2,
     rarity: 'uncommon',
-    description: 'Loop body: deal 3 damage per stack entry (minimum 3). Does NOT consume the stack.',
+    description: 'Loop body: deal 3 damage per stack entry (minimum 3). Uses up 1 entry.',
     tags: ['opcode', 'damage', 'stack', 'ranged'],
     target: 'enemy',
     range: { min: 1, max: 3 },
-    effects: [{ type: 'damagePerStack', value: 3 }],
+    effects: [{ type: 'damagePerStack', value: 3, spends: 1 }],
   },
   {
     id: 'OP-046',
@@ -427,7 +427,7 @@ const BASE_CARDS: CardDefinition[] = [
     description: 'Jump if Not Zero: deal 4 damage. +4 if enemy CPU > 0.',
     tags: ['opcode', 'damage', 'conditional', 'ranged'],
     target: 'enemy',
-    range: { min: 1, max: 4 },
+    range: { min: 2, max: 4 },
     effects: [
       { type: 'damage', value: 4 },
       { type: 'damage', value: 4, condition: { kind: 'enemyCpuAboveZero' } },
@@ -535,12 +535,12 @@ const BASE_CARDS: CardDefinition[] = [
     ascii: 'alarm(3)',
     cost: 2,
     rarity: 'uncommon',
-    description: 'Set a burn timer: apply Burn 4 to the enemy for 3 turns.',
+    description: 'Set a burn timer: apply Burn 6 to the enemy.',
     tags: ['syscall', 'burn', 'dot', 'ranged'],
     target: 'enemy',
     range: { min: 1, max: 4 },
     effects: [
-      { type: 'applyStatus', value: 4, duration: 3, status: 'burn', target: 'enemy' },
+      { type: 'applyStatus', value: 6, status: 'burn', target: 'enemy' },
     ],
   },
   {
@@ -674,13 +674,13 @@ const BASE_CARDS: CardDefinition[] = [
     ascii: 'heap[*]=0x41',
     cost: 2,
     rarity: 'uncommon',
-    description: 'Spray heap addresses. Select a hex; apply Burn 2 for 2 turns to all enemies within 2 hexes of it.',
+    description: 'Spray heap addresses. Select a hex; apply Burn 3 to all enemies within 2 hexes of it.',
     tags: ['exploit', 'aoe', 'burn', 'area'],
     target: 'aoe',
     range: { min: 0, max: 3 },
     radius: 2,
     effects: [
-      { type: 'applyStatus', value: 2, duration: 2, status: 'burn', target: 'enemy' },
+      { type: 'applyStatus', value: 3, status: 'burn', target: 'enemy' },
     ],
   },
   {
@@ -704,13 +704,13 @@ const BASE_CARDS: CardDefinition[] = [
     ascii: 'free(p);free(p)',
     cost: 2,
     rarity: 'uncommon',
-    description: 'Double-free error: deal 6 damage twice.',
+    description: 'Double-free error: deal 8 damage twice.',
     tags: ['exploit', 'damage', 'double-hit'],
     target: 'enemy',
-    range: { min: 1, max: 2 },
+    range: { min: 1, max: 1 },
     effects: [
-      { type: 'damage', value: 6 },
-      { type: 'damage', value: 6 },
+      { type: 'damage', value: 8 },
+      { type: 'damage', value: 8 },
     ],
   },
   {
@@ -719,13 +719,13 @@ const BASE_CARDS: CardDefinition[] = [
     ascii: 'printf(input)',
     cost: 2,
     rarity: 'rare',
-    description: 'Format string exploit: drain 4 enemy CPU and deal 12 damage.',
+    description: 'Format string exploit: drain 4 enemy CPU and deal 14 damage.',
     tags: ['exploit', 'cpu', 'damage', 'ranged'],
     target: 'enemy',
-    range: { min: 1, max: 4 },
+    range: { min: 2, max: 4 },
     effects: [
       { type: 'enemyCpuLoss', value: 4 },
-      { type: 'damage', value: 12 },
+      { type: 'damage', value: 14 },
     ],
   },
   {
@@ -734,12 +734,12 @@ const BASE_CARDS: CardDefinition[] = [
     ascii: 'strcpy(dst,src)',
     cost: 2,
     rarity: 'uncommon',
-    description: 'Buffer overflow: deal 8 damage and push the enemy 2 hexes away.',
+    description: 'Buffer overflow: deal 11 damage and push the enemy 2 hexes away.',
     tags: ['exploit', 'damage', 'push', 'position'],
     target: 'enemy',
-    range: { min: 1, max: 2 },
+    range: { min: 1, max: 1 },
     effects: [
-      { type: 'damage', value: 8 },
+      { type: 'damage', value: 11 },
       { type: 'push', value: 2 },
     ],
   },
@@ -765,14 +765,14 @@ const BASE_CARDS: CardDefinition[] = [
     ascii: 'mem ^= 0x01',
     cost: 1,
     rarity: 'common',
-    description: 'Flip a bit: deal 3 damage and apply Burn 2. If enemy already has a status, deal 5 more.',
+    description: 'Flip a bit: deal 3 damage and apply Burn 3. If enemy already has a status, deal 5 more.',
     tags: ['exploit', 'damage', 'burn', 'conditional'],
     target: 'enemy',
     range: { min: 1, max: 3 },
     effects: [
       { type: 'damage', value: 3 },
       { type: 'damage', value: 5, condition: { kind: 'enemyHasStatus' } },
-      { type: 'applyStatus', value: 2, duration: 2, status: 'burn', target: 'enemy' },
+      { type: 'applyStatus', value: 3, status: 'burn', target: 'enemy' },
     ],
   },
 
@@ -784,13 +784,13 @@ const BASE_CARDS: CardDefinition[] = [
     ascii: 'read(buf+n)',
     cost: 1,
     rarity: 'rare',
-    description: 'Memory over-read: take 5 self-damage, then deal 11 damage and push enemy 2 hexes.',
+    description: 'Memory over-read: take 5 self-damage, then deal 13 damage and push enemy 2 hexes.',
     tags: ['exploit', 'damage', 'push', 'risky', 'ranged'],
     target: 'enemy',
-    range: { min: 1, max: 4 },
+    range: { min: 2, max: 4 },
     effects: [
       { type: 'selfDamage', value: 5 },
-      { type: 'damage', value: 11 },
+      { type: 'damage', value: 13 },
       { type: 'push', value: 2 },
     ],
   },
@@ -801,14 +801,14 @@ const BASE_CARDS: CardDefinition[] = [
     ascii: 'DRAM[row]++',
     cost: 3,
     rarity: 'rare',
-    description: 'Hammer DRAM rows: select a hex and blast all enemies within 2 hexes of it for 5 damage + Burn 3 for 3 turns.',
+    description: 'Hammer DRAM rows: select a hex and blast all enemies within 2 hexes of it for 5 damage + Burn 4.',
     tags: ['exploit', 'aoe', 'damage', 'burn', 'hardware'],
     target: 'aoe',
     range: { min: 0, max: 3 },
     radius: 2,
     effects: [
       { type: 'damage', value: 5 },
-      { type: 'applyStatus', value: 3, duration: 3, status: 'burn', target: 'enemy' },
+      { type: 'applyStatus', value: 4, status: 'burn', target: 'enemy' },
     ],
   },
 
@@ -877,14 +877,14 @@ export const EXHAUST_CARDS: CardDefinition[] = [
     cost: 5,
     rarity: 'rare',
     exhaust: true,
-    description: 'EXHAUST · Nuclear meltdown: deal 18 damage + Burn 4 (3 turns) to ALL enemies in range. Permanently consumed.',
+    description: 'EXHAUST · Nuclear meltdown: deal 18 damage + Burn 6 to ALL enemies in range. Permanently consumed.',
     tags: ['exploit', 'aoe', 'damage', 'burn', 'exhaust', 'nuclear'],
     target: 'aoe',
     range: { min: 0, max: 4 },
     radius: 4,
     effects: [
       { type: 'damage', value: 18 },
-      { type: 'applyStatus', value: 4, duration: 3, status: 'burn', target: 'enemy' },
+      { type: 'applyStatus', value: 6, status: 'burn', target: 'enemy' },
     ],
   },
   {
@@ -915,24 +915,27 @@ for (const ec of EXHAUST_CARDS) {
 const MODULE_DECKS: Record<string, string[]> = {
   netfilter: [
     'OP-001', 'OP-001', // MOV ×2
-    'OP-005', 'OP-005', // DEC ×2 (shield break)
+    'OP-005',           // DEC (shield break)
+    'SC-037',           // iptables -F (strips armor)
     'OP-037', 'OP-037', // AND ×2 (cpu drain)
     'EX-026', 'EX-026', // BIT_FLIP ×2 (burn)
     'OP-015',           // JMP
-    'EX-026',           // BIT_FLIP (burn)
+    'EX-024',           // BUFFER_OVERFLOW (heavy, melee, push)
   ],
   ext4: [
     'OP-001', 'OP-001', // MOV ×2
     'OP-015',           // JMP (close the gap)
-    'OP-005', 'OP-005', // DEC ×2 (damage + shield break)
+    'OP-005',           // DEC (damage + shield break)
+    'EX-036', 'EX-036', // SMASH_STACK ×2 (heavy, melee)
     'DP-023',           // 0xD15C (regen+armor)
-    'OP-016', 'OP-016', // CALL ×2 (ranged+draw)
+    'OP-016',           // CALL (ranged+draw)
     'OP-044',           // RET (draw 2)
     'OP-041',           // INC (damage + draw + armor)
   ],
   wireguard: [
     'EX-032', 'EX-032', // THERMAL_THROTTLE ×2 (burn + drain)
-    'EX-034', 'EX-034', // KINDLING ×2 (cheap burn)
+    'EX-034',           // KINDLING (cheap burn)
+    'SC-011',           // alarm() (heavy burn)
     'OP-052',           // LOCK (root)
     'OP-001',           // MOV
     'OP-016',           // CALL
@@ -951,7 +954,8 @@ const MODULE_DECKS: Record<string, string[]> = {
   ],
   nvidia: [
     'OP-012', 'OP-012', // SHL ×2 (arm next ×2 + draw)
-    'OP-006', 'OP-006', // PUSH ×2 (stack builder)
+    'OP-006',           // PUSH (stack builder)
+    'EX-029',           // STACK_SMASH (loads 4 entries)
     'OP-045', 'OP-045', // LOOP ×2 (dmg per stack)
     'OP-018', 'OP-018', // NOP ×2
     'OP-038',           // OR (cpu+armor)

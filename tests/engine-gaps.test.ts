@@ -28,8 +28,8 @@ describe('field zones', () => {
       c.playCard('OP-001', bossHex(c));
       return before - c.snapshot().enemy.hp;
     };
-    expect(hit({ q: 2, r: -2 })).toBe(4); // neutral hex next to the boss
-    expect(hit(fieldPos('0xFF'))).toBe(6);
+    expect(hit({ q: 2, r: -2 })).toBe(6); // neutral hex next to the boss
+    expect(hit(fieldPos('0xFF'))).toBe(9);
   });
 
   test('0x80 HIGH BIT doubles card costs', () => {
@@ -72,7 +72,7 @@ describe('field zones', () => {
 describe('status effects', () => {
   test('burn deals damage each turn and expires after its duration', () => {
     const c = new CombatSystem({ seed: 's', deck: five('OP-002'), playerStart: { q: 0, r: 1 }, enemyStart: { q: 0, r: 0 } });
-    c.playCard('OP-002', bossHex(c)); // damage 4 + burn 2 for 2 turns
+    c.playCard('OP-002', bossHex(c)); // damage 4 + burn 3
     expect(c.snapshot().enemy.statuses.find((s) => s.kind === 'burn')?.duration).toBe(2);
     const hpAfterHit = c.snapshot().enemy.hp;
     c.endTurn();
@@ -177,6 +177,7 @@ describe('enemy behaviour', () => {
 describe('stack, area and conditions', () => {
   test('pushing more than 8 entries overflows for 20 damage and flushes the stack', () => {
     const c = new CombatSystem({ seed: 'st', deck: five('EX-029'), playerStart: { q: 0, r: 1 }, enemyStart: { q: 0, r: 0 } });
+    (c as unknown as { player: { cpu: number } }).player.cpu = 6;
     const hp = c.snapshot().player.hp;
     c.playCard('EX-029', bossHex(c));
     c.playCard('EX-029', bossHex(c));

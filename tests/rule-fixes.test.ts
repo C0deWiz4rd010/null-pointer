@@ -52,7 +52,7 @@ describe('enemy armor', () => {
   });
 
   test('is erased when the enemy is pushed onto 0x7F', () => {
-    const c = duel('dockerd', cards('OP-036', 7), { q: 2, r: 0 }, { q: 0, r: 1 });
+    const c = duel('dockerd', cards('OP-036', 7), { q: 1, r: 1 }, { q: 0, r: 1 });
     internals(c).enemies[0].armor = 20;
     c.playCard('OP-036', { q: 0, r: 1 });
     const { enemy } = c.snapshot();
@@ -204,7 +204,7 @@ describe('cards and relics', () => {
     c.playCard('OP-018'); // no damage: keeps the trigger
     const hp = c.snapshot().enemy.hp;
     c.playCard('OP-001', { q: 0, r: 1 });
-    expect(hp - c.snapshot().enemy.hp).toBe(8);
+    expect(hp - c.snapshot().enemy.hp).toBe(12);
   });
 
   test('the newest multiplier applies first, older ones wait', () => {
@@ -214,7 +214,7 @@ describe('cards and relics', () => {
     (c as unknown as { combat: { pendingTriggers: unknown[] } }).combat.pendingTriggers.push({ kind: 'damageMultiplier', value: 1.5 }); // bpf passive
     c.playCard('SC-025'); // ×3
     const hit = () => { const hp = c.snapshot().enemy.hp; c.playCard('OP-001', { q: 0, r: 1 }); return hp - c.snapshot().enemy.hp; };
-    expect([hit(), hit(), hit()]).toEqual([12, 6, 4]);
+    expect([hit(), hit(), hit()]).toEqual([18, 9, 6]);
   });
 
   test('previews compare with the living enemy, like the card itself', () => {
