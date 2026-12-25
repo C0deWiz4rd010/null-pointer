@@ -38,6 +38,8 @@
 - **Balance:** 4 to 5 CPU per round, so most hands are a choice. Burn has only a strength, deals it and then halves. `LOOP`
   uses up a stack entry, an overflow also hits enemies next to you, and the enemy panel shows how much CPU to drain. Eight cards
   are melee only and hit harder, six are ranged only. Runs saved under the old rules cannot be continued.
+- **Hits have weight:** what a card looks like follows from what it does, twelve rare cards have a picture of their own, heavy
+  blows stop time for a moment and throw the target back, multi-hits count up, and sounds sit on the impact.
 - Fix: upgraded cards named wrong numbers in places, for example `SHR+` and `OR+`.
 - MIT license file.
 
