@@ -276,6 +276,16 @@ describe('board overlay', () => {
     expect(buildBoardOverlay(burning).filter((e) => e.classList.contains('intent'))[hit].querySelector('.intent-result')?.textContent).toBe('hits you');
   });
 
+  test('the CPU chip says how much weakens an action, but not while it is being carried out', () => {
+    const c = new CombatSystem({ seed: 'drain', encounterId: 'dockerd', deck: Array.from({ length: 5 }, () => cardById('OP-037')), playerStart: { q: 0, r: 2 }, enemyStart: { q: 0, r: 1 } });
+    c.endTurn(); // CONTAIN, EXEC comes next
+    const snap = c.snapshot();
+    const chip = (acting: string | null) => buildBoardOverlay(snap, acting)[0].querySelector('.status-cpu')?.textContent;
+    expect(snap.intents[0].cpu).toBe(2);
+    expect(chip(null)).toBe('CPU 5/5 · −4 weakens');
+    expect(chip(snap.enemy.uid)).toBe('CPU 5/5');
+  });
+
   test('the CPU of an enemy shows up when it was drained or a card in hand drains it', () => {
     const chip = (edit: (s: EngineState) => void) => panels(edit).boxes[0].querySelector('.status-cpu')?.textContent;
     expect(chip((s) => { s.combat.hand = []; })).toBeUndefined();

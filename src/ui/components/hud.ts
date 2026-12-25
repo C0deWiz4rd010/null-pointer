@@ -1,7 +1,7 @@
 import { MODULES } from '../../game/run/modules';
 import { getEnemyInfo, templateOf, type EnemyRole } from '../../game/combat/enemies';
 import { sameHex } from '../../game/grid/HexGrid';
-import { isHostile } from '../../game/combat/enemyPlans';
+import { drainNeeded, isHostile } from '../../game/combat/enemyPlans';
 import type { CombatSnapshot } from '../../game/combat/CombatSystem';
 import type { StatusKind } from '../../game/cards/types';
 import { ACTS } from '../../game/run/RunPlan';
@@ -58,7 +58,7 @@ export function buildBoot(snap: CombatSnapshot, onSettings: () => void): HTMLEle
 
 function statusChip(status: { kind: StatusKind; value: number; duration: number }): HTMLElement {
   return h('span', { class: `status-chip status-${status.kind}`, dataset: { gloss: STATUS_GLOSS[status.kind] }, tabIndex: 0 },
-    icon(status.kind), `${statusName(status.kind)} ${status.value}/${status.duration}`);
+    icon(status.kind), `${statusName(status.kind)} ${status.value}${status.kind === 'burn' ? '' : `/${status.duration}`}`);
 }
 
 function healthBar(fighter: Fighter, tone: 'player' | 'enemy'): HTMLElement {
@@ -82,11 +82,18 @@ function roleChips(enemy: Fighter, guarded: number, forks: boolean): HTMLElement
   ];
 }
 
+/** CPU of an enemy and how much of it has to go before its action gets weak. */
+function cpuText(enemy: Fighter, intent: CombatSnapshot['intents'][number] | undefined, acting: boolean): string {
+  // Whoever is acting has paid already.
+  const n = intent && !acting ? drainNeeded(intent, enemy) : 0;
+  return t('hud.cpu', { cpu: enemy.cpu, max: enemy.cpuMax }) + (n > 0 ? ` · ${t('hud.cpuDrain', { n })}` : '');
+}
+
 /** Everything that is attached to a fighter: armor, stack, statuses, and the CPU of an enemy if it matters. */
-function attachments(fighter: Fighter, showCpu = false, first: HTMLElement[] = []): HTMLElement | null {
+function attachments(fighter: Fighter, cpu: string | null = null, first: HTMLElement[] = []): HTMLElement | null {
   const chips = [
     ...first,
-    showCpu && h('span', { class: 'status-chip status-cpu', tabIndex: 0, dataset: { gloss: 'drain' } }, icon('cpu'), t('hud.cpu', { cpu: fighter.cpu, max: fighter.cpuMax })),
+    cpu !== null && h('span', { class: 'status-chip status-cpu', tabIndex: 0, dataset: { gloss: 'drain' } }, icon('cpu'), cpu),
     fighter.armor > 0 && h('span', { class: 'status-chip status-armor', tabIndex: 0, dataset: { gloss: 'armor' } }, icon('armor'), `${t('hud.armor')} ${fighter.armor}`),
     fighter.stackCount > 0 && h('span', { class: 'status-chip status-stack', tabIndex: 0, dataset: { gloss: 'stack' } }, icon('stack'), `${t('hud.stack')} ${fighter.stackCount}`),
     ...fighter.statuses.map(statusChip),
@@ -143,7 +150,7 @@ function enemyPanel(enemy: Fighter, intent: CombatSnapshot['intents'][number] | 
       h('div', { class: 'intent-head' }, h('h3', { class: 'fighter-name', text: enemy.name }), enemy.phaseTwo && h('span', { class: 'phase-two-badge', dataset: { gloss: 'phase2' }, text: t('hud.phase2') }), h('span', { class: 'intent-hp', text: `${enemy.hp}/${enemy.maxHp}` })),
       healthBar(enemy, 'enemy'),
       h('div', { class: 'intent-plan' }, icon(kind, 'intent-icon'), h('span', { class: 'intent-text' }, named && h('span', { class: 'intent-label', text: `${named}: ` }), named ? text.slice(named.length + 2) : text), result && h('strong', { class: 'intent-result', text: result }))),
-    attachments(enemy, draining || enemy.cpu < enemy.cpuMax, roleChips(enemy, guarded, Boolean(intent?.steps.some((s) => s.type === 'fork')))));
+    attachments(enemy, draining || enemy.cpu < enemy.cpuMax ? cpuText(enemy, intent, acting) : null, roleChips(enemy, guarded, Boolean(intent?.steps.some((s) => s.type === 'fork')))));
 }
 
 /** Enemies on the ground that will stand up again. */

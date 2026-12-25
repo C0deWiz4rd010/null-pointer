@@ -1,6 +1,13 @@
 import type { StatusKind } from '../cards/types';
 import type { HexPos } from '../grid/HexGrid';
 
+/** Burn has no duration: how long it lasts follows from its strength. */
+interface EnemyStatus {
+  kind: StatusKind;
+  value: number;
+  duration?: number;
+}
+
 export type EnemyTier = 'normal' | 'elite' | 'boss';
 
 /**
@@ -29,7 +36,7 @@ export interface EnemyAction {
   /** HP restored (heal). */
   heal?: number;
   /** Status applied to the player (attack or status). */
-  status?: { kind: StatusKind; value: number; duration: number };
+  status?: EnemyStatus;
   /** Doubles damage while the player is below this HP fraction. */
   executeBelow?: number;
   /** Reach of attack/status actions; defaults to the template range. */
@@ -75,7 +82,7 @@ export interface MinionSpec {
   cpu: number;
   /** Word used in logs and intents, e.g. "leak" -> "LEAK :: 4 damage". */
   verb: string;
-  status?: { kind: StatusKind; value: number; duration: number };
+  status?: EnemyStatus;
   shape?: AttackShape;
 }
 
@@ -123,7 +130,7 @@ export const MINIONS: EnemyTemplate[] = [
     tier: 'normal',
     intro: 'zombie.proc detected :: nobody ever reaped it.',
     phase2Intro: '',
-    minion: { dmg: 3, dmgP2: 5, cpu: 2, verb: 'haunt', status: { kind: 'burn', value: 1, duration: 2 } },
+    minion: { dmg: 3, dmgP2: 5, cpu: 2, verb: 'haunt', status: { kind: 'burn', value: 2 } },
     role: 'revive',
   },
   {
@@ -131,7 +138,7 @@ export const MINIONS: EnemyTemplate[] = [
     name: 'fork.bomb',
     archetype: 'replicating process',
     hp: 26,
-    cpu: 3,
+    cpu: 5,
     position: { q: -1, r: -1 },
     behavior: 'minion',
     tier: 'normal',
@@ -159,13 +166,13 @@ export const MINIONS: EnemyTemplate[] = [
     name: '*.service',
     archetype: 'supervised unit',
     hp: 24,
-    cpu: 3,
+    cpu: 4,
     position: { q: -1, r: -1 },
     behavior: 'minion',
     tier: 'normal',
     intro: '',
     phase2Intro: '',
-    minion: { dmg: 3, dmgP2: 4, cpu: 2, verb: 'exec' },
+    minion: { dmg: 3, dmgP2: 4, cpu: 3, verb: 'exec' },
     role: 'service',
   },
 ];
@@ -186,7 +193,7 @@ export const PATTERN_ENEMIES: EnemyTemplate[] = [
     name: 'ssh.agent',
     archetype: 'remote session broker',
     hp: 70,
-    cpu: 7,
+    cpu: 5,
     position: { q: 0, r: -2 },
     behavior: 'pattern',
     tier: 'normal',
@@ -209,7 +216,7 @@ export const PATTERN_ENEMIES: EnemyTemplate[] = [
     name: 'dockerd',
     archetype: 'container runtime',
     hp: 90,
-    cpu: 6,
+    cpu: 5,
     position: { q: 1, r: -2 },
     behavior: 'pattern',
     tier: 'normal',
@@ -232,7 +239,7 @@ export const PATTERN_ENEMIES: EnemyTemplate[] = [
     name: 'ksoftirqd',
     archetype: 'interrupt handler',
     hp: 60,
-    cpu: 8,
+    cpu: 6,
     position: { q: 0, r: -2 },
     behavior: 'pattern',
     tier: 'normal',
@@ -253,7 +260,7 @@ export const PATTERN_ENEMIES: EnemyTemplate[] = [
     name: 'rcu.gp',
     archetype: 'grace-period reclaimer',
     hp: 76,
-    cpu: 5,
+    cpu: 4,
     position: { q: 1, r: -2 },
     behavior: 'pattern',
     tier: 'normal',
@@ -263,11 +270,11 @@ export const PATTERN_ENEMIES: EnemyTemplate[] = [
     pattern: [
       { kind: 'attack', label: 'RECLAIM', dmg: 6, cpu: 2, shape: 'blast' },
       { kind: 'heal', label: 'GRACE_PERIOD', heal: 8 },
-      { kind: 'attack', label: 'CALLBACK', dmg: 6, cpu: 2, status: { kind: 'burn', value: 1, duration: 2 } },
+      { kind: 'attack', label: 'CALLBACK', dmg: 6, cpu: 2, status: { kind: 'burn', value: 2 } },
     ],
     pattern2: [
       { kind: 'heal', label: 'GRACE_PERIOD', heal: 12 },
-      { kind: 'attack', label: 'CALLBACK', dmg: 9, cpu: 2, status: { kind: 'burn', value: 2, duration: 2 } },
+      { kind: 'attack', label: 'CALLBACK', dmg: 9, cpu: 2, status: { kind: 'burn', value: 3 } },
     ],
   },
   {
@@ -275,7 +282,7 @@ export const PATTERN_ENEMIES: EnemyTemplate[] = [
     name: 'oom.killer',
     archetype: 'memory reaper',
     hp: 110,
-    cpu: 8,
+    cpu: 6,
     position: { q: 0, r: -2 },
     behavior: 'pattern',
     tier: 'elite',
@@ -297,7 +304,7 @@ export const PATTERN_ENEMIES: EnemyTemplate[] = [
     name: 'mcelog',
     archetype: 'machine-check logger',
     hp: 100,
-    cpu: 9,
+    cpu: 7,
     position: { q: 1, r: -2 },
     behavior: 'pattern',
     tier: 'elite',
@@ -305,12 +312,12 @@ export const PATTERN_ENEMIES: EnemyTemplate[] = [
     intro: 'mcelog flagged :: uncorrectable hardware errors detected.',
     phase2Intro: 'PHASE 2 :: mcelog melts down — every error is fatal!',
     pattern: [
-      { kind: 'status', label: 'MACHINE_CHECK', cpu: 2, status: { kind: 'burn', value: 3, duration: 3 } },
+      { kind: 'status', label: 'MACHINE_CHECK', cpu: 3, status: { kind: 'burn', value: 4 } },
       { kind: 'attack', label: 'CORRECTED_ERR', dmg: 5, hits: 2, cpu: 3, shape: 'line' },
       { kind: 'attack', label: 'FATAL_MCE', dmg: 11, cpu: 4 },
     ],
     pattern2: [
-      { kind: 'status', label: 'MACHINE_CHECK', cpu: 2, status: { kind: 'burn', value: 4, duration: 3 } },
+      { kind: 'status', label: 'MACHINE_CHECK', cpu: 3, status: { kind: 'burn', value: 6 } },
       { kind: 'attack', label: 'CORRECTED_ERR', dmg: 6, hits: 3, cpu: 3, shape: 'line' },
       { kind: 'attack', label: 'FATAL_MCE', dmg: 15, cpu: 4 },
     ],
@@ -320,7 +327,7 @@ export const PATTERN_ENEMIES: EnemyTemplate[] = [
     name: 'systemd',
     archetype: 'init supervisor',
     hp: 150,
-    cpu: 10,
+    cpu: 7,
     position: { q: 0, r: -2 },
     behavior: 'pattern',
     tier: 'boss',
@@ -330,12 +337,12 @@ export const PATTERN_ENEMIES: EnemyTemplate[] = [
     pattern: [
       { kind: 'attack', label: 'START_UNIT', dmg: 8, cpu: 3 },
       { kind: 'armor', label: 'TARGET_REACHED', armor: 10 },
-      { kind: 'status', label: 'MASK_UNIT', cpu: 2, status: { kind: 'vulnerable', value: 1, duration: 2 } },
+      { kind: 'status', label: 'MASK_UNIT', cpu: 3, status: { kind: 'vulnerable', value: 1, duration: 2 } },
       { kind: 'attack', label: 'ISOLATE', dmg: 14, cpu: 4, shape: 'blast' },
     ],
     pattern2: [
       { kind: 'attack', label: 'START_UNIT', dmg: 11, hits: 2, cpu: 3 },
-      { kind: 'status', label: 'MASK_UNIT', cpu: 2, status: { kind: 'vulnerable', value: 2, duration: 2 } },
+      { kind: 'status', label: 'MASK_UNIT', cpu: 3, status: { kind: 'vulnerable', value: 2, duration: 2 } },
       { kind: 'attack', label: 'ISOLATE', dmg: 18, cpu: 4, shape: 'blast' },
     ],
   },
@@ -360,7 +367,7 @@ export const SCRIPTED_ENEMIES: EnemyTemplate[] = [
     name: 'heap.warden',
     archetype: 'memory sentinel',
     hp: 78,
-    cpu: 7,
+    cpu: 6,
     position: { q: 1, r: -2 },
     behavior: 'sentinel',
     range: 2,
@@ -373,7 +380,7 @@ export const SCRIPTED_ENEMIES: EnemyTemplate[] = [
     name: 'gc.daemon',
     archetype: 'garbage collector',
     hp: 100,
-    cpu: 8,
+    cpu: 7,
     position: { q: 0, r: -2 },
     behavior: 'collector',
     range: 2,
@@ -387,7 +394,7 @@ export const SCRIPTED_ENEMIES: EnemyTemplate[] = [
     name: 'kernel.panic',
     archetype: 'system fault daemon',
     hp: 120,
-    cpu: 9,
+    cpu: 7,
     position: { q: 1, r: -2 },
     behavior: 'panicker',
     tier: 'boss',

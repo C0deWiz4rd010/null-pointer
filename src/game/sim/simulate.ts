@@ -17,6 +17,11 @@ export interface RunResult {
   /** Enemy actions aimed at the player, and how many of them found nobody. */
   aimed: number;
   missed: number;
+  /** The bot ran out of rounds without winning or losing. Counts as not won. */
+  stalled: boolean;
+  /** Hands dealt, and how many of them could be played in full. */
+  hands: number;
+  fullHands: number;
 }
 
 export type BotKind = 'greedy' | 'position';
@@ -30,6 +35,10 @@ export interface ModuleSummary {
   avgHpLostPerFight: number;
   /** Share of enemy actions the player got out of the way of. */
   dodged: number;
+  /** Share of runs that ended undecided, see `RunResult.stalled`. */
+  stalled: number;
+  /** Share of hands the CPU pays for completely. High means there is nothing to choose. */
+  fullHands: number;
 }
 
 const MAX_ROUNDS = 40;
@@ -98,11 +107,12 @@ function playRoundGreedily(combat: CombatSystem): void {
 }
 
 /** Plays one combat to its end. */
-export function playCombat(combat: CombatSystem, onTurn?: TurnObserver, bot: BotKind = 'greedy'): void {
+export function playCombat(combat: CombatSystem, onTurn?: TurnObserver, bot: BotKind = 'greedy', onHand?: (state: ReturnType<CombatSystem['peek']>) => void): void {
   const playRound = bot === 'greedy' ? playRoundGreedily : playRoundByPosition;
   for (let guard = 0; guard < MAX_ROUNDS; guard += 1) {
     if (combat.snapshot().combatOutcome !== 'ongoing') return;
 
+    onHand?.(combat.peek());
     playRound(combat);
     const end = combat.snapshot();
     if (end.combatOutcome !== 'ongoing') return;
@@ -152,11 +162,14 @@ export function simulateRun(moduleId: string, seed: string, onTurn?: TurnObserve
   combat.setSeed(seed);
   combat.setAscension(0);
   combat.selectModule(moduleId);
-  const result: RunResult = { moduleId, seed, won: false, cleared: 0, rounds: [], hpLost: [], aimed: 0, missed: 0 };
+  const result: RunResult = { moduleId, seed, won: false, cleared: 0, rounds: [], hpLost: [], aimed: 0, missed: 0, stalled: false, hands: 0, fullHands: 0 };
 
   for (let guard = 0; guard < 40; guard += 1) {
     const startHp = combat.snapshot().player.hp;
-    playCombat(combat, onTurn, bot);
+    playCombat(combat, onTurn, bot, ({ hand, player }) => {
+      result.hands += 1;
+      if (hand.reduce((cost, card) => cost + card.cost, 0) <= player.cpu) result.fullHands += 1;
+    });
     for (const event of combat.takeEvents()) {
       if (event.type === 'action' && event.aimed) result.aimed += 1;
       if (event.type === 'miss') result.missed += 1;
@@ -164,6 +177,7 @@ export function simulateRun(moduleId: string, seed: string, onTurn?: TurnObserve
     const end = combat.snapshot();
     onTurn?.(end);
     result.hpLost.push(startHp - end.player.hp);
+    result.stalled = end.combatOutcome === 'ongoing';
     if (end.combatOutcome !== 'victory') return result;
     result.cleared += 1;
     result.rounds.push(end.round);
@@ -204,6 +218,8 @@ export function simulateModule(moduleId: string, runs: number, bot: BotKind = 'g
     avgRounds: avg(results.flatMap((r) => r.rounds)),
     avgHpLostPerFight: avg(results.flatMap((r) => r.hpLost)),
     dodged: sum(results.map((r) => r.missed)) / Math.max(1, sum(results.map((r) => r.aimed))),
+    stalled: results.filter((r) => r.stalled).length / runs,
+    fullHands: sum(results.map((r) => r.fullHands)) / Math.max(1, sum(results.map((r) => r.hands))),
   };
 }
 

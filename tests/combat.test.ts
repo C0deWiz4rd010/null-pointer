@@ -245,7 +245,7 @@ describe('CombatSystem', () => {
     const combat = new CombatSystem({
       deck: [cardById('OP-016'), cardById('OP-018'), cardById('OP-018'), cardById('OP-018'), cardById('OP-018')],
       playerStart: { q: 0, r: -1 },
-      enemyStart: { q: 0, r: -2 },
+      enemyStart: { q: 2, r: -2 },
     });
     const before = combat.snapshot();
 
@@ -253,7 +253,7 @@ describe('CombatSystem', () => {
 
     const after = combat.snapshot();
     expect(after.player.cpu).toBe(before.player.cpu - 2);
-    expect(before.enemy.hp - after.enemy.hp).toBe(6);
+    expect(before.enemy.hp - after.enemy.hp).toBe(8);
   });
 
   test('field cells are exposed in snapshot', () => {

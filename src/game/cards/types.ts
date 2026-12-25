@@ -67,6 +67,8 @@ export interface CardEffect {
   value: number;
   duration?: number;
   status?: StatusKind;
+  /** Stack entries `damagePerStack` uses up after its blow. */
+  spends?: number;
   /** What `writeField` puts on the hex. */
   field?: FieldAddress;
   target?: Exclude<CardTarget, 'none'>;
