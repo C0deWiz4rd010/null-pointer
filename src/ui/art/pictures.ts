@@ -3,6 +3,7 @@ import { h } from '../dom';
 import { CARDS_1 } from './cards1';
 import { CARDS_2 } from './cards2';
 import { CARDS_3 } from './cards3';
+import { CARDS_4 } from './cards4';
 import { draw, type Picture } from './draw';
 import { ICONS } from './icons';
 import { PUNCH_VIEW, punchPath } from './punch';
@@ -10,7 +11,7 @@ import { RELIC_PICTURES } from './relics';
 
 export type IconName = keyof typeof ICONS;
 
-export const CARD_PICTURES: Readonly<Record<string, Picture>> = { ...CARDS_1, ...CARDS_2, ...CARDS_3 };
+export const CARD_PICTURES: Readonly<Record<string, Picture>> = { ...CARDS_1, ...CARDS_2, ...CARDS_3, ...CARDS_4 };
 
 export const icon = (name: IconName, className = ''): SVGSVGElement => draw(ICONS[name], '0 0 24 24', `icon ${className}`.trim());
 
