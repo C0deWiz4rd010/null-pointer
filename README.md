@@ -30,10 +30,10 @@ shows it: red striped hexes will be hit, a dashed line means that enemy follows 
 | **Cards** | 125 cards: attacks, burn, control, armor, stack builders, multi-hit and finishers. Five belong to each module alone, six are services that keep working in the heap. Upgrade them at rest stops (`+`) |
 | **Stack** | PUSH-type cards load a stack; POP and LOOP cash it in. Overflow hurts |
 | **Status effects** | Burn, Root, Vulnerable, Regen, Shield Break. Hover any highlighted word for its rule |
-| **Relics** | 19 passive upgrades for the whole run |
+| **Relics** | 27 passive upgrades for the whole run, eight of them left behind by bosses and with a price |
 | **Modules** | 5 kernel modules, each with its own deck, passive and active ability (`Q`). Two are unlocked with Bug Bounty |
 | **Enemies** | 11 bosses and daemons with phase-two patterns, plus minions. Drain their CPU to weaken their attacks |
-| **Events and shop** | 14 events with trade-offs, a Black Market for cards, relics, repairs and card removal |
+| **Events and shop** | 14 events with trade-offs that do not repeat, a Black Market for cards, relics, repairs and card removal |
 | **Ascension** | Six difficulty levels (0–5), unlocked by winning |
 | **Meta progress** | Bug Bounty, achievements, run history, daily seed and shareable challenge links |
 

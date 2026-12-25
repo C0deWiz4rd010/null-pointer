@@ -40,6 +40,7 @@ und welche Entscheidungen unterwegs gefallen sind.
 | S Effekte und Klang | erledigt |
 | V Karte mit Wegen | erledigt |
 | W Modulkarten und Heap | erledigt |
+| X Belohnungen | erledigt |
 
 ## A – Ausgangslage
 
@@ -299,9 +300,27 @@ Positions-Bot, 100 Läufe je Modul, vorher gegen nachher:
 - Positions-Bot, 60 Läufe je Modul: netfilter 62 %, ext4 72 %, nvidia 68 %, wireguard 80 %, bpf 72 %, Mittel 71 %. Das ist
   gewollt noch zu leicht: Die Gegner werden nach X eingestellt, weil dort neue Relikte dazukommen.
 
+## X – Belohnungen
+
+- Relikte haben drei Stufen: gewöhnlich, selten und Boss. Ein Boss lässt drei von acht eigenen Relikten zurück, jedes mit einem
+  Preis, eines darf man nehmen. Danach folgt die Karte. Eliten geben immer ein seltenes Relikt.
+- 14 Ereignisse, keines wiederholt sich, bevor alle an der Reihe waren. Karten zum Verbessern, Entfernen und Kopieren sucht man
+  selbst aus und sieht Vorher und Nachher. Was bei einer Wahl herauskam, zeigt ein eigener Bildschirm.
+- Zwischen den Kämpfen stehen HP, Zyklen, Relikte und Deck immer oben. Belohnungen sagen, wie viele Karten derselben Art
+  schon im Deck sind.
+- Drei Prüfer (Regeln, Oberfläche, Balance) meldeten 21 Punkte, ohne Doppelte 19, alle bestätigt und behoben. Die wichtigsten: Eine Rast
+  verbesserte beliebig viele Karten, ein zweiter Run in derselben Sitzung bekam bei gleichem Seed andere Ereignisse, und nach dem
+  Aufgeben ersetzte ein alter Bildschirm die erste Belohnung des nächsten Runs.
+- Gegner eingestellt: Akt 2 HP ×1,5 und Schaden ×1,35, Akt 3 ×2,2 und ×1,9; `netfilter` hat 104 statt 96 HP. Positions-Bot,
+  100 Läufe je Modul: netfilter 57 %, ext4 64 %, nvidia 59 %, wireguard 72 %, bpf 48 %, Mittel 60 % (vorher 84 %).
+  `wireguard` bleibt das stärkste Modul. Weniger HP halfen nicht: Der einfache Bot starb dann schon im ersten Akt.
+- Boss-Relikte einzeln gemessen, dieselben Läufe ab dem ersten Boss, spätere Bosse ohne Relikt: ohne 21 %, mit Relikt 36 bis
+  47 %. Ausnahmen: `OPEN_PORT` bringt dem Bot fast nichts (24 % gegen 20 %), weil er Zyklen kaum ausgibt. `PREEMPT_RT` kann er
+  nicht nutzen, weil er nur einen Schritt vorausschaut (mit drei Schritten Vorausschau 86 % gegen 69 %, vor der neuen Gegnerstärke).
+
 ## Offen für den Auftraggeber
 
-- Veröffentlichung: Online ist der Stand nach Q (25.12.2026). S, V, W und alles Spätere liegt nur auf `develop`. Eine Versionsnummer wurde nicht vergeben.
+- Veröffentlichung: Online ist der Stand nach Q (25.12.2026). S, V, W, X und alles Spätere liegt nur auf `develop`. Eine Versionsnummer wurde nicht vergeben.
 - Spielspaß (Tor 1) können nur Testspieler beurteilen.
 - Bildrate auf einem echten Mittelklasse-Handy.
 - Klang und Musik anhören.
