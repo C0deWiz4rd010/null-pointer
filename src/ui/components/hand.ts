@@ -1,4 +1,4 @@
-import type { CardPreview, CombatSnapshot, TurnForecast } from '../../game/combat/CombatSystem';
+import { HAND_LIMIT, type CardPreview, type CombatSnapshot, type TurnForecast } from '../../game/combat/CombatSystem';
 import type { DeckCard } from '../../game/combat/state';
 import { MAX_DROPS } from '../../game/modules/moduleKits';
 import { MODULES } from '../../game/run/modules';
@@ -69,13 +69,7 @@ function endTurnButton(snap: CombatSnapshot, { forecast, enemyTurn }: HandInfo, 
     h('span', { class: 'end-turn-cost', text: cost || '\u00a0' }));
 }
 
-/** Hand size shown in the header (nvidia draws one extra card). */
-export function handLimit(snap: CombatSnapshot): number {
-  return snap.selectedModuleId === 'nvidia' ? 6 : 5;
-}
-
 export function buildHand(snap: CombatSnapshot, previewFor: (card: DeckCard) => CardPreview | null, actions: HandActions, info: HandInfo = { forecast: null, canUndo: false }): HTMLElement {
-  const limit = handLimit(snap);
   const aiming = info.aiming ?? false;
   const selected = snap.selectedUid !== null || aiming;
 
@@ -94,7 +88,7 @@ export function buildHand(snap: CombatSnapshot, previewFor: (card: DeckCard) => 
     h('button', { class: 'action-button undo-button', type: 'button', disabled: !info.canUndo, dataset: { focusKey: 'undo' }, aria: { keyshortcuts: 'U', label: t('hand.undoAria') }, on: { click: actions.onUndo } }, icon('undo'), h('span', { class: 'button-text' }, ...withKeys(t('hand.undo')))),
     endTurnButton(snap, info, actions.onEndTurn));
 
-  const grid = h('div', { class: 'hand-grid', role: 'group', aria: { label: `${t('hand.group')} (${snap.hand.length}/${limit})` } });
+  const grid = h('div', { class: 'hand-grid', role: 'group', aria: { label: `${t('hand.group')} (${snap.hand.length}/${HAND_LIMIT})` } });
   grid.style.setProperty('--count', String(snap.hand.length));
   if (snap.hand.length === 0) {
     grid.appendChild(h('div', { class: 'empty-state', text: t('hand.empty') }));
@@ -106,7 +100,7 @@ export function buildHand(snap: CombatSnapshot, previewFor: (card: DeckCard) => 
         card,
         cost: play?.cost,
         uid: card.uid,
-        shortcut: idx + 1,
+        shortcut: (idx + 1) % 10,
         disabled: !play?.canPlay,
         reason: reasonText(play?.reason),
         selected: isSelected,

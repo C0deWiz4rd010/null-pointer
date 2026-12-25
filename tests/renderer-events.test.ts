@@ -2,6 +2,7 @@
 import { Container, Texture, type Graphics, type Sprite, type Text } from 'pixi.js';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { FxLevel } from '../src/core/fx';
+import { CARD_LIBRARY } from '../src/game/cards/CardLibrary';
 import { CombatSystem, type CombatSnapshot } from '../src/game/combat/CombatSystem';
 import type { EventBody, GameEvent } from '../src/game/combat/events';
 import { Effects } from '../src/renderer/Effects';
@@ -9,6 +10,7 @@ import { EventEffects } from '../src/renderer/EventEffects';
 import { Figures } from '../src/renderer/Figures';
 import { axialToPixel, computeLayout, hexKey } from '../src/renderer/hexGeometry';
 import { onLongPress } from '../src/renderer/longPress';
+import type { Strikes } from '../src/renderer/Strikes';
 import { COLOR } from '../src/renderer/theme';
 import { Tiles } from '../src/renderer/Tiles';
 import { TweenPool } from '../src/renderer/tween';
@@ -48,6 +50,7 @@ function stage(fx: FxLevel = 'full') {
       for (let left = ms; left > 0; left -= 10) {
         time += 0.01;
         events.update(time);
+        effects.updateCamera(0.01);
         tweens.tick(10);
         figures.update(0.01, time);
         effects.update(0.01, time, 800);
@@ -168,7 +171,7 @@ describe('events on the board', () => {
     s.draw();
     for (const hp of [96, 92, 88, 84]) { s.hit(4, hp); s.draw(); s.wait(140); }
     s.wait(110);
-    expect(s.texts()).toEqual(['-16']);
+    expect(s.texts()).toEqual(['4 ×4 = 16']);
     s.wait(700);
     s.hit(5, 79);
     s.wait(160);
@@ -229,6 +232,219 @@ describe('events on the board', () => {
     s.effects.clear();
     expect(s.tweens.size).toBe(0);
     s.wait(100);
+    expect(error).not.toHaveBeenCalled();
+  });
+});
+
+describe('weight of a blow', () => {
+  const blow = (s: ReturnType<typeof stage>, net: number, hpAfter: number, id = 'OP-001', extra = {}) => s.show(
+    { type: 'hit', target: s.enemy.uid, at: s.enemy.position, raw: net, blocked: 0, net, hitIndex: 0, hpAfter, armorAfter: 0, ...extra }, s.snapshot.player.uid, { kind: 'card', id });
+
+  test('hits of different size add up without a wrong sum', () => {
+    const s = stage();
+    s.draw();
+    blow(s, 4, 40);
+    s.wait(140);
+    blow(s, 6, 34);
+    s.wait(140);
+    expect(s.texts()).toEqual(['-10']);
+  });
+
+  test('only blows of one attack are counted, everything else is a plain sum', () => {
+    const s = stage();
+    s.draw();
+    const { player } = s.snapshot;
+    for (const [from, hpAfter] of [['e1', 80], ['e2', 75]] as const) {
+      s.show({ type: 'hit', target: player.uid, at: player.position, raw: 5, blocked: 0, net: 5, hitIndex: 0, hpAfter, armorAfter: 0 }, from, { kind: 'enemy', id: from });
+      s.wait(400);
+    }
+    expect(s.texts()).toEqual(['-10']);
+  });
+
+  test('a long sum stays inside a narrow window', () => {
+    const s = stage();
+    s.effects.scatterDust(300, 600);
+    for (let i = 0; i < 4; i += 1) s.effects.pop('p', { x: 290, y: 100 }, { tag: 'blow', amount: 3, sign: '-', colour: 0, size: 30, source: 'a' });
+    s.wait(300);
+    const pop = s.effects.labels.children[0] as Container;
+    expect(s.texts()).toEqual(['3 ×4 = 12']);
+    expect(pop.x + pop.width - pop.pivot.x).toBeLessThanOrEqual(300);
+  });
+
+  const cast = (s: ReturnType<typeof stage>, cardId: string) => s.show({ type: 'card', uid: 'c', cardId, to: 'discard' }, s.snapshot.player.uid, { kind: 'card', id: cardId });
+  const drawn = (s: ReturnType<typeof stage>) => {
+    const spy = vi.spyOn((s.events as unknown as { strikes: Strikes }).strikes, 'signature');
+    return () => spy.mock.calls.map(([name, at]) => [name, Math.round(at.x), Math.round(at.y)]);
+  };
+
+  test('the picture of a rare card belongs to its own blow', () => {
+    const s = stage();
+    far(s.snapshot);
+    s.draw();
+    const seen = drawn(s);
+    cast(s, 'SC-003');
+    // Damage of the module, long after a card that was never seen to hit.
+    s.wait(2000);
+    s.show({ type: 'hit', target: s.enemy.uid, at: s.enemy.position, raw: 2, blocked: 0, net: 2, hitIndex: 0, hpAfter: 40, armorAfter: 0 }, s.snapshot.player.uid, { kind: 'module', id: 'netfilter' });
+    s.wait(300);
+    expect(seen()).toEqual([]);
+    // The next card is played while the blow is on its way.
+    cast(s, 'EX-025');
+    blow(s, 9, 30, 'EX-025');
+    s.wait(50);
+    cast(s, 'OP-001');
+    s.wait(300);
+    expect(seen().map(([name]) => name)).toEqual(['segfault']);
+    // Armor that swallows everything does not hide it.
+    cast(s, 'SC-003');
+    blow(s, 0, 30, 'SC-003', { blocked: 10 });
+    s.wait(300);
+    expect(seen().map(([name]) => name)).toEqual(['segfault', 'kill']);
+  });
+
+  test.each([0, 45, 90])('an area card lands on the chosen hex and nobody is hit before (%i ms)', (gap) => {
+    const s = stage();
+    far(s.snapshot);
+    s.draw();
+    const seen = drawn(s);
+    s.events.focus = { q: 0, r: -1 };
+    cast(s, 'EX-028');
+    if (gap) s.wait(gap);
+    blow(s, 5, 30, 'EX-028');
+    s.wait(190 - gap);
+    expect(s.texts()).toEqual([]);
+    s.wait(60);
+    expect(s.texts()).toEqual(['-5']);
+    const { x, y } = axialToPixel({ q: 0, r: -1 }, s.layout);
+    expect(seen()).toEqual([['rowhammer', Math.round(x), Math.round(y)]]);
+  });
+
+  test('a card that fizzles shows a puff instead of its effect', () => {
+    const s = stage();
+    s.draw();
+    const seen = drawn(s);
+    const shell = vi.spyOn((s.events as unknown as { strikes: Strikes }).strikes, 'shell');
+    s.events.fizzles = true;
+    cast(s, 'EX-030');
+    s.show({ type: 'fizzle', uid: 'c', cardId: 'EX-030' }, s.snapshot.player.uid, { kind: 'card', id: 'EX-030' });
+    s.wait(400);
+    expect(shell).not.toHaveBeenCalled();
+    expect(seen()).toEqual([]);
+    expect(s.effects.labels.children).toHaveLength(1);
+  });
+
+  test('the wall is hit after the shove, even if everything comes at once', () => {
+    const s = stage();
+    s.draw();
+    const order: string[] = [];
+    const hit = (kind: 'card' | 'rule', id: string, actor: string | null, hpAfter: number) => s.events.show({ type: 'hit', target: s.enemy.uid, at: s.enemy.position, raw: 5, blocked: 0, net: 5, hitIndex: 0, hpAfter, armorAfter: 0, seq: 0, actor, cause: { kind, id } }, s.snapshot.player.uid, () => order.push(id));
+    hit('card', 'EX-024', s.snapshot.player.uid, 29);
+    hit('rule', 'collision', null, 24);
+    s.wait(300);
+    expect(order).toEqual(['EX-024', 'collision']);
+  });
+
+  test('a killed figure falls from where the blow has thrown it', () => {
+    const s = stage();
+    s.snapshot.player.position = { q: -1, r: 0 };
+    s.enemy.position = { q: 0, r: 0 };
+    s.draw();
+    s.wait(500);
+    const view = s.figures.find(s.enemy.uid)!;
+    s.enemy.hp = 0;
+    blow(s, 14, 0);
+    s.draw();
+    s.wait(110);
+    expect(s.figures.find(s.enemy.uid)).toBeUndefined();
+    expect(view.lean).toBeGreaterThan(0.1);
+    expect(view.kickX).toBeGreaterThan(0.1);
+  });
+
+  test('the sound waits for the bolt, also without effects', () => {
+    for (const [fx, before] of [['full', 0], ['off', 1]] as const) {
+      const s = stage(fx);
+      far(s.snapshot);
+      s.draw();
+      const landed = vi.fn();
+      const { player } = s.snapshot;
+      s.events.show({ type: 'hit', target: player.uid, at: player.position, raw: 5, blocked: 0, net: 5, hitIndex: 0, hpAfter: 80, armorAfter: 0, seq: 0, actor: s.enemy.uid, cause: { kind: 'enemy', id: 'x' } }, player.uid, landed);
+      expect(landed).toHaveBeenCalledTimes(before);
+      s.wait(200);
+      expect(landed).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  test('every event tells that it was seen, whoever it is about', () => {
+    const s = stage();
+    s.draw();
+    const landed = vi.fn();
+    const about = (body: EventBody) => s.events.show({ ...body, seq: 0, actor: null, cause: { kind: 'rule', id: 'x' } } as GameEvent, s.snapshot.player.uid, landed);
+    about({ type: 'heal', target: 'nobody', at: { q: 0, r: 0 }, amount: 3, hpAfter: 3 });
+    about({ type: 'status', target: 'nobody', status: 'burn', value: 1, duration: 1 });
+    about({ type: 'hit', target: 'nobody', at: { q: 0, r: 0 }, raw: 1, blocked: 0, net: 1, hitIndex: 0, hpAfter: 1, armorAfter: 0 });
+    about({ type: 'round', round: 2, armorKept: 0 });
+    expect(landed).toHaveBeenCalledTimes(4);
+  });
+
+  test('the scene stands still longer the heavier the hit, and not at all for a light one or without effects', () => {
+    const stops = (fx: FxLevel, net: number, hpAfter: number) => {
+      const s = stage(fx);
+      s.enemy.maxHp = 100;
+      s.draw();
+      blow(s, net, hpAfter);
+      s.wait(120);
+      return 1000 - s.effects.sceneTime(1000);
+    };
+    expect([stops('full', 3, 90), stops('full', 7, 90), stops('full', 14, 80), stops('full', 14, 0)]).toEqual([0, 45, 80, 120]);
+    expect(stops('off', 14, 0)).toBe(0);
+  });
+
+  test('a volley never crawls: after a stop the scene moves on for a while', () => {
+    const s = stage();
+    s.effects.hitStop(80);
+    expect(s.effects.sceneTime(100)).toBe(20);
+    s.effects.hitStop(80);
+    expect(s.effects.sceneTime(100)).toBe(100);
+    s.effects.sceneTime(100);
+    s.effects.hitStop(80);
+    expect(s.effects.sceneTime(100)).toBe(20);
+    s.effects.pace = 0;
+    s.effects.sceneTime(500);
+    s.effects.hitStop(80);
+    expect(s.effects.sceneTime(100)).toBe(100);
+  });
+
+  test('a body gives way in the direction of the blow and comes back', () => {
+    const s = stage();
+    s.snapshot.player.position = { q: -1, r: 0 };
+    s.enemy.position = { q: 0, r: 0 };
+    s.draw();
+    s.wait(500);
+    blow(s, 14, 60);
+    s.wait(110);
+    const view = s.figures.find(s.enemy.uid)!;
+    expect(view.kickX).toBeGreaterThan(0.1);
+    expect(Math.abs(view.kickY)).toBeLessThan(0.02);
+    s.wait(400);
+    expect(view.kickX).toBeCloseTo(0);
+    expect(view.lean).toBeCloseTo(0);
+  });
+
+  test.each(['full', 'low', 'off'] as const)('every card can be played without leaving anything behind (%s)', (fx) => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    for (const card of CARD_LIBRARY) {
+      const s = stage(fx);
+      far(s.snapshot);
+      s.draw();
+      s.events.focus = s.enemy.position;
+      s.show({ type: 'card', uid: 'c', cardId: card.id, to: 'discard' }, s.snapshot.player.uid, { kind: 'card', id: card.id });
+      s.wait(90);
+      blow(s, 5, 30, card.id);
+      s.wait(2200);
+      expect(s.effects.layer.children, card.id).toHaveLength(0);
+      expect(s.tweens.size, card.id).toBe(0);
+      expect(s.effects.busy, card.id).toBe(false);
+    }
     expect(error).not.toHaveBeenCalled();
   });
 });

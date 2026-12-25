@@ -1,3 +1,5 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, test, vi } from 'vitest';
 import { nextFxLevel, isFxLevel } from '../src/core/fx';
 import { artUrl } from '../src/core/art';
@@ -156,9 +158,16 @@ describe('tweening', () => {
 describe('pictures', () => {
   test('every module, enemy, place and tile has a rendered picture', () => {
     const enemies = [...ENEMIES, ...MINIONS].map((e) => e.id);
-    const places = ['prop-shop', 'prop-rest', 'prop-event', 'prop-victory', 'board'];
+    const places = ['prop-shop', 'prop-rest', 'prop-event', 'prop-victory', 'board-userland', 'board-heap', 'board-ring0'];
     const tiles = ['0', '0x0D', '0x0A', '0x80', '0x00', '0xFF', '0x7F'].map((t) => `tile-${t}`);
     expect([...MODULES.map((m) => m.id), ...enemies, ...places, ...tiles].filter((id) => !artUrl(id))).toEqual([]);
+  });
+
+  test('the styles only name files that exist', () => {
+    const css = readFileSync('src/styles.css', 'utf8');
+    const named = [...css.matchAll(/url\(['"]?(\.[^'")]+)/g)].map((m) => m[1]);
+    expect(named.length).toBeGreaterThan(0);
+    expect(named.filter((file) => !existsSync(join('src', file)))).toEqual([]);
   });
 
   test('every card and relic has its own drawing', () => {

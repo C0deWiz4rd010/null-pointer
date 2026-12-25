@@ -12,9 +12,26 @@ export const FRAME = {
 const loaded = new Map<string, Texture>();
 const heights = new Map<string, number>();
 
-/** Loads every picture. A missing one leaves a gap that the callers can live with. */
+/** The circuit board of each act. They are the largest pictures by far, so only one is in memory. */
+const BOARDS = ['board-userland', 'board-heap', 'board-ring0'] as const;
+
+/** Loads the board of an act (from 0). */
+export async function loadBoard(act: number): Promise<Texture | undefined> {
+  const url = artUrl(BOARDS[Math.min(act, BOARDS.length - 1)]);
+  return url ? Assets.load<Texture>(url).catch(() => undefined) : undefined;
+}
+
+/** Frees the board of an act that is no longer shown. */
+export function dropBoard(act: number): void {
+  const url = artUrl(BOARDS[Math.min(act, BOARDS.length - 1)]);
+  if (url) void Assets.unload(url);
+}
+
+/** Loads every picture but the boards. A missing one leaves a gap that the callers can live with. */
 export async function loadTextures(): Promise<void> {
-  await Promise.all(artNames.map(async (name) => {
+  // Icons are ready before they are needed: the first one of a kind would pop up as an empty disc.
+  for (const name of Object.keys(ICONS) as Array<keyof typeof ICONS>) iconTexture(name);
+  await Promise.all(artNames.filter((name) => !name.startsWith('board-')).map(async (name) => {
     try {
       const texture = await Assets.load<Texture>(artUrl(name) as string);
       texture.baseTexture.mipmap = MIPMAP_MODES.ON;

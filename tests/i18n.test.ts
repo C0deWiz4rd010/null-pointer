@@ -7,7 +7,7 @@ import { MODULES } from '../src/game/run/modules';
 import { RELIC_LIBRARY } from '../src/game/data/relics';
 import { cardById } from '../src/game/cards/cardById';
 import { MINIONS, PATTERN_ENEMIES } from '../src/game/combat/enemies';
-import { GAME_EVENTS } from '../src/game/data/events';
+import { CACHE_EVENT, GAME_EVENTS } from '../src/game/data/events';
 import { ACHIEVEMENTS, defaultMeta } from '../src/game/meta/Meta';
 import { detectLang, dictionary, getLang, interpolate, isLang, setLang, t, type I18nKey } from '../src/i18n';
 import { cardDescription, eventText, fieldDescription, moduleText, relicDescription, tagLabel } from '../src/i18n/content';
@@ -88,7 +88,7 @@ describe('translated content is complete and faithful', () => {
   });
 
   test('every event is translated option by option', () => {
-    for (const ev of GAME_EVENTS) {
+    for (const ev of [...GAME_EVENTS, CACHE_EVENT]) {
       const de = contentDe.events[ev.id];
       expect(de, ev.id).toBeDefined();
       expect(de.choices, ev.id).toHaveLength(ev.choices.length);
@@ -160,7 +160,7 @@ describe('language switching', () => {
     expect(cardDescription(up)).toContain('8 Schaden');
     expect(cardDescription(up)).not.toBe(cardDescription(mov));
     // Cost-only upgrade appends a translated suffix.
-    const ret = upgradeCard(cardById('OP-044'));
+    const ret = upgradeCard(cardById('EX-046'));
     expect(cardDescription(ret)).toContain('kostet');
   });
 
@@ -189,8 +189,8 @@ describe('UI in German', () => {
     setLang('de');
     const noop = () => undefined;
     const screen = buildModuleSelect(
-      { meta: defaultMeta(), savedRun: null, ascension: 0, seedText: '', today: '2026-10-16', challengeSeed: 'abc' },
-      { pick: noop, continueRun: noop, changeAscension: noop, setSeed: noop, useDailySeed: noop, openSettings: noop },
+      { meta: defaultMeta(), savedRun: null, ascension: 0, seedText: '', today: '2026-10-16', challengeSeed: 'abc', chosen: 'netfilter' },
+      { pick: noop, continueRun: noop, changeAscension: noop, setSeed: noop, useDailySeed: noop, openSettings: noop, choose: noop, openBestiary: noop, playLessons: noop, install: noop, update: noop },
     );
     expect(screen.el.textContent).toContain('Wähle dein Modul');
     expect(screen.el.textContent).toContain('Paketfilter-Daemon');

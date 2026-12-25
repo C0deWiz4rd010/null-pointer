@@ -1,4 +1,4 @@
-import { Application, Container, Graphics, Sprite, Texture } from 'pixi.js';
+import { Application, BLEND_MODES, Container, Graphics, Sprite, Texture } from 'pixi.js';
 import type { FxLevel } from '../core/fx';
 import type { CombatSnapshot } from '../game/combat/CombatSystem';
 import type { GameEvent } from '../game/combat/events';
@@ -9,7 +9,7 @@ import { EventEffects } from './EventEffects';
 import { Figures } from './Figures';
 import { TILT, axialToPixel, computeLayout, pixelToHex, NO_INSETS, type HexLayout, type Insets, type Point } from './hexGeometry';
 import { onLongPress } from './longPress';
-import { FRAME, artTexture, loadTextures } from './textures';
+import { FRAME, dropBoard, loadBoard, loadTextures } from './textures';
 import { COLOR, FONT } from './theme';
 import { Tiles } from './Tiles';
 import { TweenPool } from './tween';
@@ -25,7 +25,15 @@ export class PixiRenderer {
 
   private readonly world = new Container();
   private readonly board = new Sprite();
+  private attached = false;
+  /** The act whose board is wanted, the one that is loading or there, and the one that is shown. */
+  private wantedAct = 0;
+  private act: number | null = null;
+  private shownAct: number | null = null;
   private readonly vignette = new Sprite();
+  /** Red light on the board while a boss is in its second phase. */
+  private readonly alarm = new Sprite();
+  private rage = 0;
   private readonly tiles = new Tiles();
   private readonly tracks = new Graphics();
   private readonly aimGfx = new Graphics();
@@ -63,9 +71,13 @@ export class PixiRenderer {
 
     this.vignette.anchor.set(0.5);
     this.vignette.texture = vignetteTexture();
+    this.alarm.anchor.set(0.5);
+    this.alarm.texture = glowTexture();
+    this.alarm.blendMode = BLEND_MODES.ADD;
+    this.alarm.alpha = 0;
     this.app.stage.addChild(this.world);
     this.world.addChild(
-      this.board, this.vignette, this.tiles.floor, this.tracks, this.figures.shadows, this.figures.layer,
+      this.board, this.vignette, this.alarm, this.tiles.floor, this.tracks, this.figures.shadows, this.figures.layer,
       this.effects.dust, this.tiles.fronts, this.aimGfx, this.figures.plates, this.tiles.badges, this.figures.bubbles,
       this.effects.layer, this.effects.labels,
     );
@@ -81,11 +93,39 @@ export class PixiRenderer {
     this.listen(canvas);
     // The menu is usable at once; the pictures appear when they are there.
     void loadTextures().then(() => {
-      const picture = artTexture('board');
-      if (picture) this.board.texture = picture;
-      this.board.anchor.set(0.5, FRAME.board.anchorY);
       this.relayout();
     });
+    this.board.anchor.set(0.5, FRAME.board.anchorY);
+    this.attached = true;
+    void this.showBoard(this.wantedAct);
+  }
+
+  /** Loads the board of an act (from 0) before its first fight opens. */
+  prepareBoard(act: number): void {
+    this.wantedAct = act;
+    if (this.attached) void this.showBoard(act);
+  }
+
+  /** Every act is played on a board of its own. The old one stays until the new one is there. */
+  private async showBoard(act: number): Promise<void> {
+    if (act === this.act) return;
+    this.act = act;
+    const picture = await loadBoard(act);
+    if (this.act !== act) {
+      if (this.shownAct !== act) dropBoard(act);
+      return;
+    }
+    if (!picture) {
+      // Asked for again later, but not with every step.
+      setTimeout(() => { if (this.act === act) this.act = null; }, 3000);
+      return;
+    }
+    const old = this.shownAct;
+    this.shownAct = act;
+    this.board.texture = picture;
+    this.relayout();
+    if (!this.active) this.drawStill();
+    if (old !== null && old !== act) dropBoard(old);
   }
 
   private listen(canvas: HTMLCanvasElement): void {
@@ -142,6 +182,11 @@ export class PixiRenderer {
     return { x: box.left + p.x, y: box.top + p.y };
   }
 
+  /** The hex under a point of the window. */
+  hexAtClient(clientX: number, clientY: number): HexPos | null {
+    return this.hexAt(clientX, clientY, this.app.view as HTMLCanvasElement);
+  }
+
   /** Moves the highlight without a pointer (keyboard cursor). */
   setHover(hex: HexPos | null): void {
     this.hover = hex;
@@ -187,6 +232,7 @@ export class PixiRenderer {
     this.effects.clear();
     this.figures.snap();
     this.tiles.settle();
+    this.light(this.raging() ? 1 : 0);
   }
 
   /** Takes the figures of the last fight off the board; the next ones arrive as new. */
@@ -197,6 +243,7 @@ export class PixiRenderer {
     this.snapshot = null;
     this.aim = null;
     this.hover = null;
+    this.light(0);
     this.drawAim();
   }
 
@@ -240,6 +287,9 @@ export class PixiRenderer {
     // Fully dark at the edge of the window, or before the picture ends on very wide and very tall ones.
     this.vignette.width = Math.min(Math.max(this.width * 2, radius * 30), (radius * FRAME.board.width * 0.5) / VIGNETTE_REACH);
     this.vignette.height = Math.min(Math.max(this.height * 2, radius * 24), (radius * FRAME.board.height * (1 - FRAME.board.anchorY)) / VIGNETTE_REACH);
+    this.alarm.position.set(centerX, centerY);
+    this.alarm.width = radius * 17;
+    this.alarm.height = radius * 14;
     this.drawAim();
     this.redraw();
   }
@@ -264,9 +314,23 @@ export class PixiRenderer {
 
   // ── Effects ────────────────────────────────────────────────────────────────
 
-  /** Shows one event of the fight. Call it before `render` draws the state after it. */
-  showEvent(event: GameEvent, playerUid: string): void {
-    if (this.active) this.events.show(event, playerUid);
+  /** Shows one event of the fight. Call it before `render` draws the state after it. `landed` runs when the blow arrives. */
+  showEvent(event: GameEvent, playerUid: string, landed: () => void = () => undefined): void {
+    if (this.active) this.events.show(event, playerUid, landed);
+    else landed();
+  }
+
+  /** Where the card that is played next lands. */
+  aimCard(target: HexPos | null): void {
+    this.events.focus = target;
+  }
+
+  /** Call it before the events of a command are shown. `pace`: how fast they follow each other (0: all at once). */
+  beginEvents(events: readonly GameEvent[], pace: number): void {
+    this.effects.pace = pace;
+    this.events.fizzles = events.some((e) => e.type === 'fizzle');
+    const won = events.some((e) => e.type === 'end' && e.outcome === 'victory');
+    this.events.finale = won ? finalBlow(events) : null;
   }
 
   // ── Scene ──────────────────────────────────────────────────────────────────
@@ -275,6 +339,8 @@ export class PixiRenderer {
     this.snapshot = snapshot;
     this.validTargets = validTargetHexes;
     if (this.width === 0) return;
+    // While another screen covers the board, the next one may already be on its way.
+    if (this.active) this.prepareBoard(snapshot.act);
     this.syncTiles();
     this.figures.sync(snapshot, this.layout, validTargetHexes);
     this.events.sync(snapshot, this.layout);
@@ -310,10 +376,13 @@ export class PixiRenderer {
   }
 
   private readonly update = (): void => {
-    const dtMs = Math.min(100, this.app.ticker.deltaMS);
+    const frameMs = Math.min(100, this.app.ticker.deltaMS);
+    this.effects.updateCamera(frameMs / 1000);
+    const dtMs = this.effects.sceneTime(frameMs);
     const dt = dtMs / 1000;
     this.time += dt;
     this.events.update(this.time);
+    this.lightUp(dt);
     this.tweens.tick(dtMs);
     this.figures.update(dt, this.time);
     this.tiles.animate(this.time, this.fx === 'full');
@@ -322,6 +391,27 @@ export class PixiRenderer {
     // With fewer effects hardly anything moves between two blows: no need for every frame.
     this.app.ticker.maxFPS = this.fx === 'full' || this.tweens.size > 0 || this.effects.busy ? 0 : 20;
   };
+
+  /** The second phase of a boss changes the whole arena, not only its plate. */
+  private lightUp(dt: number): void {
+    const goal = this.raging() ? 1 : 0;
+    if (goal === 0 && this.rage === 0) return;
+    const next = this.fx === 'off' ? goal : goal > this.rage ? Math.min(goal, this.rage + dt / RAGE_S) : Math.max(goal, this.rage - dt / RAGE_S);
+    this.light(next);
+  }
+
+  private raging(): boolean {
+    const { snapshot } = this;
+    return snapshot !== null && snapshot.enemyTier === 'boss' && snapshot.enemies[0].hp > 0 && snapshot.enemies[0].phaseTwo === true;
+  }
+
+  private light(rage: number): void {
+    this.rage = rage;
+    this.board.tint = mix(0xffffff, 0xff8a78, rage);
+    // Slow enough to breathe instead of flash: one swell takes three seconds.
+    const swell = this.fx === 'full' ? Math.sin((this.time * Math.PI * 2) / 3) * 0.12 : 0;
+    this.alarm.alpha = rage * (0.42 + swell);
+  }
 
   /** Footsteps from every enemy that will follow the player; they walk towards its target. */
   private drawTracks(): void {
@@ -350,6 +440,36 @@ export class PixiRenderer {
       g.endFill();
     }
   }
+}
+
+/** The hit that felled the last enemy. Its figure is gone by the time the death itself is shown. */
+export function finalBlow(events: readonly GameEvent[]): number | null {
+  const death = events.filter((e) => e.type === 'death').at(-1);
+  if (!death) return null;
+  const blow = events.filter((e) => e.type === 'hit' && e.seq < death.seq && 'target' in death && e.target === death.target).at(-1);
+  return (blow ?? death).seq;
+}
+
+/** How long the board takes to turn red, in seconds. */
+const RAGE_S = 0.9;
+
+function mix(from: number, to: number, share: number): number {
+  const part = (shift: number) => Math.round(((from >> shift) & 255) + (((to >> shift) & 255) - ((from >> shift) & 255)) * share) << shift;
+  return part(16) | part(8) | part(0);
+}
+
+function glowTexture(): Texture {
+  const size = 256;
+  const canvas = Object.assign(document.createElement('canvas'), { width: size, height: size });
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return Texture.EMPTY;
+  const gradient = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+  gradient.addColorStop(0, 'rgba(255, 70, 40, 0.15)');
+  gradient.addColorStop(0.55, 'rgba(255, 60, 30, 0.5)');
+  gradient.addColorStop(1, 'rgba(255, 60, 30, 0)');
+  ctx.fillStyle = gradient;
+  ctx.fillRect(0, 0, size, size);
+  return Texture.from(canvas);
 }
 
 /** Where the vignette is fully dark, as a part of its width and height. */

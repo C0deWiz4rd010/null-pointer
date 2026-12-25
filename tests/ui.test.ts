@@ -9,6 +9,7 @@ import { h } from '../src/ui/dom';
 import { GLOSSARY_KEYS, glossaryEntry, keywordize } from '../src/ui/glossary';
 import { resolveKey, type KeyContext } from '../src/ui/keyboard';
 import { buildDraftScreen } from '../src/ui/screens/draft';
+import { buildCardPick } from '../src/ui/screens/cardPick';
 import { buildGameOver } from '../src/ui/screens/endScreens';
 import { buildEventScreen } from '../src/ui/screens/event';
 import { buildMapScreen } from '../src/ui/screens/map';
@@ -16,12 +17,17 @@ import { buildDeckViewer, buildSettings } from '../src/ui/screens/modals';
 import { buildModuleSelect } from '../src/ui/screens/moduleSelect';
 import { buildRestScreen } from '../src/ui/screens/rest';
 import { buildShopScreen } from '../src/ui/screens/shop';
-import { Tutorial, TUTORIAL_STEPS, stepAfterEvent } from '../src/ui/tutorial';
+import { startingDeckForModule } from '../src/game/cards/CardLibrary';
+import { MODULES } from '../src/game/run/modules';
+import { LessonPanel } from '../src/ui/tutorial';
+import { LESSONS } from '../src/game/tutorial/lessons';
 import { TooltipManager, placeTooltip } from '../src/ui/tooltip';
 import { CombatSystem } from '../src/game/combat/CombatSystem';
 import type { EngineState } from '../src/game/combat/state';
 import { cardById } from '../src/game/cards/cardById';
-import { GAME_EVENTS } from '../src/game/data/events';
+import { getEnemyInfo } from '../src/game/combat/enemies';
+import { CACHE_EVENT, GAME_EVENTS } from '../src/game/data/events';
+import { RELIC_LIBRARY } from '../src/game/data/relics';
 import { defaultMeta } from '../src/game/meta/Meta';
 import { DEFAULT_AUDIO } from '../src/audio/audioSettings';
 
@@ -128,7 +134,8 @@ describe('keyboard routing', () => {
 
   test('combat: cards, end turn, deck and cancel', () => {
     expect(resolveKey({ key: '3' }, ctx())).toEqual({ type: 'card', index: 2 });
-    expect(resolveKey({ key: '7' }, ctx()).type).toBe('none');
+    expect(resolveKey({ key: '7' }, ctx())).toEqual({ type: 'card', index: 6 });
+    expect(resolveKey({ key: '0' }, ctx())).toEqual({ type: 'card', index: 9 });
     expect(resolveKey({ key: 'E' }, ctx())).toEqual({ type: 'endTurn' });
     expect(resolveKey({ key: 'd' }, ctx())).toEqual({ type: 'deck' });
     expect(resolveKey({ key: 'Escape' }, ctx()).type).toBe('none');
@@ -238,7 +245,7 @@ describe('card face', () => {
     const up = buildCard({ card: cardById('OP-001+') });
     expect(up.classList.contains('is-upgraded')).toBe(true);
     const ex = buildCard({ card: cardById('SC-030') });
-    expect(ex.querySelector('.exhaust-badge')).not.toBeNull();
+    expect(ex.querySelector('.fate-badge.is-exhaust')).not.toBeNull();
   });
 });
 
@@ -319,34 +326,59 @@ describe('screens', () => {
   const noop = () => undefined;
 
   test('module select lists every module, locks the paid ones and binds number keys', () => {
-    const actions = { pick: vi.fn(), continueRun: vi.fn(), changeAscension: vi.fn(), setSeed: vi.fn(), useDailySeed: vi.fn(), openSettings: noop };
-    const view = { meta: defaultMeta(), savedRun: null, ascension: 0, seedText: '', today: '2026-10-16' };
+    const actions = { pick: vi.fn(), continueRun: vi.fn(), changeAscension: vi.fn(), setSeed: vi.fn(), useDailySeed: vi.fn(), openSettings: noop, choose: vi.fn(), openBestiary: vi.fn(), playLessons: noop, install: noop, update: noop };
+    const view = { meta: defaultMeta(), savedRun: null, ascension: 0, seedText: '', today: '2026-10-16', chosen: 'netfilter' };
     const screen = buildModuleSelect(view, actions);
     expect(screen.el.querySelectorAll('.module-card')).toHaveLength(5);
     expect(screen.el.querySelectorAll('.module-card.locked')).toHaveLength(2);
     expect(Object.keys(screen.keys)).toEqual(expect.arrayContaining(['1', '2', '3', '4', '5', 'arrowleft', 'arrowright']));
     expect('c' in screen.keys).toBe(false);
     screen.keys['2']();
-    expect(actions.pick).toHaveBeenCalledOnce();
+    expect(actions.choose).toHaveBeenCalledWith(MODULES[1]);
+    expect(actions.pick).not.toHaveBeenCalled();
+    screen.keys['1'](); // already on the stage
+    expect(actions.pick).toHaveBeenCalledWith(MODULES[0]);
+    screen.keys.b();
+    expect(actions.openBestiary).toHaveBeenCalledOnce();
     (screen.el.querySelector('.seed-input') as HTMLInputElement).value = 'abc';
     screen.el.querySelector('.seed-input')?.dispatchEvent(new Event('input'));
     expect(actions.setSeed).toHaveBeenCalledWith('abc');
   });
 
+  test('the stage shows the chosen module with its whole starting deck, and never sells what the player cannot pay', () => {
+    for (const mod of MODULES) {
+      const { el } = buildModuleSelect({ meta: defaultMeta(), savedRun: null, ascension: 0, seedText: '', today: '2026-10-16', chosen: mod.id }, { pick: noop, continueRun: noop, changeAscension: noop, setSeed: noop, useDailySeed: noop, openSettings: noop, choose: noop, openBestiary: noop, playLessons: noop, install: noop, update: noop });
+      expect(el.querySelector('.module-name')?.textContent).toBe(mod.name);
+      const copies = [...el.querySelectorAll('.deck-slip')].map((slip) => Number(/×(\d+)$/.exec(slip.textContent ?? '')?.[1] ?? 1));
+      expect(copies.reduce((a, b) => a + b, 0), mod.id).toBe(startingDeckForModule(mod.id).length);
+      expect(el.querySelector<HTMLButtonElement>('.module-start')?.disabled, mod.id).toBe(Boolean(mod.unlockCost));
+      expect(el.querySelector('.module-role')?.textContent, mod.id).not.toMatch(/^ms\./);
+    }
+  });
+
   test('achievements say in words whether they are done', () => {
-    const view = { meta: { ...defaultMeta(), achievements: ['first_boot'] }, savedRun: null, ascension: 0, seedText: '', today: '2026-10-16' };
-    const { el } = buildModuleSelect(view, { pick: noop, continueRun: noop, changeAscension: noop, setSeed: noop, useDailySeed: noop, openSettings: noop });
+    const view = { meta: { ...defaultMeta(), achievements: ['first_boot'] }, savedRun: null, ascension: 0, seedText: '', today: '2026-10-16', chosen: 'netfilter' };
+    const { el } = buildModuleSelect(view, { pick: noop, continueRun: noop, changeAscension: noop, setSeed: noop, useDailySeed: noop, openSettings: noop, choose: noop, openBestiary: noop, playLessons: noop, install: noop, update: noop });
     const rows = [...el.querySelectorAll('.records-col:first-child .record-row')].map((r) => r.textContent);
     expect(rows[0]).toContain('done: ');
     expect(rows[1]).toContain('open: ');
+  });
+
+  test('recent runs count the floors their version had', () => {
+    const record = { at: 0, moduleId: 'ext4', ascension: 0, seed: 's', cycles: 0 };
+    const history = [{ ...record, won: true, floors: 15, of: 15 }, { ...record, won: true, floors: 12 }];
+    const { el } = buildModuleSelect({ meta: { ...defaultMeta(), history }, savedRun: null, ascension: 0, seedText: '', today: '2026-10-16', chosen: 'netfilter' }, { pick: noop, continueRun: noop, changeAscension: noop, setSeed: noop, useDailySeed: noop, openSettings: noop, choose: noop, openBestiary: noop, playLessons: noop, install: noop, update: noop });
+    const rows = [...el.querySelectorAll('.records-col:last-child .record-row')].map((r) => r.textContent);
+    expect(rows[0]).toContain('floor 15/15');
+    expect(rows[1]).toContain('floor 12/12');
   });
 
   test('module select offers continue only with a saved run', () => {
     const c = run();
     const saved = c.serializeRun();
     const screen = buildModuleSelect(
-      { meta: defaultMeta(), savedRun: saved, ascension: 0, seedText: '', today: '2026-10-16' },
-      { pick: noop, continueRun: noop, changeAscension: noop, setSeed: noop, useDailySeed: noop, openSettings: noop },
+      { meta: defaultMeta(), savedRun: saved, ascension: 0, seedText: '', today: '2026-10-16', chosen: 'netfilter' },
+      { pick: noop, continueRun: noop, changeAscension: noop, setSeed: noop, useDailySeed: noop, openSettings: noop, choose: noop, openBestiary: noop, playLessons: noop, install: noop, update: noop },
     );
     expect(screen.el.querySelector('.continue-run')).not.toBeNull();
     expect('c' in screen.keys).toBe(true);
@@ -355,8 +387,8 @@ describe('screens', () => {
   test('seed text typed by the player is never rendered as markup', () => {
     const evil = '<script>window.hacked=1</script>';
     const screen = buildModuleSelect(
-      { meta: defaultMeta(), savedRun: null, ascension: 0, seedText: evil, today: '2026-10-16' },
-      { pick: noop, continueRun: noop, changeAscension: noop, setSeed: noop, useDailySeed: noop, openSettings: noop },
+      { meta: defaultMeta(), savedRun: null, ascension: 0, seedText: evil, today: '2026-10-16', chosen: 'netfilter' },
+      { pick: noop, continueRun: noop, changeAscension: noop, setSeed: noop, useDailySeed: noop, openSettings: noop, choose: noop, openBestiary: noop, playLessons: noop, install: noop, update: noop },
     );
     expect(screen.el.querySelector('script')).toBeNull();
     expect((screen.el.querySelector('.seed-input') as HTMLInputElement).value).toBe(evil);
@@ -373,20 +405,95 @@ describe('screens', () => {
     expect(choose).toHaveBeenCalledWith(0);
   });
 
+  describe('the map of the act', () => {
+    const at = (seed: string, steps: number[]) => {
+      const c = new CombatSystem({ seed });
+      c.selectModule('ext4');
+      for (const step of steps) c.enterNode(Math.min(step, c.snapshot().nextChoices.length - 1));
+      return c;
+    };
+    const pads = (el: HTMLElement, state: string) => [...el.querySelectorAll<HTMLElement>(`.route-pad.${state}`)].map((p) => p.dataset.node);
+
+    test('shows the way behind, the choices, what they still reach, and the boss by name', () => {
+      for (let i = 0; i < 12; i += 1) {
+        const c = at(`map-${i}`, [1]);
+        const snap = c.snapshot();
+        const { plan, path } = snap.route;
+        const { el } = buildMapScreen(snap, noop);
+        expect(pads(el, 'done')).toEqual(['0/0']);
+        expect(pads(el, 'here')).toEqual([`1/${path[1]}`]);
+        expect(pads(el, 'choice')).toEqual(plan[1].nodes[path[1]].next!.map((n) => `2/${n}`));
+        expect(el.querySelectorAll('.route-pad')).toHaveLength(plan.slice(0, 5).flatMap((f) => f.nodes).length);
+        expect(el.querySelector('.route-boss-name')?.textContent).toBe(getEnemyInfo(plan[4].nodes[0].enemyId!).name);
+        const reached = new Set(plan[1].nodes[path[1]].next!.flatMap((n) => plan[2].nodes[n].next!.map((to) => `3/${to}`)));
+        expect(new Set(pads(el, 'open'))).toEqual(new Set([...reached, '4/0']));
+      }
+    });
+
+    test('looking at a choice lights up exactly what lies behind it', () => {
+      const c = at('light', []);
+      const snap = c.snapshot();
+      const { el } = buildMapScreen(snap, noop);
+      const cards = el.querySelectorAll('.map-node');
+      cards[0].dispatchEvent(new Event('pointerenter'));
+      const lit = pads(el, 'lit');
+      const [first] = snap.route.plan[0].nodes[0].next!;
+      expect(lit).toContain(`1/${first}`);
+      expect(lit).toContain('4/0');
+      expect(lit.filter((id) => id!.startsWith('2/'))).toEqual(snap.route.plan[1].nodes[first].next!.map((n) => `2/${n}`));
+      expect(el.querySelectorAll(`.trace.lit[data-way="0/0/1/${first}"]`)).toHaveLength(1);
+      cards[0].dispatchEvent(new Event('pointerleave'));
+      expect(pads(el, 'lit')).toEqual([]);
+      expect(el.querySelectorAll('.trace.lit')).toHaveLength(0);
+    });
+
+    test('a pad can be clicked like its card', () => {
+      const choose = vi.fn();
+      const { el } = buildMapScreen(at('click', []).snapshot(), choose);
+      el.querySelectorAll<HTMLElement>('.route-pad.choice')[1].click();
+      expect(choose).toHaveBeenCalledWith(1);
+    });
+
+    test('after a boss the next act opens, and a signal never tells what it hides', () => {
+      const c = at('next', [0, 0, 0, 0]);
+      const { el } = buildMapScreen(c.snapshot(), noop);
+      expect(pads(el, 'choice')).toEqual(['5/0', '5/1']);
+      expect(pads(el, 'here')).toEqual([]);
+      for (let i = 0; i < 30; i += 1) {
+        const snap = at(`secret-${i}`, []).snapshot();
+        const n = snap.nextChoices.findIndex((node) => node.type === 'signal');
+        if (n === -1) continue;
+        const card = buildMapScreen(snap, noop).el.querySelectorAll('.map-node')[n];
+        expect(card.getAttribute('aria-label')).toMatch(/^Signal: Something is sending/);
+        expect(card.querySelector('.map-minion')).toBeNull();
+        return;
+      }
+      throw new Error('no seed with a signal');
+    });
+  });
+
+  test('a store has its own picture and three gifts', () => {
+    const { el, keys } = buildEventScreen(CACHE_EVENT, [true, true, true], noop);
+    expect(el.querySelector<HTMLImageElement>('.place img')?.src).toContain('prop-cache');
+    expect(Object.keys(keys)).toEqual(['a', 'b', 'c']);
+    expect(el.querySelectorAll('.unaffordable')).toHaveLength(0);
+  });
+
   test('events disable options the player cannot afford', () => {
-    const ev = GAME_EVENTS.find((e) => e.id === 'swapfile');
+    const ev = GAME_EVENTS.find((e) => e.choices[0].requiresCycles);
     if (!ev) throw new Error('missing event');
-    const poor = buildEventScreen(ev, 0, noop);
-    expect((poor.el.querySelectorAll('.event-choice')[0] as HTMLButtonElement).disabled).toBe(true);
-    const rich = buildEventScreen(ev, 100, noop);
-    expect((rich.el.querySelectorAll('.event-choice')[0] as HTMLButtonElement).disabled).toBe(false);
+    const first = (open: boolean[]) => buildEventScreen(ev, open, noop).el.querySelectorAll<HTMLButtonElement>('.event-choice')[0];
+    const poor = first(ev.choices.map((_, i) => i > 0));
+    expect(poor.disabled).toBe(true);
+    expect(poor.textContent).toContain('Not enough cycles');
+    expect(first(ev.choices.map(() => true)).disabled).toBe(false);
   });
 
   test('rest always offers a way out, even at full HP with nothing to upgrade', () => {
     const skip = vi.fn();
     const screen = buildRestScreen(
-      { hp: 90, maxHp: 90, healAmount: 27, upgradeable: [], picking: false },
-      { heal: noop, beginUpgrade: noop, upgrade: noop, cancelPick: noop, skip },
+      { hp: 90, maxHp: 90, healAmount: 27, upgradeable: [] },
+      { heal: noop, beginUpgrade: noop, skip },
     );
     const buttons = [...screen.el.querySelectorAll<HTMLButtonElement>('.event-choice')];
     expect(buttons.map((b) => b.disabled)).toEqual([true, true, false]);
@@ -395,28 +502,40 @@ describe('screens', () => {
     expect(skip).toHaveBeenCalledOnce();
   });
 
-  test('shop: number keys buy, L/Esc leave, remove flow lists the deck', () => {
+  test('shop: number keys buy, L/Esc leave, a card to remove is picked from the deck and compared first', () => {
     const c = run('ext4');
     c.addCycles(300);
     c.openShop();
     const buy = vi.fn();
     const leave = vi.fn();
-    const screen = buildShopScreen(c.snapshot(), null, { buy, removeCard: noop, cancelRemove: noop, leave });
+    const screen = buildShopScreen(c.snapshot(), { buy, leave });
     expect(screen.el.querySelectorAll('.shop-item').length).toBe(c.snapshot().shopStock.length);
     screen.keys['1']();
     expect(buy).toHaveBeenCalledWith(0);
     screen.keys.l();
     expect(leave).toHaveBeenCalled();
 
-    const removeIdx = c.snapshot().shopStock.findIndex((i) => i.kind === 'remove');
-    const picking = buildShopScreen(c.snapshot(), removeIdx, { buy, removeCard: noop, cancelRemove: noop, leave });
-    expect(picking.el.querySelectorAll('.shop-remove-card')).toHaveLength(c.snapshot().deckContents.length);
+    const [choose, confirm, cancel] = [vi.fn(), vi.fn(), vi.fn()];
+    const deck = c.snapshot().deckContents;
+    const cards = c.cardsFor('removeCard');
+    const list = buildCardPick('removeCard', deck, cards, { chosen: null, last: null }, { choose, confirm, cancel });
+    const rows = list.el.querySelectorAll<HTMLButtonElement>('.shop-remove-card');
+    expect(rows).toHaveLength(new Set(deck.map((d) => d.id)).size);
+    rows[1].click();
+    expect(choose).toHaveBeenCalledWith(cards[1].id);
+    const compare = buildCardPick('removeCard', deck, cards, { chosen: cards[1].id, last: null }, { choose, confirm, cancel });
+    expect(compare.el.querySelector('.deck-profile li')?.textContent).toContain(`${deck.length} becomes ${deck.length - 1}`);
+    compare.keys.escape();
+    expect(choose).toHaveBeenLastCalledWith(null);
+    compare.keys.c();
+    expect(confirm).toHaveBeenCalledWith(cards[1].id);
+    expect(cancel).not.toHaveBeenCalled();
   });
 
   test('unaffordable shop items are flagged', () => {
     const c = run();
     c.openShop();
-    const screen = buildShopScreen(c.snapshot(), null, { buy: noop, removeCard: noop, cancelRemove: noop, leave: noop });
+    const screen = buildShopScreen(c.snapshot(), { buy: noop, leave: noop });
     expect(screen.el.querySelectorAll('.shop-item.unaffordable').length).toBe(c.snapshot().shopStock.length);
     // Cards, relics and services all say what they cost.
     const labels = [...screen.el.querySelectorAll('.shop-item > button')].map((b) => b.getAttribute('aria-label'));
@@ -440,12 +559,34 @@ describe('screens', () => {
     expect(skip).toHaveBeenCalled();
   });
 
+  test('a relic and a card can both be taken: what is left says so and cannot be rerolled', () => {
+    const c = run();
+    const actions = { pick: vi.fn(), skip: vi.fn(), reroll: vi.fn(), rerollCost: null };
+    const relic = { kind: 'relic', relic: RELIC_LIBRARY[0] } as const;
+    const left = buildDraftScreen({ ...c.snapshot(), cycles: 99 }, [relic], actions);
+    expect(left.el.textContent).toContain('The relic is yours as well.');
+    expect(left.el.querySelector('.draft-reroll')).toBeNull();
+    expect(Object.keys(left.keys).sort()).toEqual(['1', 's']);
+    const both = buildDraftScreen(c.snapshot(), [...c.getDraftItems(), relic], { ...actions, rerollCost: 25 });
+    expect(both.el.textContent).toContain('Take the relic and one of the cards.');
+  });
+
+  test('a boss leaves three relics first, and the cards only show once those are done', () => {
+    const c = run();
+    const relics = RELIC_LIBRARY.filter((r) => r.tier === 'boss').slice(0, 3).map((relic) => ({ kind: 'relic', relic }) as const);
+    const { el, keys } = buildDraftScreen({ ...c.snapshot(), cycles: 99 }, [...c.getDraftItems(), ...relics], { pick: noop, skip: noop, reroll: noop, rerollCost: 25 });
+    expect(el.querySelectorAll('.relic-card')).toHaveLength(3);
+    expect(el.querySelectorAll('.draft-option')).toHaveLength(0);
+    expect(Object.keys(keys).sort()).toEqual(['1', '2', '3', 's']);
+  });
+
   test('game over screen shows the seed, a copy button and a focus target', () => {
     const c = run();
     const again = vi.fn();
     const screen = buildGameOver({
-      stats: c.snapshot().runStats, cleared: 3, maxFloors: 12, moduleId: 'netfilter', seed: 'my-seed', shareUrl: 'http://x/?seed=my-seed', bounty: 12, outcome: null, newAscension: null,
+      stats: c.snapshot().runStats, cleared: 3, maxFloors: 12, moduleId: 'netfilter', seed: 'my-seed', shareUrl: 'http://x/?seed=my-seed', bounty: 12, outcome: null, newAscension: null, deck: [], relics: [], lastBlow: { cause: { kind: 'enemy', id: 'cron-d' }, action: 'HOURLY', damage: 9 },
     }, again);
+    expect(screen.el.querySelector('.last-blow')?.textContent).toMatch(/cron\.d.*9|9.*cron\.d/);
     expect(screen.el.textContent).toContain('Seed my-seed');
     expect(screen.el.querySelector('[data-autofocus]')).not.toBeNull();
     screen.keys.r();
@@ -508,80 +649,62 @@ describe('settings dialog', () => {
   });
 });
 
-// ── Tutorial ──────────────────────────────────────────────────────────────────
+// ── Lessons ───────────────────────────────────────────────────────────────────
 
-describe('tutorial', () => {
-  test('steps advance on the right event only', () => {
-    const selectIdx = TUTORIAL_STEPS.findIndex((s) => s.advanceOn === 'cardSelected');
-    expect(stepAfterEvent(selectIdx, 'cardSelected')).toBe(selectIdx + 1);
-    expect(stepAfterEvent(selectIdx, 'turnEnded')).toBe(selectIdx);
-    expect(stepAfterEvent(0, 'cardPlayed')).toBe(0);
+describe('lesson panel', () => {
+  const lesson = LESSONS[0];
+  const make = () => {
+    const actions = { next: vi.fn(), retry: vi.fn(), leave: vi.fn() };
+    const panel = new LessonPanel(actions);
+    document.body.appendChild(panel.el);
+    const show = (state: 'playing' | 'done' | 'failed', index = 0) => panel.show({ lesson: LESSONS[index], index, total: LESSONS.length, state, anchor: 'board' });
+    return { actions, panel, show };
+  };
+
+  test('says what to do, praises, and starts over after a failure', () => {
+    const { actions, panel, show } = make();
+    show('playing');
+    expect(panel.el.textContent).toContain(tr(`les.${lesson.id}.title` as I18nKey));
+    panel.el.querySelector<HTMLButtonElement>('.retry')!.click();
+    show('failed');
+    panel.el.querySelector<HTMLButtonElement>('.primary')!.click();
+    expect(actions.retry).toHaveBeenCalledTimes(2);
+    show('done');
+    expect(document.activeElement).toBe(panel.el.querySelector('.primary'));
+    panel.el.querySelector<HTMLButtonElement>('.primary')!.click();
+    expect(actions.next).toHaveBeenCalledOnce();
+    panel.el.querySelector<HTMLButtonElement>('.leave')!.click();
+    expect(actions.leave).toHaveBeenCalledOnce();
   });
 
-  test('every step has text and anchors point at selectors the game renders', () => {
-    for (const step of TUTORIAL_STEPS) {
-      expect(tr(`tut.${step.id}.title` as I18nKey).length).toBeGreaterThan(2);
-      expect(tr(`tut.${step.id}.body` as I18nKey).length).toBeGreaterThan(20);
-    }
-    expect(TUTORIAL_STEPS.map((s) => s.id)).toContain('end');
+  test('nothing is left to skip at the end', () => {
+    const { panel, show } = make();
+    show('done', LESSONS.length - 1);
+    expect(panel.el.querySelector('.leave')).toBeNull();
+  });
+
+  test('spotlights the anchor again after the board was rebuilt, and clears it', () => {
+    const { panel, show } = make();
+    const board = () => document.body.appendChild(h('div', { class: 'board-shell' }));
+    const old = board();
+    show('playing');
+    expect(old.classList.contains('tutorial-highlight')).toBe(true);
+    old.remove();
+    const fresh = board();
+    show('playing');
+    expect(fresh.classList.contains('tutorial-highlight')).toBe(true);
+    panel.hide();
+    expect(fresh.classList.contains('tutorial-highlight')).toBe(false);
+    expect(panel.el.classList.contains('hidden')).toBe(true);
   });
 
   test('touch screens get their own wording, others see key caps', () => {
-    const at = (id: string) => {
-      const t = new Tutorial(() => undefined);
-      t.start();
-      while (t.el.dataset.step !== id) t.next();
-      return t.el.querySelector('.tutorial-body') as HTMLElement;
-    };
-    expect([...at('hand').querySelectorAll('kbd')].map((k) => k.textContent)).toEqual(['1', '5']);
+    const at = (index: number) => { const { panel, show } = make(); show('playing', index); return panel.el.querySelector('.tutorial-body') as HTMLElement; };
+    const rule = LESSONS.findIndex((l) => l.id === 'rule');
+    expect(at(rule).querySelector('kbd')?.textContent).toBe('Q');
     vi.stubGlobal('matchMedia', () => ({ matches: true }));
-    for (const { id, touch } of TUTORIAL_STEPS.filter((s) => s.touch)) {
-      expect(touch && at(id).textContent, id).not.toMatch(/\[|click|press \[|point at/i);
-      expect(at(id).querySelector('kbd'), id).toBeNull();
-    }
+    expect(at(rule).querySelector('kbd')).toBeNull();
     vi.unstubAllGlobals();
-  });
-
-  test('next walks to the end and reports completion; skip reports abandonment', () => {
-    const done = vi.fn();
-    const t = new Tutorial(done);
-    document.body.appendChild(t.el);
-    t.start();
-    expect(t.active).toBe(true);
-    for (let i = 0; i < TUTORIAL_STEPS.length; i += 1) t.next();
-    expect(t.active).toBe(false);
-    expect(done).toHaveBeenCalledWith(true);
-
-    const skipped = vi.fn();
-    const t2 = new Tutorial(skipped);
-    t2.start();
-    t2.skip();
-    expect(skipped).toHaveBeenCalledWith(false);
-    expect(t2.el.classList.contains('hidden')).toBe(true);
-  });
-
-  test('spotlights the anchor element and clears it afterwards', () => {
-    const anchor = h('div', { class: 'board-shell' });
-    document.body.appendChild(anchor);
-    const t = new Tutorial(() => undefined);
-    document.body.appendChild(t.el);
-    t.start();
-    expect(anchor.classList.contains('tutorial-highlight')).toBe(true);
-    t.skip();
-    expect(anchor.classList.contains('tutorial-highlight')).toBe(false);
-  });
-
-  test('game events move the tutorial along', () => {
-    const t = new Tutorial(() => undefined);
-    document.body.appendChild(t.el);
-    t.start();
-    const selectIdx = TUTORIAL_STEPS.findIndex((s) => s.advanceOn === 'cardSelected');
-    for (let i = 0; i < selectIdx; i += 1) t.next();
-    t.notify('cardSelected');
-    expect(t.stepIndex).toBe(selectIdx + 1);
-    t.skip();
-    t.notify('cardPlayed'); // ignored when inactive
-    expect(t.stepIndex).toBe(selectIdx + 1);
   });
 });
 

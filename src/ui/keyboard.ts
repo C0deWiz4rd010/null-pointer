@@ -1,7 +1,7 @@
 import type { AppState } from './appState';
 import type { CursorDirection } from '../renderer/boardAim';
 
-export type ModalKind = 'help' | 'settings' | 'deck' | 'confirm';
+export type ModalKind = 'help' | 'settings' | 'deck' | 'confirm' | 'bestiary';
 
 export type KeyAction =
   | { type: 'none' }
@@ -45,9 +45,6 @@ export interface KeyContext {
 
 const ARROWS: Record<string, CursorDirection> = { arrowleft: 'left', arrowright: 'right', arrowup: 'up', arrowdown: 'down' };
 
-/** Number of cards a hand can hold at most (nvidia module: 6). */
-const MAX_HAND_KEYS = 6;
-
 /**
  * Pure routing of a key press to an action, depending on where the player is. Keeping this
  * separate from the DOM makes the rules (and the old bugs around D and Esc) unit-testable.
@@ -66,6 +63,7 @@ export function resolveKey(input: KeyInput, ctx: KeyContext): KeyAction {
   if (ctx.modal) {
     if (key === 'escape') return { type: 'closeModal' };
     if (key === 'd' && ctx.modal === 'deck') return { type: 'closeModal' };
+    if (key === 'b' && ctx.modal === 'bestiary') return { type: 'closeModal' };
     if (key === 'o' && ctx.modal === 'settings') return { type: 'closeModal' };
     if (key === 'm') return { type: 'mute' };
     return { type: 'none' };
@@ -75,10 +73,8 @@ export function resolveKey(input: KeyInput, ctx: KeyContext): KeyAction {
   if (key === 'o') return { type: 'settings' };
 
   if (ctx.state === 'combat') {
-    if (/^[1-9]$/.test(key)) {
-      const n = Number(key);
-      return n <= MAX_HAND_KEYS ? { type: 'card', index: n - 1 } : { type: 'none' };
-    }
+    // A full hand has ten cards: the tenth answers to 0.
+    if (/^\d$/.test(key)) return { type: 'card', index: (Number(key) + 9) % 10 };
     if (key === 'e') return { type: 'endTurn' };
     if (key === 'q') return { type: 'ability' };
     if (key === 'd') return { type: 'deck' };

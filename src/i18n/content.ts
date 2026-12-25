@@ -1,6 +1,6 @@
 import { ABILITIES } from '../game/modules/moduleKits';
 import { CARD_LIBRARY } from '../game/cards/CardLibrary';
-import { UPGRADE_SUFFIX, upgradeDescription } from '../game/cards/upgrades';
+import { UPGRADE_SUFFIX, numbersOf, upgradeDescription } from '../game/cards/upgrades';
 import type { CardDefinition } from '../game/cards/types';
 import type { GameEvent } from '../game/data/events';
 import { contentDe } from './contentDe';
@@ -52,8 +52,9 @@ export function cardDescription(card: CardDefinition): string {
   if (!upgraded) return text;
   const base = CARD_LIBRARY.find((c) => c.id === baseId);
   if (!base) return card.description;
-  return upgradeDescription(text, base.effects, card.effects, card.cost, {
+  return upgradeDescription(text, numbersOf(base), numbersOf(card), card.cost, {
     cost: (n) => t('card.costSuffix', { n }),
+    card: [t('card.one'), t('card.many')],
     plus: t('card.plusSuffix'),
   });
 }

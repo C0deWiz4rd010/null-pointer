@@ -2,6 +2,7 @@ import { readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import vm from 'node:vm';
 import { describe, expect, test } from 'vitest';
+import { Installer } from '../src/pwa';
 import { buildServiceWorkerSource, buildVersion } from '../tools/pwa';
 
 const root = join(__dirname, '..');
@@ -194,6 +195,21 @@ describe('web app manifest', () => {
     for (const icon of manifest.icons) expect(icon.src.startsWith('/')).toBe(false);
   });
 
+  test('has an id of its own: games on the same host would otherwise count as one app', () => {
+    expect(new URL((manifest as unknown as { id: string }).id, 'https://host.test').pathname).toBe('/null-pointer/');
+  });
+
+  test('shows pictures in the install dialog that exist and have the stated size', () => {
+    const { screenshots } = manifest as unknown as { screenshots: Array<{ src: string; sizes: string; form_factor: string }> };
+    expect(new Set(screenshots.map((s) => s.form_factor))).toEqual(new Set(['wide', 'narrow']));
+    for (const { src, sizes } of screenshots) {
+      const jpg = readFileSync(join(root, 'public', src));
+      let at = 2;
+      while (jpg[at + 1] < 0xc0 || jpg[at + 1] > 0xc2) at += 2 + jpg.readUInt16BE(at + 2);
+      expect(`${jpg.readUInt16BE(at + 7)}x${jpg.readUInt16BE(at + 5)}`, src).toBe(sizes);
+    }
+  });
+
   test('ships 192px, 512px and maskable icons that exist and have the stated size', () => {
     const purposes = manifest.icons.map((i) => i.purpose ?? 'any');
     expect(purposes).toContain('maskable');
@@ -217,7 +233,9 @@ describe('index.html', () => {
     expect(html).toContain('rel="manifest"');
     expect(html).toContain('rel="apple-touch-icon"');
     expect(html).toContain('name="theme-color"');
-    expect(html).toContain('viewport-fit=cover');
+    // On iPhones the installed game would otherwise lie under the clock and the notch.
+    expect(html).not.toContain('viewport-fit=cover');
+    expect(html).not.toContain('black-translucent');
   });
 
   test('has no external font or script requests (offline-safe)', () => {
@@ -227,5 +245,35 @@ describe('index.html', () => {
   test('referenced icon files exist', () => {
     expect(existsSync(join(root, 'public', 'favicon.png'))).toBe(true);
     expect(existsSync(join(root, 'public', 'icons', 'apple-touch-icon.png'))).toBe(true);
+  });
+});
+
+describe('installing the game', () => {
+  const browser = (userAgent: string, more: { touch?: number; standalone?: boolean } = {}) => Object.assign(new EventTarget(), {
+    navigator: { userAgent, maxTouchPoints: more.touch ?? 0, standalone: more.standalone },
+    matchMedia: () => ({ matches: false }),
+  }) as unknown as Window;
+
+  test('keeps the offer of the browser and uses it once', async () => {
+    const win = browser('Mozilla/5.0 (Windows NT 10.0) Chrome/140');
+    let changes = 0;
+    let asked = 0;
+    const installer = new Installer(() => { changes += 1; }, win);
+    expect(installer.way).toBeNull();
+    const offer = Object.assign(new Event('beforeinstallprompt', { cancelable: true }), { prompt: async () => { asked += 1; } });
+    win.dispatchEvent(offer);
+    expect(offer.defaultPrevented).toBe(true);
+    expect([installer.way, changes]).toEqual(['dialog', 1]);
+    await installer.install();
+    await installer.install();
+    expect([installer.way, asked]).toEqual([null, 1]);
+  });
+
+  test('explains the way by hand on iPhones and iPads, until the game is installed', () => {
+    const way = (win: Window) => new Installer(() => {}, win).way;
+    expect(way(browser('Mozilla/5.0 (iPhone; CPU iPhone OS 19_0 like Mac OS X)', { touch: 5 }))).toBe('by-hand');
+    expect(way(browser('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', { touch: 5 }))).toBe('by-hand');
+    expect(way(browser('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)'))).toBeNull();
+    expect(way(browser('Mozilla/5.0 (iPhone; CPU iPhone OS 19_0 like Mac OS X)', { touch: 5, standalone: true }))).toBeNull();
   });
 });

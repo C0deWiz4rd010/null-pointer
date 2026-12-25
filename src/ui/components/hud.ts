@@ -2,10 +2,10 @@ import { MODULES } from '../../game/run/modules';
 import { getEnemyInfo, templateOf, type EnemyRole } from '../../game/combat/enemies';
 import { sameHex } from '../../game/grid/HexGrid';
 import { drainNeeded, isHostile } from '../../game/combat/enemyPlans';
-import type { CombatSnapshot } from '../../game/combat/CombatSystem';
+import { HEAP_SLOTS, type CombatSnapshot } from '../../game/combat/CombatSystem';
 import type { StatusKind } from '../../game/cards/types';
-import { ACTS } from '../../game/run/RunPlan';
-import { enemyText, fieldDescription, moduleText, relicDescription } from '../../i18n/content';
+import { FLOORS_PER_ACT } from '../../game/run/route';
+import { cardDescription, enemyText, fieldDescription, moduleText, relicDescription } from '../../i18n/content';
 import { t, type I18nKey } from '../../i18n';
 import { figure, icon, relicPicture, type IconName } from '../art/pictures';
 import { h } from '../dom';
@@ -36,9 +36,8 @@ export function classifyLog(line: string): string {
 
 /** Title, way through the run, purse and settings. */
 export function buildBoot(snap: CombatSnapshot, onSettings: () => void): HTMLElement {
-  const perAct = snap.maxEncounters / ACTS;
   const pads = Array.from({ length: snap.maxEncounters }, (_, i) => {
-    const boss = (i + 1) % perAct === 0;
+    const boss = (i + 1) % FLOORS_PER_ACT === 0;
     const state = i < snap.encounterNumber - 1 ? ' done' : i === snap.encounterNumber - 1 ? ' current' : '';
     return h('li', { class: `pad${state}${boss ? ' boss' : ''}` }, boss && icon('boss'));
   });
@@ -101,6 +100,14 @@ function attachments(fighter: Fighter, cpu: string | null = null, first: HTMLEle
   return chips.length > 0 ? h('div', { class: 'chips' }, ...chips) : null;
 }
 
+/** Services at work for the player, oldest first: the first one leaves when the heap runs over. */
+function buildHeap({ heap }: CombatSnapshot): HTMLElement | null {
+  if (heap.length === 0) return null;
+  return h('ul', { class: 'heap', aria: { label: t('hud.heap', { n: heap.length, max: HEAP_SLOTS }) } },
+    ...heap.map((card) => h('li', { class: 'heap-slip', tabIndex: 0, dataset: { tipTitle: `${card.name} · ${t('card.heap')} ${heap.length}/${HEAP_SLOTS}`, tip: cardDescription(card) } },
+      icon('settings'), h('span', { text: card.name }))));
+}
+
 /** The player: portrait, health, what is attached, and the field underfoot. */
 export function buildStats(snap: CombatSnapshot): HTMLElement {
   const { player } = snap;
@@ -115,6 +122,7 @@ export function buildStats(snap: CombatSnapshot): HTMLElement {
       h('div', { class: 'hp-line', tabIndex: 0, dataset: { gloss: 'hp' } }, icon('hp'), h('strong', { text: String(player.hp) }), h('span', { text: `/ ${player.maxHp}` })),
       healthBar(player, 'player')),
     attachments(player),
+    buildHeap(snap),
     field && h('div', { class: 'field-note', tabIndex: 0, dataset: { gloss: 'field' } }, h('b', { text: field.address }), ` ${fieldDescription(field.address, field.description)}`),
   );
 }

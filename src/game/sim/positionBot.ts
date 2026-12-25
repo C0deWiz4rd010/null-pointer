@@ -9,6 +9,8 @@ import type { HexPos } from '../grid/HexGrid';
  */
 
 const MAX_ACTIONS = 25;
+/** What a service is worth to the bot when the enemies still have 40 HP or more. */
+const SERVICE_BONUS = 9;
 
 type Action = { card: string; hex?: HexPos } | { step: HexPos } | { ability: true; hex?: HexPos };
 
@@ -76,7 +78,9 @@ function bonus(combat: CombatSystem, action: Action): number {
   if ('step' in action) return 0;
   if ('ability' in action) return combat.abilityState().moduleId === 'netfilter' ? 2 : 0;
   const card = combat.peek().hand.find((c) => c.uid === action.card);
-  return (card?.effects ?? []).reduce((sum, e) => sum + (e.type === 'draw' ? e.value * 1.5 : e.type === 'gainCpu' ? e.value : 0), 0);
+  // A service pays off round after round: early in a fight more than late.
+  const service = card?.service ? SERVICE_BONUS * Math.min(1, combat.peek().enemies.reduce((sum, e) => sum + Math.max(0, e.hp), 0) / 40) : 0;
+  return service + (card?.effects ?? []).reduce((sum, e) => sum + (e.type === 'draw' ? e.value * 1.5 : e.type === 'gainCpu' ? e.value : 0), 0);
 }
 
 function bestAction(combat: CombatSystem): Action | null {

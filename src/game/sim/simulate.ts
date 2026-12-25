@@ -1,5 +1,7 @@
-import type { CardDefinition } from '../cards/types';
+import type { CardDefinition, CardEffectType, ServiceKind } from '../cards/types';
 import { CombatSystem, type CombatSnapshot } from '../combat/CombatSystem';
+import { CACHE_EVENT, cardPickOf, type EventEffect } from '../data/events';
+import type { RelicId } from '../data/relics';
 import { MODULES } from '../run/modules';
 import { sameHex } from '../grid/HexGrid';
 import { playRoundByPosition } from './positionBot';
@@ -46,15 +48,24 @@ const MAX_ROUNDS = 40;
 /** Sees the state right before every end of turn and after every fight. */
 export type TurnObserver = (snapshot: CombatSnapshot) => void;
 
+/** Rough worth of a service over a whole fight. */
+const SERVICE_VALUE: Record<ServiceKind, number> = { kworker: 24, swapd: 7, oom_killer: 12, atd: 20, inotify: 8, cpuidle: 16 };
+
+/** Rough worth of one point of the effects that only modules have. */
+const MODULE_VALUE: Partial<Record<CardEffectType, number>> = {
+  setDrop: 8, armorPerDrop: 1.5, fireDrops: 1.5, damagePerArmor: 14, armorDouble: 0.5, healLoss: 0.6, armorPerStack: 2.5, swap: 2, burnNow: 8, reroll: 2, armorByRoll: 1.1, recall: 4,
+};
+
 function cardValue(card: CardDefinition): number {
-  let v = 0;
+  let v = card.service ? SERVICE_VALUE[card.service.kind] : 0;
   for (const e of card.effects) {
     if (e.type === 'damage') v += e.value * 2;
     else if (e.type === 'applyStatus') v += e.value * 2;
     else if (e.type === 'armor') v += e.value;
     else if (e.type === 'heal') v += e.value * 0.8;
     else if (e.type === 'draw' || e.type === 'gainCpu') v += 3;
-    else v += 1;
+    else if (e.type === 'damagePerStack') v += e.value * 5;
+    else v += e.value * (MODULE_VALUE[e.type] ?? 0) || 1;
   }
   return v / Math.max(1, card.cost);
 }
@@ -140,6 +151,35 @@ function visitShop(combat: CombatSystem): void {
   }
 }
 
+/** Boss relics from the one the bots get the most out of to the least. */
+const BOSS_RELIC_ORDER: readonly RelicId[] = ['golden_image', 'bare_metal', 'tainted_kernel', 'root_shell', 'overcommit', 'huge_pages', 'open_port', 'preempt_rt'];
+
+/** Rough worth of what an event does, in HP. */
+function eventValue(effects: readonly EventEffect[], missing: number): number {
+  const worth = (e: EventEffect): number => {
+    switch (e.type) {
+      case 'heal': return Math.min(e.value, missing);
+      case 'damage': return -e.value * (missing > 40 ? 2 : 1);
+      case 'cycles': return e.value * 0.35;
+      case 'maxHp': return e.value * 1.5;
+      case 'addRelic': return 32;
+      case 'addCard': return e.rarity === 'rare' ? 18 : e.rarity === 'common' ? 2 : 9;
+      case 'chance': return (e.percent * eventValue(e.good, missing) + (100 - e.percent) * eventValue(e.bad, missing)) / 100;
+      default: return 13;
+    }
+  };
+  return effects.reduce((sum, e) => sum + worth(e), 0);
+}
+
+function visitEvent(combat: CombatSystem): void {
+  const { player } = combat.snapshot();
+  const [best] = combat.drawEvent().choices.filter((c) => combat.canChoose(c))
+    .sort((a, b) => eventValue(b.effects, player.maxHp - player.hp) - eventValue(a.effects, player.maxHp - player.hp));
+  const pick = cardPickOf(best);
+  const cards = pick ? [...combat.cardsFor(pick)].sort((a, b) => cardValue(b) - cardValue(a)) : [];
+  combat.applyEventEffects(best.effects, (pick === 'removeCard' ? cards[cards.length - 1] : cards[0])?.id);
+}
+
 /** Chooses a node index from the next floor's options. */
 function chooseNode(combat: CombatSystem): number {
   const snap = combat.snapshot();
@@ -148,13 +188,13 @@ function chooseNode(combat: CombatSystem): number {
   const find = (type: string) => choices.findIndex((n) => n.type === type);
   if (hpFrac < 0.55 && find('rest') >= 0) return find('rest');
   if (snap.cycles >= 70 && find('shop') >= 0) return find('shop');
+  if (find('cache') >= 0) return find('cache');
   if (hpFrac > 0.75 && find('elite') >= 0) return find('elite');
   const fight = find('fight');
   if (fight >= 0) return fight;
   const boss = find('boss');
   if (boss >= 0) return boss;
-  const elite = find('elite');
-  return elite >= 0 ? elite : 0;
+  return Math.max(0, choices.findIndex((n) => n.type !== 'elite'));
 }
 
 export function simulateRun(moduleId: string, seed: string, onTurn?: TurnObserver, combat = new CombatSystem(), bot: BotKind = 'greedy'): RunResult {
@@ -189,8 +229,8 @@ export function simulateRun(moduleId: string, seed: string, onTurn?: TurnObserve
     // Draft: take the best-valued offered card (and any relic).
     const items = combat.getDraftItems();
     const cards = items.flatMap((i) => (i.kind === 'card' ? [i.card] : []));
-    const relic = items.find((i) => i.kind === 'relic');
-    if (relic && relic.kind === 'relic') combat.addRelic(relic.relic);
+    const [relic] = items.flatMap((i) => (i.kind === 'relic' ? [i.relic] : [])).sort((a, b) => BOSS_RELIC_ORDER.indexOf(a.id) - BOSS_RELIC_ORDER.indexOf(b.id));
+    if (relic) combat.addRelic(relic);
     const pick = [...cards].sort((a, b) => cardValue(b) - cardValue(a))[0];
     if (pick) combat.addCardToDeck(pick);
 
@@ -201,6 +241,8 @@ export function simulateRun(moduleId: string, seed: string, onTurn?: TurnObserve
       if (node.enemyId) break;
       if (node.type === 'rest') combat.healPlayer(combat.restHealAmount());
       else if (node.type === 'shop') visitShop(combat);
+      else if (node.type === 'event') visitEvent(combat);
+      else if (node.type === 'cache') combat.applyEventEffects(CACHE_EVENT.choices[0].effects);
     }
   }
   return result;

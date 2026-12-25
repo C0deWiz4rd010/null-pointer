@@ -3,7 +3,7 @@ import { getLang, t, type I18nKey } from '../i18n';
 /** Player-facing explanations of the game's keywords, shown as tooltips wherever the words appear. */
 
 export const GLOSSARY_KEYS = [
-  'cpu', 'armor', 'hp', 'burn', 'root', 'vulnerable', 'regen', 'shieldbreak', 'stack', 'exhaust', 'draw',
+  'cpu', 'armor', 'hp', 'burn', 'root', 'vulnerable', 'regen', 'shieldbreak', 'stack', 'exhaust', 'ephemeral', 'heap', 'drop', 'draw',
   'drain', 'push', 'pull', 'intent', 'phase2', 'chain', 'cycles', 'aoe', 'relic', 'field',
   'leak', 'revive', 'fork', 'guard', 'service',
 ] as const;
@@ -27,7 +27,7 @@ export function glossaryEntry(key: string): GlossaryEntry | undefined {
 
 /** Keywords that are highlighted inside card text. Order matters: longer phrases first. */
 const KEYWORD_ORDER: readonly GlossaryKey[] = [
-  'shieldbreak', 'vulnerable', 'burn', 'regen', 'root', 'armor', 'stack', 'exhaust', 'drain', 'cpu', 'draw', 'push', 'pull',
+  'shieldbreak', 'vulnerable', 'burn', 'regen', 'root', 'armor', 'stack', 'exhaust', 'heap', 'drop', 'drain', 'cpu', 'draw', 'push', 'pull',
 ];
 
 interface Rule {

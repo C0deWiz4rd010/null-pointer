@@ -68,21 +68,35 @@ export interface RunState {
   ascension: number;
   plan: FloorPlan[];
   floorIndex: number;
+  /** The node taken on every floor so far. */
+  path: readonly number[];
   currentNode: MapNode;
   cycles: number;
   draftRerolls: number;
+  /** Module card of the last reward: the next one offers another. */
+  lastOffer: string | null;
   removalsThisRun: number;
   bonusMaxHp: number;
   /** HP to carry into the next combat (set by inter-combat events / rest nodes). */
   carryOverHp: number | null;
   shopStock: ShopItem[];
   relics: Relic[];
+  /** Events that came up already; none comes twice in a run. */
+  seenEvents: string[];
   deck: DeckCard[];
   /** Counter behind `DeckCard.uid`. */
   nextCardUid: number;
   nullDerefArmed: boolean;
   stats: RunStats;
 }
+
+/** What came of a choice in an event, in the order it happened. */
+export type EventOutcome =
+  | { kind: 'hp' | 'maxHp' | 'cycles'; value: number }
+  | { kind: 'card' | 'removed'; card: CardDefinition }
+  | { kind: 'upgraded'; from: CardDefinition; to: CardDefinition }
+  | { kind: 'relic'; relic: Relic }
+  | { kind: 'luck'; good: boolean };
 
 export interface DamageTrigger {
   kind: 'damageMultiplier';
@@ -117,6 +131,8 @@ export interface CombatState {
   drawPile: DeckCard[];
   discardPile: DeckCard[];
   hand: DeckCard[];
+  /** Services that run until the fight ends, oldest first. */
+  heap: DeckCard[];
   selectedUid: string | null;
   enemySkipTurns: number;
   /** True right after a skipped enemy turn: the next skip attempt fizzles (no permanent lock-out). */
@@ -125,8 +141,13 @@ export interface CombatState {
   pendingTriggers: DamageTrigger[];
   firstCardThisRound: boolean;
   cardsPlayedThisTurn: number;
+  /** Copies played this round: they are not reshuffled before the next one, so no turn goes on for ever. */
+  playedUids: string[];
+  /** Kills `oom_killer` still has to pay for, once the next round has begun; null during the player's turn. */
+  owed: number | null;
   /** The free step of this round is taken; more steps cost CPU. */
-  stepUsed: boolean;
+  /** Steps taken this round. */
+  steps: number;
   /** Special hexes that already acted on the player this round. */
   fieldsUsed: FieldAddress[];
   /** What each enemy does next, by uid. */
@@ -186,6 +207,7 @@ export function cloneCombat(combat: CombatState): CombatState {
     drawPile: [...combat.drawPile],
     discardPile: [...combat.discardPile],
     hand: [...combat.hand],
+    heap: [...combat.heap],
     pendingTriggers: combat.pendingTriggers.map((t) => ({ ...t })),
     fieldsUsed: [...combat.fieldsUsed],
     plans: { ...combat.plans },

@@ -11,7 +11,7 @@ export interface Ability {
 
 export const DROP_DAMAGE = 7;
 export const MAX_DROPS = 3;
-export const JOURNAL_ARMOR = 8;
+export const JOURNAL_ARMOR = 12;
 export const ROLLBACK_MAX = 20;
 export const PARALLEL_STACK = 4;
 export const PARALLEL_SHARE = 0.4;

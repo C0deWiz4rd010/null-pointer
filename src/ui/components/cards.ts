@@ -1,13 +1,14 @@
-import { blastRadius } from '../../game/combat/CombatSystem';
+import { aroundPlayer, blastRadius } from '../../game/combat/CombatSystem';
 import type { CardPreview } from '../../game/combat/CombatSystem';
 import type { Relic } from '../../game/data/relics';
 import type { CardDefinition } from '../../game/cards/types';
+import { MODULES } from '../../game/run/modules';
 import { cardDescription, relicDescription, tagLabel } from '../../i18n/content';
 import { t } from '../../i18n';
 import { h, type Child } from '../dom';
 import { rangeText } from '../engineText';
 import { keywordize } from '../glossary';
-import { cardPicture, icon, punchedName, relicPicture } from '../art/pictures';
+import { cardPicture, icon, punchedName, relicPicture, type IconName } from '../art/pictures';
 
 /** Text with glossary keywords wrapped in hoverable, focusable spans. */
 export function describe(text: string): Child[] {
@@ -20,11 +21,21 @@ export function describe(text: string): Child[] {
 
 export function targetLine(card: CardDefinition): string {
   if (card.target === 'enemy') return t('card.targetEnemy', { range: rangeText(card.range?.min ?? 1, card.range?.max ?? 1) });
+  if (aroundPlayer(card)) return t('card.targetAround', { r: blastRadius(card) });
   if (card.target === 'aoe') return t('card.targetArea', { r: blastRadius(card) });
   if (card.target === 'hex') return t('card.targetHex', { max: card.range?.max ?? 2 });
   if (card.target === 'self') return card.effects.some((e) => e.type === 'moveSelf') ? t('card.targetMove') : t('card.targetSelf');
   return t('card.targetNone');
 }
+
+/** What becomes of the card once it is played, if it does not simply go to the discard pile. */
+function fateOf(card: CardDefinition): 'heap' | 'exhaust' | 'ephemeral' | null {
+  if (card.service) return 'heap';
+  if (card.exhaust) return 'exhaust';
+  return card.ephemeral ? 'ephemeral' : null;
+}
+
+const SPOKEN_FATE = { heap: 'card.spokenHeap', exhaust: 'card.spokenExhaust', ephemeral: 'card.spokenEphemeral' } as const;
 
 export interface CardFaceOptions {
   card: CardDefinition;
@@ -91,13 +102,17 @@ export function buildCard(opts: CardFaceOptions): HTMLElement {
     !interactive && 'static',
   ].filter(Boolean).join(' ');
 
+  const fate = fateOf(card);
+  // In drafts and shops it matters that nobody else can get this card.
+  const owner = opts.tag ? MODULES.find((m) => m.id === card.module)?.name : undefined;
   const preview = previewOf(opts.preview);
   const spoken = [
     t('card.spoken', { name: card.name, cost }),
     opts.tag && `${opts.tag}.`,
+    owner && t('card.spokenModule', { name: owner }),
     `${targetLine(card)}.`,
     description,
-    card.exhaust ? t('card.spokenExhaust') : '',
+    fate ? t(SPOKEN_FATE[fate]) : '',
     opts.reason ? t('card.spokenLocked', { reason: opts.reason }) : '',
     preview.spoken,
     opts.spoken,
@@ -111,13 +126,13 @@ export function buildCard(opts: CardFaceOptions): HTMLElement {
       h('div', { class: `card-cost${cost < card.cost ? ' is-cheaper' : cost > card.cost ? ' is-dearer' : ''}`, dataset: { gloss: 'cpu' }, text: String(cost) }),
       h('div', { class: 'card-heading' },
         h('h3', { class: 'card-name' }, ...breakable(card.name)),
-        h('div', { class: 'card-id', text: opts.tag ? `${card.id} · ${opts.tag}` : card.id }))),
+        h('div', { class: 'card-id', text: [card.id, opts.tag].filter(Boolean).join(' · ') }))),
     h('div', { class: 'card-window' },
       cardPicture(card.id),
-      card.exhaust && h('div', { class: 'exhaust-badge', dataset: { gloss: 'exhaust' }, text: t('card.exhaust') }),
+      fate && h('div', { class: `fate-badge is-${fate}`, dataset: { gloss: fate }, text: t(`card.${fate}`) }),
       preview.chips.length > 0 && h('div', { class: 'preview-row' }, ...preview.chips)),
     h('div', { class: descClass }, ...describe(description)),
-    variant === 'draft' && h('div', { class: 'card-tags' }, ...card.tags.slice(0, 4).map((tag) => h('span', { class: 'chip', text: tagLabel(tag) }))),
+    variant === 'draft' && h('div', { class: 'card-tags' }, owner && h('span', { class: 'chip is-module' }, icon(card.module as IconName), owner), ...card.tags.filter((tag) => tag !== card.module).slice(0, owner ? 3 : 4).map((tag) => h('span', { class: 'chip', text: tagLabel(tag) }))),
     h('div', { class: 'card-foot' },
       opts.reason ? h('span', { class: 'locked-hint' }, icon('lock'), opts.reason)
         : opts.targeting ? h('span', { class: 'targeting-hint', text: t('card.targeting') })

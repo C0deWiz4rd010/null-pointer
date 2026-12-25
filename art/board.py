@@ -13,6 +13,9 @@ THICK = 0.2
 TOP = THICK
 
 
+KIT_LOOKS = dict(LOOKS)
+
+
 def pad(top='face_mask', rim='gold', inner=True):
     """The body of every tile: a black carrier, a gold contact ring and the coloured face."""
     prism(hexagon(0.96), THICK - 0.05, (0, 0, 0), 'black', 0.03)
@@ -193,8 +196,54 @@ def heatsink(at, size, fins):
         box((w / fins * 0.32, d, 0.75), (-w / 2 + w * (i + 0.5) / fins, 0, 0.5), 'steel_dark', 0.012, parent=g)
 
 
-def background():
-    random.seed(20)
+# One board for each act: colours that replace those of the kit, the two lamps, names of the chips.
+# The heap keeps the violet of the kit.
+ACTS = {
+    'board-heap': {
+        'looks': {}, 'lamps': ('#ffd9a0', '#9a7dff'), 'seed': 20,
+        'names': ('NP-2038', '0xDEAD', 'ROM', 'MMU', 'IRQ'), 'title': 'NULL_POINTER  REV 2', 'note': 'MEM 0x00-0xFF',
+    },
+    'board-userland': {
+        'looks': {'mask': '#1f6a4c', 'mask_dark': '#0c3527', 'face_mask_dark': '#0c3527', 'mask_light': '#3f9a6c', 'blue': '#c9892b', 'face_blue': '#c9892b'},
+        'lamps': ('#fff0c4', '#5fd0ff'), 'seed': 7,
+        'names': ('/bin/sh', 'libc.so', 'USB', 'stdin', 'tty0'), 'title': 'USERLAND  RING 3', 'note': 'PID 1-32768',
+    },
+    'board-ring0': {
+        'looks': {'mask': '#5c1a1f', 'mask_dark': '#150b10', 'face_mask_dark': '#150b10', 'mask_light': '#ff4a24', 'blue': '#33272f', 'face_blue': '#33272f', 'ceramic': '#6b5a5c', 'bone': '#a08c84'},
+        'glow': {'mask_light': 1.6}, 'lamps': ('#ff8a5a', '#ff2d3c'), 'seed': 33,
+        'names': ('KERNEL', 'NMI', 'GDT', 'SMP', 'CR3'), 'title': 'RING 0  NO WAY BACK', 'note': '0xFFFF8000',
+    },
+}
+
+
+def vents(low):
+    """Slits that glow from below: the core under the last board runs hot."""
+    LOOKS['ember'] = ('#ff5a1f', 0, 0.5, 0, 4.0)
+    for x, y, turn in [(-5.7, 3.8, 60), (5.7, 3.8, -60), (-5.7, -3.7, -60), (5.7, -3.7, 60)]:
+        g = group((x, y, low), (0, 0, turn))
+        box((2.7, 1.1, 0.12), (0, 0, 0.06), 'face_black', 0.03, parent=g)
+        for i in range(5):
+            box((2.3, 0.07, 0.03), (0, -0.4 + i * 0.2, 0.125), 'ember', 0.01, parent=g)
+
+
+def sockets(low):
+    """Plugs for everything a user hangs onto the machine."""
+    for x, y in [(-6.6, 4.4), (5.9, 4.9), (-6.3, -3.4), (6.4, -4.0)]:
+        g = group((x, y, low))
+        box((1.7, 1.0, 0.5), (0, 0, 0.25), 'steel', 0.05, parent=g)
+        box((1.4, 0.7, 0.06), (0, 0, 0.5), 'face_black', 0.02, parent=g)
+        box((1.2, 0.26, 0.08), (0, 0.08, 0.53), 'ceramic', 0.01, parent=g)
+        for i in range(4):
+            box((0.14, 0.2, 0.03), (-0.42 + i * 0.28, 0.08, 0.58), 'gold', 0.005, parent=g)
+
+
+def background(act):
+    LOOKS.update(KIT_LOOKS)  # the act before left its colours
+    random.seed(act['seed'])
+    for name, colour in act['looks'].items():
+        _, metal, rough, coat, glow = LOOKS[name]
+        LOOKS[name] = (colour, metal, rough, coat, act.get('glow', {}).get(name, glow))
+    names = act['names']
     box((40, 40, 0.2), (0, 0, -0.35), 'face_mask_dark', 0)
     # A frame around the 19 hexes, sunk into the board.
     frame = [(4.98 * math.cos(math.radians(60 * i)), 4.98 * math.sin(math.radians(60 * i))) for i in range(6)]
@@ -224,11 +273,11 @@ def background():
             continue
         cyl(0.07, 0.03, (x, y, z), 'gold', 0, sides=20)
     low = -0.25
-    chip((-9.6, 4.6, low), (3.4, 3.4), 12, 'NP-2038')
-    chip((9.7, -2.6, low), (3.0, 2.0), 9, '0xDEAD')
-    chip((-9.3, -3.4, low), (2.2, 3.4), 7, 'ROM')
-    chip((8.6, 7.4, low), (4.2, 1.8), 14, 'MMU')
-    chip((0.8, 8.6, low), (3.2, 1.5), 11, 'IRQ')
+    chip((-9.6, 4.6, low), (3.4, 3.4), 12, names[0])
+    chip((9.7, -2.6, low), (3.0, 2.0), 9, names[1])
+    chip((-9.3, -3.4, low), (2.2, 3.4), 7, names[2])
+    chip((8.6, 7.4, low), (4.2, 1.8), 14, names[3])
+    chip((0.8, 8.6, low), (3.2, 1.5), 11, names[4])
     heatsink((-3.9, 8.6, low), (3.2, 2.2), 10)
     heatsink((10.6, 2.6, low), (2.4, 3.0), 8)
     for at, r, h in [((-7.0, 0.9), 0.5, 1.2), ((-8.3, 0.7), 0.5, 1.2), ((-7.6, 1.9), 0.42, 1.0), ((7.4, 4.2), 0.46, 1.1), ((8.1, -5.4), 0.5, 1.2), ((9.4, -5.6), 0.5, 1.2), ((-11.4, 0.6), 0.6, 1.4), ((5.4, 7.3), 0.4, 0.9), ((-6.9, -6.3), 0.46, 1.1)]:
@@ -240,17 +289,22 @@ def background():
         small_part((x, y, low), random.choice(['bone', 'black', 'copper', 'ceramic']), random.choice([0, 90]))
     for x in (-5.6, -4.9, 4.9, 5.6):
         torus(0.2, 0.09, (x, -5.6, low + 0.08), 'copper')
-    text('NULL_POINTER  REV 2', 0.42, (-8.6, -7.6, z + 0.03), 'silk', depth=0.003)
+    text(act['title'], 0.42, (-8.6, -7.6, z + 0.03), 'silk', depth=0.003)
     text('J1', 0.4, (6.6, -7.4, z + 0.03), 'silk', depth=0.003)
-    text('MEM 0x00-0xFF', 0.34, (4.7, 6.35, z + 0.03), 'silk', depth=0.003)
+    text(act['note'], 0.34, (4.7, 6.35, z + 0.03), 'silk', depth=0.003)
 
 
 def build(name):
-    if name == 'board':
-        background()
+    if name in ACTS:
+        act = ACTS[name]
+        background(act)
+        if name == 'board-ring0':
+            vents(-0.25)
+        if name == 'board-userland':
+            sockets(-0.25)
         lights(0.5)
-        area((-11, 6, 11), (-3, 1, 0), 4, 4300, '#ffd9a0')
-        area((13, -7, 9), (3, 0, 0), 8, 1500, '#9a7dff')
+        area((-11, 6, 11), (-3, 1, 0), 4, 4300, act['lamps'][0])
+        area((13, -7, 9), (3, 0, 0), 8, 1500, act['lamps'][1])
         camera(27, 15.5, (0, 0.3, 0), px=100)
         return
     TILES[name]()

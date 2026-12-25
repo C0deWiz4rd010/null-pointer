@@ -18,7 +18,7 @@ describe('card library integrity', () => {
   test('every card is well-formed', () => {
     for (const c of CARD_LIBRARY) {
       expect(c.cost, c.id).toBeGreaterThanOrEqual(0);
-      expect(c.effects.length, c.id).toBeGreaterThan(0);
+      expect(c.effects.length > 0 || c.service !== undefined, c.id).toBe(true);
       expect(c.description.length, c.id).toBeGreaterThan(5);
       if (c.target === 'enemy' || c.target === 'aoe') expect(c.range, c.id).toBeDefined();
       if (c.range) expect(c.range.min, c.id).toBeLessThanOrEqual(c.range.max);

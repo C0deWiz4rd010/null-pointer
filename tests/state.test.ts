@@ -76,7 +76,7 @@ describe('engine state', () => {
     expect(new Set(deck).size).toBe(deck.length);
     const piles = [...combat.drawPile, ...combat.hand, ...combat.discardPile].map((x) => x.uid);
     expect([...piles].sort()).toEqual([...deck].sort());
-    expect([combat.player, ...combat.enemies].map((f) => f.uid)).toEqual(['p', 'e1', 'e2']);
+    expect([combat.player, ...combat.enemies].map((f) => f.uid)).toEqual(['p', ...combat.enemies.map((_, i) => `e${i + 1}`)]);
   });
 
   test('two copies of a card can be told apart', () => {

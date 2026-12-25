@@ -36,6 +36,13 @@ und welche Entscheidungen unterwegs gefallen sind.
 | N Bretter | erledigt |
 | O Gegnergruppen | erledigt |
 | P Bosse | erledigt |
+| Q Balance | erledigt |
+| S Effekte und Klang | erledigt |
+| V Karte mit Wegen | erledigt |
+| W Modulkarten und Heap | erledigt |
+| X Belohnungen | erledigt |
+| Y Bühne und Einstieg | erledigt |
+| Z Abschluss | erledigt |
 
 ## A – Ausgangslage
 
@@ -252,13 +259,101 @@ Positions-Bot, 100 Läufe je Modul, vorher gegen nachher:
 - 4 % der `ext4`-Läufe enden ohne Ergebnis, weil der Bot vor `gc.daemon` nicht mehrere Karten vorausplant. Für Spieler sind diese Kämpfe gewinnbar.
 - Vier Prüfer fanden zusammen neun Punkte, alle behoben. Vier davon waren älter, darunter falsche Zahlen auf verbesserten Karten.
 
-## Pause nach Q, so geht es weiter
+## S – Effekte je Karte, Treffer und Klang
 
-Als Nächstes kommt S (Effekte je Karte), noch nichts davon ist umgesetzt. Danach V bis Z und die Reste von T und U.
+- Das Bild einer Karte folgt aus ihren Werten (`src/renderer/recipes.ts`): acht Formen, vier Auftakte, zwölf seltene Karten mit
+  einem eigenen Bild. Neue Karten bekommen ihren Effekt damit von selbst.
+- Treffer haben drei Stufen nach Schaden im Verhältnis zu den HP, dazu den tödlichen: kurzer Halt (45, 80, 120 ms), Rückstoß in
+  Schlagrichtung, Funken, Kameraruck. Mehrfachtreffer zählen hoch („3 ×4 = 12“), aber nur Schläge desselben Angriffs.
+- Klänge hängen am Einschlag statt am Klick. Neu: Block, Schritt, Aufladen, Aufprall.
+- Drei Prüfer (Ablauf, Klang, Bild) fanden elf bestätigte Punkte, alle behoben. Die wichtigsten: Eine verpuffte Karte zeigte ihre
+  Explosion trotzdem, das Bild einer seltenen Karte konnte später an einem fremden Treffer erscheinen, beim Überspringen fehlte der
+  Todesklang, und `ROWHAMMER` blinkte zu schnell (Grenze: drei Blitze je Sekunde).
+- Bewusst nicht geändert: Flächenkarten mit Brennen klingen einmal je getroffenem Gegner.
+
+## V – Karte mit Wegen
+
+- Ein Run hat drei Akte mit je fünf Etagen (15 statt 12). Die Karte verzweigt: Von jedem Punkt führen nur manche Wege weiter, die
+  gewählte Strecke schließt andere aus. Neu sind das unbewachte Lager und das unbekannte Signal.
+- Was jeder Akt verspricht, steht als Liste in `ROUTE_RULES` (`src/game/run/route.ts`): zwei Eliten, nie auf demselben Weg und nie
+  erzwungen, auf jedem Weg Rast oder Markt vor dem Boss, mindestens zwei Kämpfe, an jeder Gabelung Verschiedenes. Der Generator
+  zieht, bis alles gilt, die Tests prüfen dieselbe Liste.
+- Eliten und Bosse geben jetzt Relikt **und** Karte. So stand es schon immer auf der Karte, bekommen hat man nur eines davon.
+- Speicherstand Version 2 mit dem gegangenen Weg, `RULES_VERSION` 4. Läufe aus der veröffentlichten Version werden nicht fortgesetzt.
+- Gegner je Akt neu eingestellt (Akt 2: HP ×1,25, Schaden ×1,15; Akt 3: ×1,65 und ×1,5). Positions-Bot, 40 Läufe je Modul:
+  netfilter 68 %, ext4 55 %, nvidia 45 %, wireguard 65 %, bpf 50 %, Mittel 56 % (gemessen nach der Prüfung; bei 40 Läufen
+  schwankt ein einzelnes Modul um rund 8 Punkte). Nach W wird neu gemessen, weil neue Karten dazukommen.
+- Drei Prüfer (Ablauf, Oberfläche, Balance) fanden zusammen zwölf verschiedene Punkte, alle behoben. Der wichtigste: Rund 40 % aller Runs
+  begannen mit genau demselben ersten Akt, weil der Generator dort zu oft aufgab. Jetzt findet er über 500 verschiedene.
+
+## W – Eigene Karten je Modul und der Heap
+
+- 31 neue Karten (jetzt 125): fünf je Modul, die nur dort auftauchen, und sechs Dienste. Ein Dienst geht beim Spielen auf den
+  Heap (höchstens fünf) und arbeitet dort bis zum Ende des Kampfs. Der erste Platz jeder Belohnung kommt aus dem eigenen Modul,
+  nie zweimal hintereinander dieselbe Karte.
+- Zehn schwache oder doppelte Karten haben eine neue Aufgabe. „Einmal je Kampf“ gibt es für Karten, die sonst zu viel könnten.
+- Höchstens zehn Handkarten. **Neue Regel:** Was in dieser Runde gespielt wurde, wird erst ab der nächsten wieder eingemischt.
+  Vorher reichte ein verbessertes `SHL` zusammen mit `OR` für einen Zug ohne Ende.
+- Drei Prüfer (Regeln, Oberfläche, Balance) meldeten 22 Punkte, ohne Doppelte 18, alle bestätigt und behoben. Dazu gehören:
+  `oom_killer` zahlte bei Toden außerhalb des Zuges nichts, `0x80` verdoppelte die Kosten auch ohne doppelte Wirkung, die Tasten 7 bis 0
+  fehlten, Karten rund um die eigene Figur verlangten ein Ziel.
+- Dienste einzeln gemessen (eine Karte mehr im Startdeck, 40 Läufe je Modul): ohne 66 %, mit Dienst 68 bis 77 %. Vor der
+  Korrektur brachte `swapd` 82 % und `atd` 86 % (gegen 62 % ohne).
+- Positions-Bot, 60 Läufe je Modul: netfilter 62 %, ext4 72 %, nvidia 68 %, wireguard 80 %, bpf 72 %, Mittel 71 %. Das ist
+  gewollt noch zu leicht: Die Gegner werden nach X eingestellt, weil dort neue Relikte dazukommen.
+
+## X – Belohnungen
+
+- Relikte haben drei Stufen: gewöhnlich, selten und Boss. Ein Boss lässt drei von acht eigenen Relikten zurück, jedes mit einem
+  Preis, eines darf man nehmen. Danach folgt die Karte. Eliten geben immer ein seltenes Relikt.
+- 14 Ereignisse, keines wiederholt sich, bevor alle an der Reihe waren. Karten zum Verbessern, Entfernen und Kopieren sucht man
+  selbst aus und sieht Vorher und Nachher. Was bei einer Wahl herauskam, zeigt ein eigener Bildschirm.
+- Zwischen den Kämpfen stehen HP, Zyklen, Relikte und Deck immer oben. Belohnungen sagen, wie viele Karten derselben Art
+  schon im Deck sind.
+- Drei Prüfer (Regeln, Oberfläche, Balance) meldeten 21 Punkte, ohne Doppelte 19, alle bestätigt und behoben. Die wichtigsten: Eine Rast
+  verbesserte beliebig viele Karten, ein zweiter Run in derselben Sitzung bekam bei gleichem Seed andere Ereignisse, und nach dem
+  Aufgeben ersetzte ein alter Bildschirm die erste Belohnung des nächsten Runs.
+- Gegner eingestellt: Akt 2 HP ×1,5 und Schaden ×1,35, Akt 3 ×2,2 und ×1,9; `netfilter` hat 104 statt 96 HP. Positions-Bot,
+  100 Läufe je Modul: netfilter 57 %, ext4 64 %, nvidia 59 %, wireguard 72 %, bpf 48 %, Mittel 60 % (vorher 84 %).
+  `wireguard` bleibt das stärkste Modul. Weniger HP halfen nicht: Der einfache Bot starb dann schon im ersten Akt.
+- Boss-Relikte einzeln gemessen, dieselben Läufe ab dem ersten Boss, spätere Bosse ohne Relikt: ohne 21 %, mit Relikt 36 bis
+  47 %. Ausnahmen: `OPEN_PORT` bringt dem Bot fast nichts (24 % gegen 20 %), weil er Zyklen kaum ausgibt. `PREEMPT_RT` kann er
+  nicht nutzen, weil er nur einen Schritt vorausschaut (mit drei Schritten Vorausschau 86 % gegen 69 %, vor der neuen Gegnerstärke).
+
+## Y – Bühne und Einstieg
+
+- Startbildschirm: Module als Reiter mit großer Figur, Fähigkeit und Startdeck; der Startknopf ist auch bei 1280×720 ohne
+  Scrollen sichtbar.
+- Sechs spielbare Lektionen ersetzen die Hinweisfenster im ersten Kampf. Jede ist ein kleiner Kampf mit einer Aufgabe, lässt sich
+  wiederholen und überspringen und ändert am laufenden Run nichts.
+- Bestiarium (`B`) mit 16 Gegnern: Werte und Pläne kommen aus dem Spiel selbst. Unbekannte Gegner bleiben verdeckt.
+- Bosse treten auf, in Phase zwei wird die Arena rot, der letzte Schlag läuft in Zeitlupe. Die Endbildschirme zeigen, wer
+  zuletzt traf und mit welchem Deck gespielt wurde.
+- Testbrowser zeichnen auf dem Prozessor (`--disable-gpu`), damit der Grafiktreiber dieses Rechners nicht belastet wird.
+- Drei Prüfer (Ablauf, Oberfläche, Bild und Zeit) meldeten 22 Punkte, ohne Doppelte 20, alle bestätigt und behoben. Die wichtigsten: Eine
+  Lektion lehrte eine Regel, die es nicht gibt (nicht gespielte Karten bleiben auf der Hand), das Bestiarium nannte bei Bossen zu
+  niedrige Werte, die Zeitlupe lief in normalen Siegen nie, und mit großer Schrift verdeckte der Zettel auf Handys das Brett.
+
+## Z – Abschluss
+
+- Die Browser-Tests laufen jetzt gegen den echten Build statt gegen den Entwicklungsserver. Dazu gekommen sind: Spielen ohne Netz,
+  Kontraste, Tastaturbedienung, Speicher über viele Kämpfe und der Vergleich von sechs Bildschirmen je Gerät mit Vorlagen.
+- Größenlimit in der CI (`npm run budget`). Das ganze Spiel lädt rund 3 MB, davon 329 KB Skripte.
+- Karten lassen sich mit Maus oder Finger auf das Brett ziehen. Anklicken und Tasten gehen weiterhin.
+- Jeder Akt hat eine eigene Platine. Im Speicher liegt immer nur die aktuelle.
+- Gefunden durch die neuen Tests: Ein langsamer Doppelklick auf ein Boss-Relikt nahm die erste Karte gleich mit.
+- Drei Prüfer (Ziehen, Platinen, Prüfungen) meldeten 14 Punkte, alle bestätigt und behoben. Die wichtigsten: Eine zurückgelegte Karte wurde
+  manchmal doch gespielt, dem Startbildschirm fehlte sein Hintergrundbild, ein Doppelklick auf „Überspringen“ wählte gleich den
+  nächsten Weg, und der Bildvergleich war so großzügig, dass er eine falsche Platine durchließ.
+- Als App installierbar (PWA): Knopf auf dem Startbildschirm, auf iPhones eine Anleitung, Vorschaubilder im Installationsdialog
+  (`node scripts/install-pictures.mjs`) und ein Knopf, der eine neue Version lädt. Die Kennung der App war bisher die Wurzel der
+  Domain, also dieselbe wie bei jedem anderen Spiel dort. Auf echten Handys noch nicht ausprobiert.
+- Bewusst nicht umgesetzt: 150 Karten, Brett mit 37 Feldern, Blickrichtungen, geheimer Boss, Ascension 6–10, Verbrauchsgegenstände,
+  Skins, Wechsel auf eine neue Vite- oder PixiJS-Version.
 
 ## Offen für den Auftraggeber
 
-- Veröffentlichung: Online ist der Stand nach P (24.12.2026). Q liegt nur auf `develop`. Eine Versionsnummer wurde nicht vergeben.
+- Veröffentlichung: Online ist der Stand nach Z (25.12.2026), als App installierbar. Eine Versionsnummer wurde nicht vergeben.
 - Spielspaß (Tor 1) können nur Testspieler beurteilen.
 - Bildrate auf einem echten Mittelklasse-Handy.
 - Klang und Musik anhören.

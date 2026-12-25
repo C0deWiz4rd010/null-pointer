@@ -13,19 +13,19 @@ import { cloneFighter, type CombatState, type DeckCard, type FieldCellDef, type 
 
 /** What made something happen. */
 export interface Cause {
-  kind: 'card' | 'enemy' | 'status' | 'field' | 'relic' | 'module' | 'rule';
-  /** Card id, enemy id, status kind, field address, relic id, module id or name of the rule. */
+  kind: 'card' | 'enemy' | 'status' | 'field' | 'relic' | 'module' | 'heap' | 'rule';
+  /** Card id, enemy id, status kind, field address, relic id, module id, kind of service or name of the rule. */
   id: string;
 }
 
 /** `lunge`: an enemy closes in as part of its attack. */
 export type MoveKind = 'step' | 'lunge' | 'jump' | 'push' | 'pull';
 
-export type Pile = 'draw' | 'hand' | 'discard' | 'gone';
+export type Pile = 'draw' | 'hand' | 'discard' | 'heap' | 'gone';
 
 export type EventBody =
   /** A card leaves the hand and starts to act. */
-  | { type: 'card'; uid: string; cardId: string; to: 'discard' | 'gone' }
+  | { type: 'card'; uid: string; cardId: string; to: 'discard' | 'heap' | 'gone' }
   /** The played card had no effect (field 0x00). */
   | { type: 'fizzle'; uid: string; cardId: string }
   /** The enemy side begins to act: its armor drops. */
@@ -81,7 +81,7 @@ export type GameEvent = EventBody & {
 export type GameEventOf<T extends EventBody['type']> = Extract<GameEvent, { type: T }>;
 
 /** The part of the combat state that events describe. */
-export type EventView = Pick<CombatState, 'player' | 'enemies' | 'round' | 'drawPile' | 'hand' | 'discardPile' | 'plans' | 'drops' | 'zones' | 'walls' | 'holes' | 'falling'>;
+export type EventView = Pick<CombatState, 'player' | 'enemies' | 'round' | 'drawPile' | 'hand' | 'discardPile' | 'heap' | 'plans' | 'drops' | 'zones' | 'walls' | 'holes' | 'falling'>;
 
 export function findFighter(view: EventView, uid: string): FighterState {
   const found = uid === view.player.uid ? view.player : view.enemies.find((e) => e.uid === uid);
@@ -89,7 +89,7 @@ export function findFighter(view: EventView, uid: string): FighterState {
   return found;
 }
 
-const PILES = { draw: 'drawPile', hand: 'hand', discard: 'discardPile' } as const;
+const PILES = { draw: 'drawPile', hand: 'hand', discard: 'discardPile', heap: 'heap' } as const;
 
 function moveCards(view: EventView, uids: string[], from: Pile, to: Pile): void {
   if (from === 'gone') return;
@@ -114,7 +114,7 @@ export function applyEvent(view: EventView, event: EventBody): void {
     case 'shuffle': {
       const all = new Map(view.discardPile.map((c) => [c.uid, c]));
       view.drawPile = event.order.flatMap((uid) => all.get(uid) ?? []);
-      view.discardPile = [];
+      view.discardPile = view.discardPile.filter((c) => !event.order.includes(c.uid));
       break;
     }
     case 'enemyPhase':

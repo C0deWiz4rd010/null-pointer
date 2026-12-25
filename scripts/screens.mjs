@@ -14,7 +14,7 @@ mkdirSync(out, { recursive: true });
 const server = await createServer({ server: { port: 5300, strictPort: false, watch: null, hmr: false }, logLevel: 'error' });
 await server.listen();
 const url = server.resolvedUrls.local[0];
-const browser = await chromium.launch(process.env.CI ? {} : { channel: 'chrome' });
+const browser = await chromium.launch(process.env.CI ? {} : { channel: 'chrome', args: ['--disable-gpu'] });
 
 const SIZES = {
   desktop: { viewport: { width: 1440, height: 900 } },

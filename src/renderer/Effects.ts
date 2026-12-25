@@ -32,6 +32,8 @@ export interface PopStyle {
   size: number;
   /** Which part of it stands at the given point: 0 its left edge, 0.5 its middle, 1 its right edge. */
   align?: number;
+  /** What struck. Equal blows from the same source are counted: "3 ×4 = 12". */
+  source?: string;
 }
 
 interface Pop {
@@ -39,11 +41,19 @@ interface Pop {
   tag: string;
   total: number;
   since: number;
+  hits: number;
+  source: string | undefined;
+  /** What every hit so far did; null if they differed or came from several sources. */
+  each: number | null;
 }
 
 /** Blows this close together count as one attack. */
 const SUM_SECONDS = 0.6;
 const GRAVITY = 620;
+/** After the scene stood still it moves on for at least this long, so that a volley never crawls. */
+const STOP_GAP_MS = 160;
+/** How fast the scene runs in slow motion. */
+const SLOW_PACE = 0.25;
 const METALS = [COLOR.gold, COLOR.steel, COLOR.silk, COLOR.ink];
 
 /** Everything short-lived: flying parts, numbers, rings, bolts, shaking and the dust in the light. */
@@ -56,14 +66,58 @@ export class Effects {
   private motes: Mote[] = [];
   private readonly pops = new Map<string, Pop>();
   private clock = 0;
+  /** Width of the canvas. */
+  private width = Infinity;
   private shakeStrength = 0;
+  /** The camera gives way in the direction of a blow and comes back. */
+  private readonly push: Point = { x: 0, y: 0 };
+  private stopLeft = 0;
+  /** Rest of the slow motion, in ms of real time. */
+  private slowLeft = 0;
+  private sinceStop = STOP_GAP_MS;
+  /** Playing speed: 2 halves every stop, 0 has none. */
+  pace = 1;
   private level: FxLevel = 'full';
 
   constructor(private readonly tweens: TweenPool, private readonly world: Container) {}
 
   /** Is anything flying or shaking apart from the tweens? */
   get busy(): boolean {
-    return this.parts.length > 0 || this.shakeStrength > 0;
+    return this.parts.length > 0 || this.shakeStrength > 0 || this.push.x !== 0 || this.push.y !== 0 || this.stopLeft > 0 || this.slowLeft > 0;
+  }
+
+  /** The scene stands still for a moment, so that a blow has weight. */
+  hitStop(ms: number, now = false): void {
+    if (this.level === 'off' || this.pace === 0 || ms <= 0 || (!now && this.stopLeft <= 0 && this.sinceStop < STOP_GAP_MS)) return;
+    this.stopLeft = Math.max(this.stopLeft, ms / this.pace);
+  }
+
+  /** The scene runs slowly for a while: the last blow of a fight. */
+  slowMotion(ms: number): void {
+    if (this.level !== 'off' && this.pace !== 0) this.slowLeft = ms / this.pace;
+  }
+
+  /** How much of a frame reaches the scene; the rest is swallowed by a stop or by slow motion. */
+  sceneTime(dtMs: number): number {
+    const swallowed = Math.min(this.stopLeft, dtMs);
+    this.stopLeft -= swallowed;
+    this.sinceStop = swallowed > 0 ? 0 : this.sinceStop + dtMs;
+    const slowed = Math.min(this.slowLeft, dtMs - swallowed);
+    this.slowLeft -= slowed;
+    return dtMs - swallowed - slowed * (1 - SLOW_PACE);
+  }
+
+  /** Something drawn anew in every frame for `ms`; `draw` starts with an empty sheet. */
+  paint(ms: number, draw: (g: Graphics, t: number) => void, done: () => void = () => undefined): void {
+    if (this.level === 'off') { done(); return; }
+    const gfx = new Graphics();
+    this.layer.addChild(gfx);
+    this.tweens.add(ms, (t) => { gfx.clear(); draw(gfx, t); }, () => { gfx.destroy(); done(); });
+  }
+
+  /** Runs `then` after `ms` of the scene, at once if effects are off. */
+  wait(ms: number, then: () => void): void {
+    this.tweens.add(this.level === 'off' ? 0 : ms, () => undefined, then);
   }
 
   setLevel(level: FxLevel): void {
@@ -73,6 +127,7 @@ export class Effects {
 
   /** Dust motes drifting through the lamp light. */
   scatterDust(width: number, height: number): void {
+    this.width = width;
     this.dust.removeChildren().forEach((c) => c.destroy());
     this.motes = Array.from({ length: Math.round(Math.min(26, (width * height) / 45000)) }, () => {
       const gfx = new Graphics().beginFill(COLOR.goldLight).drawCircle(0, 0, 0.8 + Math.random() * 1.6).endFill();
@@ -158,14 +213,18 @@ export class Effects {
    * A number or an icon that pops up over a figure and fades. One place shows one pop at a time:
    * the next blow of the same kind within a moment adds up in it instead of covering it.
    */
-  pop(place: string, at: Point, { tag, amount = 0, sign = '', icon, colour, size, align = 0.5 }: PopStyle): void {
+  pop(place: string, at: Point, { tag, amount = 0, sign = '', icon, colour, size, align = 0.5, source }: PopStyle): void {
     const old = this.pops.get(place);
-    const total = amount + (old?.tag === tag && this.clock - old.since < SUM_SECONDS ? old.total : 0);
+    const more = old?.tag === tag && this.clock - old.since < SUM_SECONDS ? old : null;
+    const total = amount + (more?.total ?? 0);
+    const hits = 1 + (more?.hits ?? 0);
+    const each = !more || (more.each === amount && more.source === source) ? amount : null;
+    const counted = source !== undefined && hits > 1 && each !== null;
     old?.root.destroy({ children: true });
 
     const root = new Container();
-    const text = total > 0 ? `${sign}${total}` : '';
-    const big = size * (1 + Math.min(0.5, total / 50));
+    const text = total === 0 ? '' : counted ? `${each} ×${hits} = ${total}` : `${sign}${total}`;
+    const big = size * (1 + Math.min(0.5, total / 50)) * (counted ? 0.8 : 1);
     let width = 0;
     if (icon) {
       // A dark disc behind the icon: it has to stand out from any figure.
@@ -187,14 +246,18 @@ export class Effects {
       root.addChild(label);
     }
     root.pivot.x = width * align;
+    // A long sum keeps inside the window, and above the shield number beside it.
+    const [left, right] = [width * align * 1.15 + 4, width * (1 - align) * 1.15 + 4];
+    const x = left + right > this.width ? this.width / 2 : Math.min(this.width - right, Math.max(left, at.x));
+    const y = at.y - (counted ? big * 0.9 : 0);
     this.labels.addChild(root);
-    this.pops.set(place, { root, tag, total, since: this.clock });
+    this.pops.set(place, { root, tag, total, since: this.clock, hits, source, each });
 
     const still = this.level === 'off';
     this.tweens.add(1050, (t) => {
       if (root.destroyed) return;
       const grow = Math.min(1, t * 7);
-      root.position.set(at.x, at.y - (still ? 0 : big * (2.1 * t - 1.3 * t * t)));
+      root.position.set(x, y - (still ? 0 : big * (2.1 * t - 1.3 * t * t)));
       root.scale.set(still ? 1 : grow < 1 ? 0.5 + grow * 0.8 : 1.3 - Math.min(0.3, (t - 1 / 7) * 1.6));
       root.alpha = t < 0.65 ? 1 : 1 - (t - 0.65) / 0.35;
     }, () => {
@@ -202,12 +265,30 @@ export class Effects {
       root.destroy({ children: true });
       this.pops.delete(place);
     });
-    root.position.set(at.x, at.y);
+    root.position.set(x, y);
   }
 
   /** Overlapping calls never stack; the stronger one wins. */
   shake(strength: number): void {
     if (this.level !== 'off') this.shakeStrength = Math.max(this.shakeStrength, Math.min(10, strength));
+  }
+
+  /** Pushes the camera along the direction of a blow. */
+  nudge(x: number, y: number): void {
+    if (this.level === 'off') return;
+    this.push.x = Math.max(-8, Math.min(8, this.push.x + x));
+    this.push.y = Math.max(-8, Math.min(8, this.push.y + y));
+  }
+
+  /** The camera moves on while the scene stands still. */
+  updateCamera(dt: number): void {
+    const { push } = this;
+    if (this.shakeStrength === 0 && push.x === 0 && push.y === 0) return;
+    this.shakeStrength = this.shakeStrength > 0.05 ? this.shakeStrength * Math.exp(-dt * 9) : 0;
+    const back = Math.exp(-dt * 11);
+    push.x = Math.abs(push.x) > 0.05 ? push.x * back : 0;
+    push.y = Math.abs(push.y) > 0.05 ? push.y * back : 0;
+    this.world.position.set(push.x + (Math.random() - 0.5) * this.shakeStrength * 2, push.y + (Math.random() - 0.5) * this.shakeStrength * 2);
   }
 
   update(dt: number, time: number, height: number): void {
@@ -232,22 +313,15 @@ export class Effects {
         if (gfx.y < -4) gfx.y = height + 4;
       }
     }
-
-    if (this.shakeStrength > 0.05) {
-      this.shakeStrength *= Math.exp(-dt * 9);
-      this.world.position.set((Math.random() - 0.5) * this.shakeStrength * 2, (Math.random() - 0.5) * this.shakeStrength * 2);
-    } else if (this.shakeStrength !== 0) {
-      this.shakeStrength = 0;
-      this.world.position.set(0, 0);
-    }
   }
 
   clear(): void {
+    this.slowLeft = 0;
     for (const p of this.parts) p.gfx.destroy();
     this.parts = [];
     for (const layer of [this.layer, this.labels]) layer.removeChildren().forEach((c) => c.destroy({ children: true }));
     this.pops.clear();
-    this.shakeStrength = 0;
+    this.shakeStrength = this.stopLeft = this.push.x = this.push.y = 0;
     this.world.position.set(0, 0);
   }
 }
