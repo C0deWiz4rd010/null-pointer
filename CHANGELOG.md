@@ -35,6 +35,10 @@
   fork.bomb copies itself and the new watchdog.d halves blows on its neighbours.
 - **Bosses change the board:** gc.daemon empties whole rows, systemd is supported by units and restarts them, and
   kernel.panic lets the edge of the board break away.
+- **Balance:** 4 to 5 CPU per round, so most hands are a choice. Burn has only a strength, deals it and then halves. `LOOP`
+  uses up a stack entry, an overflow also hits enemies next to you, and the enemy panel shows how much CPU to drain. Eight cards
+  are melee only and hit harder, six are ranged only. Runs saved under the old rules cannot be continued.
+- Fix: upgraded cards named wrong numbers in places, for example `SHR+` and `OR+`.
 - MIT license file.
 
 ## [0.2.0] — 2026-10-23

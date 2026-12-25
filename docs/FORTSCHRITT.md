@@ -225,20 +225,40 @@ Brett teilen, tote `fork.bomb` wurden als „kehrt zurück“ angezeigt, und mit
 Der rote CI-Lauf auf `f4b871f` ließ sich auf einer gebremsten CPU nachstellen: Zwei Browsertests hingen vom Tempo der Maschine ab.
 Sie messen jetzt in der Seite selbst.
 
-## Pause nach P, so geht es weiter
+## Q – Balance
 
-Als Nächstes kommt Q (Balance), noch nichts davon ist umgesetzt. Vorgesehen sind:
+- **CPU:** 5 je Runde, `wireguard` 4. Die Werte aus dem Plan (5 bis 7) reichten nicht: 76 bis 92 % der Hände blieben ganz spielbar,
+  weil die Startdecks fast nur aus 1er-Karten bestanden. Jedes Startdeck außer `bpf` hat deshalb ein bis zwei schwerere Karten bekommen.
+- **Brennen** hat nur noch eine Stärke. Es macht so viel Schaden und halbiert sich dann. Die Stärke addiert sich.
+- **Stapel:** `LOOP` verbraucht 1 Eintrag, ein Überlauf trifft auch alle Gegner neben dir (20 Schaden).
+- **Entzug:** 3 bis 5 schwächen jede Aktion eines großen Gegners (kleine teils schon 2). Die Tafel zeigt den nötigen Betrag.
+- **Nahkampf** (Reichweite 1, stärker): `MOV`, `PUSH`, `XCHG`, `LOCK`, `DOUBLE_FREE`, `SMASH_STACK`, `BUFFER_OVERFLOW`, `PRIVILEGE_ESC`.
+  **Fernkampf** (Reichweite 2 bis 4): `CALL`, `JNZ`, `tcpdump`, `SIGSTOP`, `HEARTBLEED`, `FORMAT_STR`.
+- Angleichung: `nvidia` 80 HP, `wireguard` 70, `bpf` 100. Platztausch kostet 2, neu würfeln nichts. Gegnerschaden 0,75 statt 0,8.
+- `RULES_VERSION` ist 3: Läufe aus der veröffentlichten Version werden nicht fortgesetzt.
 
-- CPU senken (Start: netfilter und ext4 6, nvidia und bpf 7, wireguard 5) und mit dem Bot nachstellen. Burn halbiert sich je Tick,
-  `LOOP` verbraucht 1 Stack, Überlauf trifft auch Nachbarn, 3 bis 5 Entzug schwächt jeden Gegner.
-- Stärkerer Nahkampf, Reichweite 1: `MOV`, `PUSH`, `XCHG`, `LOCK`, `DOUBLE_FREE`, `SMASH_STACK`, `BUFFER_OVERFLOW`, `PRIVILEGE_ESC`.
-- Echter Fernkampf, Reichweite 2 bis 4: `CALL`, `JNZ`, `tcpdump`, `SIGSTOP`, `HEARTBLEED`, `FORMAT_STR`.
+Positions-Bot, 100 Läufe je Modul, vorher gegen nachher:
 
-Danach S (Effekte je Karte) und V bis Z.
+| Modul | Siegquote vorher | Siegquote nachher | Runden/Kampf | ausgewichen | Hand ganz spielbar |
+|---|---|---|---|---|---|
+| netfilter | 84 % | 60 % | 7,0 | 57 % | 39 % |
+| ext4 | 79 % | 56 % | 9,3 | 54 % | 29 % |
+| nvidia | 73 % | 62 % | 5,7 | 49 % | 27 % |
+| wireguard | 99 % | 73 % | 9,9 | 63 % | 23 % |
+| bpf | 81 % | 61 % | 7,3 | 58 % | 38 % |
+| Mittel | 83 % | 62 % | | | |
+
+- Der einfache Bot, der das Brett ignoriert, gewinnt keinen Lauf mehr (vorher 6 %) und schafft im Schnitt 3 bis 4 Kämpfe.
+- 4 % der `ext4`-Läufe enden ohne Ergebnis, weil der Bot vor `gc.daemon` nicht mehrere Karten vorausplant. Für Spieler sind diese Kämpfe gewinnbar.
+- Vier Prüfer fanden zusammen neun Punkte, alle behoben. Vier davon waren älter, darunter falsche Zahlen auf verbesserten Karten.
+
+## Pause nach Q, so geht es weiter
+
+Als Nächstes kommt S (Effekte je Karte), noch nichts davon ist umgesetzt. Danach V bis Z und die Reste von T und U.
 
 ## Offen für den Auftraggeber
 
-- Veröffentlichung: `main` ist noch v0.1.0. Ein Release als v0.2.1 ist jederzeit möglich.
+- Veröffentlichung: Online ist der Stand nach P (24.12.2026). Q liegt nur auf `develop`. Eine Versionsnummer wurde nicht vergeben.
 - Spielspaß (Tor 1) können nur Testspieler beurteilen.
 - Bildrate auf einem echten Mittelklasse-Handy.
 - Klang und Musik anhören.
