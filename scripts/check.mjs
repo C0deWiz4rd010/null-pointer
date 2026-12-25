@@ -30,7 +30,7 @@ const results = await Promise.all([
 ]);
 if (!quick) {
   results.push(...await Promise.all([
-    run('build', 'npx vite build'),
+    run('build', 'npx vite build && node scripts/budget.mjs'),
     run('e2e', 'npm run test:e2e'),
   ]));
 }

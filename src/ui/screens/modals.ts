@@ -67,8 +67,8 @@ export function buildHelp(close: () => void): HTMLElement {
 export interface ConfirmView {
   title: string;
   body: string;
-  confirmLabel: string;
-  onConfirm: () => void;
+  /** Without an action it is a note with nothing to decide. */
+  action?: { label: string; run: () => void };
 }
 
 /** Asks before something irreversible. Cancel has the focus, so a stray Enter changes nothing. */
@@ -77,8 +77,8 @@ export function buildConfirm(view: ConfirmView, close: () => void): HTMLElement 
     h('h2', { class: 'deck-viewer-title', id: 'modal-title', text: view.title }),
     h('p', { class: 'confirm-body', text: view.body }),
     h('div', { class: 'confirm-actions' },
-      h('button', { class: 'action-button', type: 'button', dataset: { autofocus: '1' }, on: { click: close } }, ...withKeys(t('common.cancel'))),
-      h('button', { class: 'action-button danger', type: 'button', text: view.confirmLabel, on: { click: () => { close(); view.onConfirm(); } } })));
+      h('button', { class: 'action-button', type: 'button', dataset: { autofocus: '1' }, on: { click: close } }, ...withKeys(t(view.action ? 'common.cancel' : 'common.ok'))),
+      view.action && h('button', { class: 'action-button danger', type: 'button', text: view.action.label, on: { click: () => { close(); view.action?.run(); } } })));
 }
 
 // ── Settings ──────────────────────────────────────────────────────────────────

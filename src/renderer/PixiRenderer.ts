@@ -9,7 +9,7 @@ import { EventEffects } from './EventEffects';
 import { Figures } from './Figures';
 import { TILT, axialToPixel, computeLayout, pixelToHex, NO_INSETS, type HexLayout, type Insets, type Point } from './hexGeometry';
 import { onLongPress } from './longPress';
-import { FRAME, artTexture, loadTextures } from './textures';
+import { FRAME, dropBoard, loadBoard, loadTextures } from './textures';
 import { COLOR, FONT } from './theme';
 import { Tiles } from './Tiles';
 import { TweenPool } from './tween';
@@ -25,6 +25,11 @@ export class PixiRenderer {
 
   private readonly world = new Container();
   private readonly board = new Sprite();
+  private attached = false;
+  /** The act whose board is wanted, the one that is loading or there, and the one that is shown. */
+  private wantedAct = 0;
+  private act: number | null = null;
+  private shownAct: number | null = null;
   private readonly vignette = new Sprite();
   /** Red light on the board while a boss is in its second phase. */
   private readonly alarm = new Sprite();
@@ -88,11 +93,39 @@ export class PixiRenderer {
     this.listen(canvas);
     // The menu is usable at once; the pictures appear when they are there.
     void loadTextures().then(() => {
-      const picture = artTexture('board');
-      if (picture) this.board.texture = picture;
-      this.board.anchor.set(0.5, FRAME.board.anchorY);
       this.relayout();
     });
+    this.board.anchor.set(0.5, FRAME.board.anchorY);
+    this.attached = true;
+    void this.showBoard(this.wantedAct);
+  }
+
+  /** Loads the board of an act (from 0) before its first fight opens. */
+  prepareBoard(act: number): void {
+    this.wantedAct = act;
+    if (this.attached) void this.showBoard(act);
+  }
+
+  /** Every act is played on a board of its own. The old one stays until the new one is there. */
+  private async showBoard(act: number): Promise<void> {
+    if (act === this.act) return;
+    this.act = act;
+    const picture = await loadBoard(act);
+    if (this.act !== act) {
+      if (this.shownAct !== act) dropBoard(act);
+      return;
+    }
+    if (!picture) {
+      // Asked for again later, but not with every step.
+      setTimeout(() => { if (this.act === act) this.act = null; }, 3000);
+      return;
+    }
+    const old = this.shownAct;
+    this.shownAct = act;
+    this.board.texture = picture;
+    this.relayout();
+    if (!this.active) this.drawStill();
+    if (old !== null && old !== act) dropBoard(old);
   }
 
   private listen(canvas: HTMLCanvasElement): void {
@@ -147,6 +180,11 @@ export class PixiRenderer {
     const box = (this.app.view as HTMLCanvasElement).getBoundingClientRect();
     const p = axialToPixel(hex, this.layout);
     return { x: box.left + p.x, y: box.top + p.y };
+  }
+
+  /** The hex under a point of the window. */
+  hexAtClient(clientX: number, clientY: number): HexPos | null {
+    return this.hexAt(clientX, clientY, this.app.view as HTMLCanvasElement);
   }
 
   /** Moves the highlight without a pointer (keyboard cursor). */
@@ -301,6 +339,8 @@ export class PixiRenderer {
     this.snapshot = snapshot;
     this.validTargets = validTargetHexes;
     if (this.width === 0) return;
+    // While another screen covers the board, the next one may already be on its way.
+    if (this.active) this.prepareBoard(snapshot.act);
     this.syncTiles();
     this.figures.sync(snapshot, this.layout, validTargetHexes);
     this.events.sync(snapshot, this.layout);

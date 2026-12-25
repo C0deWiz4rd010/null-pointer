@@ -4,6 +4,7 @@ One unit is the radius of a board hex. The board lies in the XY plane (y points 
 viewer), z is up. Everything is seen through the same tilted orthographic camera.
 """
 import math
+import os
 import bpy
 import bmesh
 from mathutils import Vector
@@ -317,8 +318,10 @@ def camera(width, height, centre=(0, 0, 0), px=PX, elevation=ELEVATION, turn=0.0
 def render(path, samples=96, quality=88):
     scene = bpy.context.scene
     scene.render.engine = 'CYCLES'
+    scene.cycles.device = 'CPU'
     prefs = bpy.context.preferences.addons['cycles'].preferences
-    for kind in ('OPTIX', 'CUDA', 'HIP', 'METAL', 'ONEAPI'):
+    # The processor draws unless ART_DEVICE=gpu asks for the graphics card.
+    for kind in ('OPTIX', 'CUDA', 'HIP', 'METAL', 'ONEAPI') if os.environ.get('ART_DEVICE') == 'gpu' else ():
         try:
             prefs.compute_device_type = kind
         except TypeError:

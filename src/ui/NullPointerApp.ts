@@ -33,6 +33,7 @@ import { Announcer, captureFocusIndex, focusFirst, makeDialog, restoreFocusIndex
 import { canTransition, isInRun, type AppState } from './appState';
 import { buildHand, fitCards } from './components/hand';
 import { buildBoardOverlay, buildBoot, buildLog, buildStats, describeBoard, fallingText, fighterArchetype, intentText, returning } from './components/hud';
+import { CardDrag } from './cardDrag';
 import { reasonText, statusName } from './engineText';
 import { BossEntrance } from './components/bossEntrance';
 import { flashNotice, showCombatIntro, showRoundBanner } from './components/toasts';
@@ -52,7 +53,7 @@ import { buildModuleSelect } from './screens/moduleSelect';
 import { buildRestScreen } from './screens/rest';
 import { buildShopScreen } from './screens/shop';
 import type { KeyMap, Screen } from './screens/types';
-import { registerServiceWorker } from '../pwa';
+import { Installer, registerServiceWorker } from '../pwa';
 import { buildShareUrl, parseShareParams } from './share';
 import { CARD_MS, ENEMY_PHASE_MS, Playback, buildTimeline, revealsAnything, type PlaySpeed } from './timeline';
 import { TooltipManager } from './tooltip';
@@ -117,8 +118,12 @@ export class NullPointerApp {
   private revealed: EventOutcome[] | null = null;
   /** A card of the deck is being picked for a rest, a shop or an event. */
   private cardPick: { pick: CardPick; chosen: string | null; /** Looked at last, and where the list stood then. */ last: string | null; scroll: number; apply: (cardId: string) => void } | null = null;
-  /** Until then clicks on a screen do nothing: the second half of a double click was meant for the one before. */
-  private deafUntil = 0;
+  /**
+   * Set when a screen gives way to another. The second half of a double click was meant for the one before: the browser
+   * counts it, or it lands on the same spot at once (browsers on phones do not count taps).
+   */
+  private screenChange: { at: number } | null = null;
+  private lastClick = { x: -99, y: -99 };
   /** Module on the stage of the first screen, and the open page of the bestiary. */
   private chosenModule = '';
   private beast: string | null = null;
@@ -167,6 +172,12 @@ export class NullPointerApp {
   private aimedCells: HexPos[] = [];
   private logOpen = false;
   private touch = false;
+  private drag: CardDrag | null = null;
+  /** The card the pointer has pulled out of the hand. */
+  private heldUid: string | null = null;
+  private readonly installer = new Installer(() => this.renderModuleSelect());
+  /** A newer version is installed and starts with the next load. */
+  private updated = false;
   private booted: Promise<void> = Promise.resolve();
   /** Space the panels of this fight take at the top of an upright phone; it only grows, so the board stays put. */
   private topInset = 0;
@@ -206,7 +217,14 @@ export class NullPointerApp {
     this.root.replaceChildren(this.shell);
     this.tooltip.attach();
     this.attachUiSounds();
-    this.screenOverlay.addEventListener('click', (e) => { if (e.detail > 0 && e.timeStamp < this.deafUntil) e.stopPropagation(); }, { capture: true });
+    this.shell.addEventListener('click', (e) => {
+      if (e.detail === 0) return; // from the keyboard
+      const { screenChange, lastClick } = this;
+      const sameSpot = Math.hypot(e.clientX - lastClick.x, e.clientY - lastClick.y) < 24;
+      if (screenChange && (e.detail > 1 || (sameSpot && e.timeStamp - screenChange.at < 350))) { e.stopPropagation(); return; }
+      this.screenChange = null;
+      this.lastClick = { x: e.clientX, y: e.clientY };
+    }, { capture: true });
     this.modalOverlay.addEventListener('click', (e) => { if (e.target === this.modalOverlay) this.closeModal(); });
 
     // The menu is there at once; the board loads behind it. A click that comes earlier waits for it.
@@ -226,8 +244,21 @@ export class NullPointerApp {
     this.renderer.onHexClick((hex) => this.onHexClick(hex));
     this.renderer.onHexHover((hex, x, y) => this.onHexHover(hex, x, y));
     this.renderer.onHexHold((hex, x, y) => this.onHexHover(hex, x, y));
+    this.drag = new CardDrag(this.rebuiltParts()[2], this.shell, {
+      lift: (uid) => this.liftCard(uid),
+      move: (x, y, overHand) => this.moveCard(x, y, overHand),
+      aims: (x, y) => { const hex = this.renderer.hexAtClient(x, y); return hex !== null && this.combat.snapshot().validTargetHexes.some((h2) => sameHex(h2, hex)); },
+      drop: (x, y) => this.dropCard(x, y),
+      cancel: () => this.putCardBack(),
+    });
 
-    registerServiceWorker({ onUpdateReady: () => flashNotice(this.shell, t('toast.update'), t('toast.updateBody')) });
+    registerServiceWorker({
+      onUpdateReady: () => {
+        this.updated = true;
+        flashNotice(this.shell, t('toast.update'), t('toast.updateBody'));
+        this.renderModuleSelect();
+      },
+    });
     this.render();
     ready();
   }
@@ -274,6 +305,7 @@ export class NullPointerApp {
       return false;
     }
     this.appState = next;
+    this.screenChange = { at: performance.now() };
     this.closeChoice();
     this.tooltip.hide();
     return true;
@@ -320,8 +352,7 @@ export class NullPointerApp {
       this.askConfirm({
         title: t('confirm.unlockTitle', { name: mod.name }),
         body: t('confirm.unlockBody', { cost, bounty: this.meta.bounty }),
-        confirmLabel: t('confirm.unlockYes'),
-        onConfirm: () => this.tryUnlockModule(mod),
+        action: { label: t('confirm.unlockYes'), run: () => this.tryUnlockModule(mod) },
       });
       return;
     }
@@ -330,8 +361,7 @@ export class NullPointerApp {
     this.askConfirm({
       title: t('confirm.newRunTitle'),
       body: t('confirm.newRunBody', { floor: saved.path.length }),
-      confirmLabel: t('confirm.newRunYes'),
-      onConfirm: () => this.setOff(mod),
+      action: { label: t('confirm.newRunYes'), run: () => this.setOff(mod) },
     });
   }
 
@@ -464,6 +494,7 @@ export class NullPointerApp {
   private beginCombat(source = ''): void {
     this.draftItems = [];
     this.undoStack = [];
+    this.clearAim();
     this.resetCombatTracking();
     this.topInset = 0;
     this.setLogOpen(false);
@@ -522,6 +553,7 @@ export class NullPointerApp {
 
   /** Puts another fight on the board, as if it had been there all along. */
   private swapFight(combat: CombatSystem): void {
+    this.drag?.stop();
     this.playback.cancel();
     this.layoutEl.classList.remove('is-playing');
     this.combat = combat;
@@ -579,6 +611,60 @@ export class NullPointerApp {
       return;
     }
     this.announcer.say(t('say.selected', { card: card.name, n: after.validTargetHexes.length }));
+    this.render();
+  }
+
+  /** Picks a card up with the pointer. */
+  private liftCard(uid: string): boolean {
+    this.playback.finish();
+    const snap = this.combat.snapshot();
+    const card = snap.hand.find((c) => c.uid === uid);
+    if (this.appState !== 'combat' || this.modal || !card || !snap.playability[card.id]?.canPlay) return false;
+    this.clearAim();
+    this.aimingAbility = false;
+    this.heldUid = uid;
+    const wanted = this.needsTarget(card) ? uid : null;
+    if (snap.selectedUid !== wanted) this.combat.selectCard(wanted ?? snap.selectedUid ?? uid);
+    soundSystem.play('cardSelect');
+    this.render();
+    return true;
+  }
+
+  /** A held card shows what it would do, just like a chosen one under a hovering mouse. */
+  private moveCard(x: number, y: number, overHand: boolean): void {
+    const hex = overHand ? null : this.renderer.hexAtClient(x, y);
+    if (hex ? this.aimedHex && sameHex(this.aimedHex, hex) : !this.aimedHex) return;
+    this.onHexHover(hex, x, y);
+    this.renderer.setHover(hex);
+  }
+
+  private dropCard(x: number, y: number): void {
+    const snap = this.combat.snapshot();
+    const card = snap.hand.find((c) => c.uid === this.heldUid);
+    this.heldUid = null;
+    if (!card || this.appState !== 'combat') { this.render(); return; }
+    if (!this.needsTarget(card)) { this.playCard(card); return; }
+    const hex = this.renderer.hexAtClient(x, y);
+    const targets = snap.validTargetHexes;
+    // Dropped on an enemy out of reach means that one, not the other.
+    const other = hex && snap.enemies.some((e) => e.hp > 0 && sameHex(e.position, hex));
+    const only = this.meta.settings.autoTarget !== false && card.target === 'enemy' && targets.length === 1 && !other ? targets[0] : undefined;
+    const target = targets.find((h2) => hex && sameHex(h2, hex)) ?? only;
+    if (target) { this.playCard(card, target); return; }
+    soundSystem.play('uiError');
+    this.announcer.say(t('say.badTarget'));
+    this.putCardBack();
+  }
+
+  /** The card in the hand of the player is played anywhere, so the hexes offer nothing of their own. */
+  private holdsFreeCard(): boolean {
+    const card = this.heldUid ? this.combat.snapshot().hand.find((c) => c.uid === this.heldUid) : undefined;
+    return card !== undefined && !this.needsTarget(card);
+  }
+
+  private putCardBack(): void {
+    this.heldUid = null;
+    this.cancelSelection();
     this.render();
   }
 
@@ -849,7 +935,7 @@ export class NullPointerApp {
   private onHexHover(hex: HexPos | null, clientX: number, clientY: number): void {
     this.hasCursor = false;
     this.aimedHex = hex;
-    if (!hex || this.appState !== 'combat') { this.clearAim(); return; }
+    if (!hex || this.appState !== 'combat' || this.holdsFreeCard()) { this.clearAim(); return; }
     this.showHexInfo(hex, { x: clientX, y: clientY });
   }
 
@@ -1044,7 +1130,6 @@ export class NullPointerApp {
     this.draftItems = this.draftItems.filter((other) => other.kind !== kind);
     this.draftOpened = true;
     this.screenId = '';
-    this.deafUntil = performance.now() + 350;
     if (this.draftItems.length === 0) this.afterNode();
     else this.render();
   }
@@ -1146,6 +1231,7 @@ export class NullPointerApp {
 
   private openModal(kind: ModalKind): void {
     if (kind === 'deck' && this.appState === 'module-select') return;
+    this.drag?.stop();
     this.playback.finish();
     const alreadyOpen = this.modal !== null;
     if (!alreadyOpen) this.modalReturnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -1454,6 +1540,7 @@ export class NullPointerApp {
     this.fitBoard();
     // While the ability is aimed, the board offers its targets instead of steps.
     if (this.aimingAbility) this.renderer.render({ ...live, stepTargets: [] }, live.ability.targets);
+    else if (this.holdsFreeCard()) this.renderer.render({ ...live, stepTargets: [] }, []);
     else this.renderer.render(live, live.validTargetHexes);
     this.boardHost.querySelector('canvas')?.setAttribute('aria-label', describeBoard(live));
 
@@ -1487,6 +1574,9 @@ export class NullPointerApp {
       logOpen: this.logOpen,
       enemyTurn,
     }));
+
+    const away = this.heldUid && hand.querySelector(`[data-card-uid="${this.heldUid}"]`);
+    if (away) { away.classList.remove('selected'); away.classList.add('is-away'); }
 
     // Phones scroll the hand sideways: it stays where it was, with the chosen card in view.
     const grid = hand.querySelector<HTMLElement>('.hand-grid');
@@ -1533,6 +1623,7 @@ export class NullPointerApp {
         break;
       case 'map':
         screen = buildMapScreen(snap, (i) => this.chooseNode(i));
+        this.renderer.prepareBoard(snap.route.plan[Math.min(snap.route.path.length, snap.route.plan.length - 1)]?.act ?? snap.act);
         break;
       case 'event':
         screen = buildEventScreen(this.currentEvent, this.currentEvent.choices.map((c) => this.combat.canChoose(c)), (i) => this.pickEventChoice(i));
@@ -1600,6 +1691,7 @@ export class NullPointerApp {
     this.syncInert();
     if (id !== this.screenId) {
       this.screenId = id;
+      this.screenChange = { at: performance.now() };
       const title = screen.el.querySelector('#screen-title')?.textContent;
       if (title) this.announcer.say(title);
       // The line above the screen comes first for the Tab key, but the choice is what matters now.
@@ -1612,6 +1704,7 @@ export class NullPointerApp {
 
   private renderModuleSelect(): void {
     if (this.appState !== 'module-select') return;
+    this.renderer.prepareBoard(0);
     const screen = buildModuleSelect({
       meta: this.meta,
       savedRun: this.save.loadRun(),
@@ -1621,6 +1714,8 @@ export class NullPointerApp {
       today: todayKey(),
       challengeSeed: this.challengeSeed,
       challengeOutdated: this.challengeOutdated,
+      installable: this.installer.way !== null,
+      updated: this.updated,
     }, {
       choose: (mod) => { this.chosenModule = mod.id; soundSystem.play('cardSelect'); this.renderModuleSelect(); this.focusStage(); },
       pick: (mod) => { void this.booted.then(() => this.pickModule(mod)); },
@@ -1635,6 +1730,11 @@ export class NullPointerApp {
       openSettings: () => this.openModal('settings'),
       openBestiary: () => this.openModal('bestiary'),
       playLessons: () => { void this.booted.then(() => { if (this.appState === 'module-select') this.startLessons(null); }); },
+      install: () => {
+        if (this.installer.way === 'dialog') void this.installer.install();
+        else this.askConfirm({ title: t('ms.install'), body: t('ms.installHow') });
+      },
+      update: () => window.location.reload(),
     });
     this.screenKeys = screen.keys;
     const scroll = this.moduleSelectOverlay.firstElementChild?.scrollTop ?? 0;

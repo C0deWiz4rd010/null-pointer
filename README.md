@@ -41,7 +41,7 @@ shows it: red striped hexes will be hit, a dashed line means that enemy follows 
 
 | Key | Action |
 |-----|--------|
-| `1`–`6` | Play or select a card (also picks modules, rewards and shop items) |
+| `1`–`9`, `0` | Play or select a card (also picks modules, rewards and shop items) |
 | `←` `↑` `↓` `→`, `Enter` | Move over the board; step there or play the selected card |
 | `U` / `Ctrl+Z` | Undo the last card or step |
 | `Q` | Module ability |
@@ -55,7 +55,7 @@ shows it: red striped hexes will be hit, a dashed line means that enemy follows 
 | `←` `→` | Change ascension on the module screen |
 | `M` / `O` / `?` | Mute / settings / help |
 
-Everything also works with mouse, touch (long-press a highlighted word for its explanation) and screen readers.
+Cards can be clicked or pulled onto the board. Everything also works with mouse, touch (long-press a highlighted word for its explanation) and screen readers.
 Six short lessons teach the rules by playing: small fights with one task each, from the start screen or the settings.
 The bestiary (`B`) lists every enemy you have met.
 
@@ -80,7 +80,9 @@ starts the same run for a friend. The module screen has a **daily seed** button 
 npm install
 npm run dev          # dev server (the app is served under /null-pointer/)
 npm test             # unit tests
-npm run test:e2e     # Playwright smoke tests (desktop + mobile)
+npm run test:e2e     # Playwright tests of the production build (desktop + mobile)
+npm run pictures     # new comparison pictures after a change of the looks
+npm run budget       # size of the build against its limits
 npm run lint         # ESLint
 npm run typecheck    # tsc
 npm run build        # production build (also writes the service worker)
@@ -114,7 +116,7 @@ places and says so at the top.
 
 ## Deployment
 
-Pushing to `main` runs lint, typecheck, unit tests, the build and the Playwright suite; only if all pass is the
+Pushing to `main` runs lint, typecheck, unit tests, the build, its size budget and the Playwright suite; only if all pass is the
 `dist` folder deployed to GitHub Pages. Pull requests and `develop` run the same checks without deploying.
 
 ## License
