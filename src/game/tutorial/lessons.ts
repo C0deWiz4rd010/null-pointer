@@ -8,7 +8,7 @@ import type { HexPos } from '../grid/HexGrid';
 export type LessonState = 'playing' | 'done' | 'failed';
 
 /** What a lesson points at until the player has done it. */
-export type LessonAnchor = 'board' | 'hand' | 'endTurn' | 'ability' | 'enemies';
+export type LessonAnchor = 'board' | 'hand' | 'endTurn' | 'ability';
 
 /** A tiny fight about one idea. The texts live in the i18n dictionaries under `les.<id>.…`. */
 export interface Lesson {
@@ -64,9 +64,9 @@ export const LESSONS: readonly Lesson[] = [
     moduleId: 'netfilter',
     cards: ['OP-033', 'SC-033', 'DP-025', 'OP-001'], // CLC, renice, ASLR, MOV
     player: { q: 0, r: 2 },
-    enemy: { id: 'cron-d', dmg: 1.6, at: [0, 1] },
+    enemy: { id: 'cron-d', dmg: 1.6, at: [0, 0] },
     judge: unharmed,
-    anchor: (now) => (now.player.armor > 0 ? 'endTurn' : 'enemies'),
+    anchor: (now) => (now.player.armor > 0 ? 'endTurn' : 'hand'),
   },
   {
     id: 'push',

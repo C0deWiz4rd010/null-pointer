@@ -71,8 +71,11 @@ function sameBlast(beat: Beat, event: GameEvent): boolean {
     && e.target !== event.target && e.actor === event.actor && e.cause.id === event.cause.id && e.hitIndex === event.hitIndex);
 }
 
-/** Groups events into beats whose pauses add up to at most `limit` ms (before `speed`). */
-export function buildTimeline(events: readonly GameEvent[], limit: number, speed: PlaySpeed = 1): Beat[] {
+/**
+ * Groups events into beats whose pauses add up to at most `limit` ms (before `speed`).
+ * `slowMotion`: is the last blow of a won fight drawn out?
+ */
+export function buildTimeline(events: readonly GameEvent[], limit: number, speed: PlaySpeed = 1, slowMotion = true): Beat[] {
   if (events.length === 0) return [];
   if (speed === 0) return [{ events: [...events], ms: 0 }];
 
@@ -90,8 +93,8 @@ export function buildTimeline(events: readonly GameEvent[], limit: number, speed
   }
   const total = beats.reduce((sum, b) => sum + b.ms, 0);
   const scale = Math.min(1, limit / Math.max(1, total)) / speed;
-  const won = events.some((e) => e.type === 'end' && e.outcome === 'victory');
-  return beats.map((b, i) => ({ events: b.events, ms: b.ms * scale + (won && i === beats.length - 1 ? VICTORY_MS / speed : 0) }));
+  const drawnOut = slowMotion && events.some((e) => e.type === 'end' && e.outcome === 'victory');
+  return beats.map((b, i) => ({ events: b.events, ms: b.ms * scale + (drawnOut && i === beats.length - 1 ? VICTORY_MS / speed : 0) }));
 }
 
 export interface PlaybackHooks {

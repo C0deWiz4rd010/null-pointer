@@ -22,7 +22,6 @@ const ANCHORS: Record<LessonAnchor, string> = {
   hand: '.hand-grid',
   endTurn: '.end-turn',
   ability: '.ability-button',
-  enemies: '.overlay-top',
 };
 
 const onTouch = (): boolean => typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
@@ -64,15 +63,20 @@ export class LessonPanel {
     this.el.dataset.step = lesson.id;
     this.el.dataset.state = state;
     this.el.classList.remove('hidden');
+    const body = h('p', { class: 'tutorial-body' }, ...withKeys(text(state === 'playing' ? (onTouch() ? 'touch' : 'body') : state)));
+    // Fades out at the foot as long as there is more to read.
+    const fade = () => { body.classList.toggle('has-more', body.scrollTop + body.clientHeight < body.scrollHeight - 4); };
+    body.addEventListener('scroll', fade, { passive: true });
     setChildren(
       this.el,
       h('div', { class: 'tutorial-count' }, t('les.count', { n: index + 1, total }), state === 'done' && icon('check')),
       h('h3', { class: 'tutorial-title', text: text('title') }),
-      h('p', { class: 'tutorial-body' }, ...withKeys(text(state === 'playing' ? (onTouch() ? 'touch' : 'body') : state))),
+      body,
       h('div', { class: 'tutorial-actions' },
         !(last && state === 'done') && h('button', { class: 'action-button leave', type: 'button', text: t('les.skip'), on: { click: this.actions.leave } }),
         main),
     );
+    fade();
     if (state !== 'playing') main.focus({ preventScroll: true });
   }
 

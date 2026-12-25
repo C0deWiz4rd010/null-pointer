@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import type { CombatSystem } from '../src/game/combat/CombatSystem';
+import { CombatSystem } from '../src/game/combat/CombatSystem';
 import type { HexPos } from '../src/game/grid/HexGrid';
 import { LESSONS, createLesson, type Lesson, type LessonState } from '../src/game/tutorial/lessons';
 import { t, type I18nKey } from '../src/i18n';
@@ -45,6 +45,21 @@ describe('lessons', () => {
 
   test('armor from one card alone is not enough', () => {
     expect(run(LESSONS.find((l) => l.id === 'armor')!, [play('CLC'), end]).at(-1)).toBe('failed');
+  });
+
+  test('stepping away does not help against an enemy that follows, and it starts far enough away to show its arrows', () => {
+    const lesson = LESSONS.find((l) => l.id === 'armor')!;
+    const start = createLesson(lesson).snapshot();
+    expect(start.grid.distance(start.player.position, start.enemy.position)).toBe(2);
+    expect(start.stepTargets.length).toBeGreaterThan(0);
+    for (const hex of start.stepTargets) expect(run(lesson, [step(hex.q, hex.r), end]).at(-1), JSON.stringify(hex)).toBe('failed');
+  });
+
+  test('cards that were not played stay in the hand, as the second lesson says', () => {
+    const c = new CombatSystem({ seed: 'hand' });
+    const before = c.snapshot().hand.map((card) => card.uid);
+    c.endTurn();
+    expect(c.snapshot().hand.map((card) => card.uid)).toEqual(expect.arrayContaining(before));
   });
 
   test('the passive of the module does not solve the lesson about its ability', () => {

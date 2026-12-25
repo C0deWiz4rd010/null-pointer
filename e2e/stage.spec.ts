@@ -111,3 +111,119 @@ test('defeat names the killer, a won run shows the deck', async ({ page }) => {
   await expect(page.locator('.last-blow')).toBeVisible();
   await expect(page.locator('.last-blow')).toContainText(/\d/);
 });
+
+test('looking at the lessons keeps what could still be taken back, and nothing in the fight is news again', async ({ page }) => {
+  await open(page, { settings: { fx: 'low', speed: 0, tutorialDone: true } });
+  await page.keyboard.press('1');
+  await expect(page.locator('.hand-grid .card')).toHaveCount(5);
+  await page.evaluate(() => {
+    const np = (window as unknown as { __np: Stage & { spoken: string[]; announcer: { say: (text: string) => void } } }).__np;
+    np.perform(() => np.combat.stepTo((np.combat.snapshot() as unknown as { stepTargets: Hex[] }).stepTargets[0]), 900, false);
+    Object.assign(np.combat.enemies[0], { hp: 1 });
+    np.render();
+    np.spoken = [];
+    const say = np.announcer.say.bind(np.announcer);
+    np.announcer.say = (text) => { np.spoken.push(text); say(text); };
+  });
+  await expect(page.locator('.undo-button')).toBeEnabled();
+  await page.keyboard.press('o');
+  await page.getByRole('button', { name: /tutorial/i }).click();
+  await page.locator('.tutorial-actions .leave').click();
+  await expect(page.locator('.undo-button')).toBeEnabled();
+  expect(await page.evaluate(() => (window as unknown as { __np: { spoken: string[] } }).__np.spoken.filter((s) => /destroyed|phase two|copied/.test(s)))).toEqual([]);
+});
+
+test('the last blow of a won fight runs in slow motion', async ({ page }) => {
+  await open(page, { settings: { fx: 'low', speed: 1, tutorialDone: true } });
+  await page.keyboard.press('1');
+  await expect(page.locator('.hand-grid .card')).toHaveCount(5);
+  await page.evaluate(() => {
+    const np = (window as unknown as { __np: Stage & { slowed: number; renderer: { effects: { slowMotion: (ms: number) => void } }; combat: { damageEnemy?: unknown } } }).__np;
+    np.slowed = 0;
+    const { effects } = np.renderer;
+    const real = effects.slowMotion.bind(effects);
+    effects.slowMotion = (ms) => { np.slowed += 1; real(ms); };
+    np.combat.enemies.forEach((e) => Object.assign(e, { hp: 1, armor: 0, position: e === np.combat.enemies[0] ? { q: 0, r: 1 } : (e as unknown as { position: Hex }).position, statuses: [{ kind: 'burn', value: 5, duration: 3 }] }));
+    np.render();
+  });
+  for (let i = 0; i < 3 && (await page.evaluate(() => (window as unknown as { __np: Stage }).__np.combat.snapshot().combatOutcome)) === 'ongoing'; i += 1) await page.evaluate(() => {
+    const np = (window as unknown as { __np: Stage }).__np;
+    np.perform(() => np.combat.endTurn(), 1800, true);
+  });
+  await expect(page.locator('.draft-screen, .draft-card').first()).toBeVisible();
+  expect(await page.evaluate(() => (window as unknown as { __np: { slowed: number } }).__np.slowed)).toBe(1);
+});
+
+test('a key that is still down does not end the entrance of a boss, and its red light goes with it', async ({ page }) => {
+  await open(page, { settings: { fx: 'low', speed: 0, tutorialDone: true } });
+  await page.keyboard.press('1');
+  await expect(page.locator('.hand-grid .card')).toHaveCount(5);
+  type Boss = Stage & { startBoss: () => void; beginCombat: () => void; entrance: { active: boolean }; renderer: { rage: number }; combat: { capture: () => { run: { plan: Array<{ nodes: Array<Record<string, unknown>> }>; floorIndex: number } }; load: (s: unknown) => void; startEncounter?: () => void } };
+  const entered = await page.evaluate(() => {
+    const np = (window as unknown as { __np: Boss }).__np;
+    const state = np.combat.capture();
+    const boss = state.run.plan.findIndex((f) => f.nodes.some((n) => n.type === 'boss'));
+    state.run.floorIndex = boss - 1;
+    state.run.plan[boss - 1].nodes.forEach((n) => { n.next = [0]; });
+    np.combat.load(state);
+    (np.combat as unknown as { enterNode: (i: number) => void }).enterNode(0);
+    np.beginCombat();
+    const held = () => document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', repeat: true, bubbles: true, cancelable: true }));
+    held();
+    const still = np.entrance.active;
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'x', bubbles: true, cancelable: true }));
+    return { still, after: np.entrance.active };
+  });
+  expect(entered).toEqual({ still: true, after: false });
+  await page.evaluate(() => {
+    const np = (window as unknown as { __np: Boss }).__np;
+    Object.assign(np.combat.enemies[0], { hp: 3, phaseTwo: true });
+    np.render();
+  });
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __np: Boss }).__np.renderer.rage)).toBeGreaterThan(0.5);
+  await page.evaluate(() => {
+    const np = (window as unknown as { __np: Boss }).__np;
+    np.perform(() => { np.combat.enemies.forEach((e) => { e.hp = 0; }); np.combat.endTurn(); }, 1800, true);
+  });
+  await expect(page.locator('.draft-card, .relic-card').first()).toBeVisible();
+  expect(await page.evaluate(() => (window as unknown as { __np: Boss }).__np.renderer.rage)).toBe(0);
+});
+
+test('Enter starts the chosen module even if nothing has the focus, but never on top of another control', async ({ page }) => {
+  await open(page, { settings: { fx: 'low', speed: 0, tutorialDone: true } });
+  await page.locator('.module-card').nth(1).focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.module-stage .module-name')).toHaveText('ext4.ko');
+  await expect(page.locator('.hand-grid .card')).toHaveCount(0);
+  await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.hand-grid .card')).not.toHaveCount(0);
+});
+
+for (const turned of [false, true]) test(`large letters: the note of a lesson leaves the board and its own buttons free${turned ? ', phone turned' : ''}`, async ({ page }, info) => {
+  test.skip(turned && info.project.name !== 'mobile', 'only phones are turned');
+  if (turned) await page.setViewportSize({ width: 740, height: 360 });
+  await open(page, { settings: { fx: 'low', speed: 0, textScale: 1.5, lang: 'de', tutorialDone: true } });
+  await page.evaluate(() => {
+    const np = (window as unknown as { __np: { startLessons: (then: null) => void } }).__np;
+    np.startLessons(null);
+  });
+  for (let index = 0; index < 6; index += 1) {
+    for (const state of ['playing', 'done']) {
+      await page.evaluate(([i, s]) => {
+        const np = (window as unknown as { __np: Stage & { lesson: { index: number; state: string }; enterLesson: () => void } }).__np;
+        np.lesson.index = Number(i);
+        np.enterLesson();
+        np.lesson.state = String(s);
+        np.render();
+      }, [index, state] as const);
+      const hidden = await page.evaluate(() => {
+        const note = document.querySelector('.tutorial-panel')!.getBoundingClientRect();
+        const inside = [...document.querySelectorAll('.tutorial-actions button')].every((b) => { const r = b.getBoundingClientRect(); return r.top >= note.top && r.bottom <= note.bottom && r.bottom <= innerHeight; });
+        const covered = ['.ability-button', '.end-turn', '.cpu-chip'].filter((name) => { const r = document.querySelector(name)!.getBoundingClientRect(); return r.left < note.right && r.right > note.left && r.top < note.bottom && r.bottom > note.top; });
+        return { inside, covered };
+      });
+      expect(hidden, `lesson ${index + 1}, ${state}`).toEqual({ inside: true, covered: [] });
+    }
+  }
+});

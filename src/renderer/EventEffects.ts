@@ -72,8 +72,12 @@ export class EventEffects {
     this.time = time;
   }
 
-  /** `landed` runs when the event can be seen: for a blow, when it arrives. Sounds hang on it. */
-  show(event: GameEvent, playerUid: string, landed: () => void = () => undefined): void {
+  /** `then` runs when the event can be seen: for a blow, when it arrives. Sounds hang on it. */
+  show(event: GameEvent, playerUid: string, then: () => void = () => undefined): void {
+    const landed = event.seq !== this.finale ? then : () => {
+      this.effects.slowMotion(FINALE_MS);
+      then();
+    };
     if (!this.snapshot || this.layout.radius === 0) { landed(); return; }
     if (event.type === 'hit') { this.hit(event, playerUid, landed); return; }
     if (event.type === 'status') { this.status(event, landed); return; }
@@ -110,7 +114,6 @@ export class EventEffects {
       case 'board': this.board(event); break;
     }
     const target = 'target' in event ? this.figures.find(event.target) : undefined;
-    if (target && event.seq === this.finale) this.figures.whenHit(target, () => this.effects.slowMotion(FINALE_MS));
     if (target) this.figures.whenHit(target, landed);
     else landed();
   }

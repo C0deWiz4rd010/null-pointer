@@ -1,7 +1,11 @@
 // @vitest-environment jsdom
 import { describe, expect, test, vi } from 'vitest';
-import { BESTIARY, movesOf } from '../src/game/combat/bestiary';
+import { BESTIARY, movesOf, usual } from '../src/game/combat/bestiary';
+import { CombatSystem } from '../src/game/combat/CombatSystem';
+import { ENCOUNTERS } from '../src/game/data/encounters';
 import { ENEMIES, MINIONS } from '../src/game/combat/enemies';
+import { enemyDamage } from '../src/game/combat/enemyPlans';
+import { ACT_SCALE, TIER_SCALE } from '../src/game/run/RunPlan';
 import { t, type I18nKey } from '../src/i18n';
 import { buildBestiary, firstPage } from '../src/ui/screens/bestiary';
 
@@ -20,6 +24,49 @@ describe('bestiary', () => {
     }
     expect(movesOf('cron-d', false).map((m) => m.plan.label)).toEqual(expect.arrayContaining(['HOURLY', 'SCHEDULED_TASK']));
     expect(movesOf('fork-bomb', false).map((m) => m.plan.label)).toEqual(expect.arrayContaining(['DETONATE', 'FORK']));
+  });
+
+  test('names the HP and the damage of a real fight in the act where the enemy first appears', () => {
+    for (const encounter of ENCOUNTERS) {
+      const [leader] = encounter.members;
+      const { act, hp } = usual(leader.id);
+      if (encounter.acts[0] !== act || leader.hp !== undefined || leader.dmg !== undefined) continue;
+      const c = new CombatSystem({ seed: 'man' });
+      const state = c.capture();
+      const floor = state.run.plan.findIndex((f) => f.act === act && f.actFloor > 0);
+      state.run.floorIndex = floor - 1;
+      state.run.plan[floor].nodes = [{ ...state.run.plan[floor].nodes[0], type: encounter.tier === 'normal' ? 'fight' : encounter.tier, enemyId: leader.id, encounterId: encounter.id }];
+      state.run.plan[floor - 1].nodes.forEach((n) => { (n as { next?: number[] }).next = [0]; });
+      c.load(state);
+      c.enterNode(0);
+      const snap = c.snapshot();
+      expect(snap.enemies[0].id).toBe(leader.id);
+      expect(hp, leader.id).toBe(snap.enemies[0].maxHp);
+      const intent = snap.intents.find((i) => i.uid === snap.enemies[0].uid)!;
+      const damage = (steps: readonly { type: string; damage?: number }[]) => steps.find((s) => s.type === 'attack')?.damage;
+      const move = movesOf(leader.id, false).find((m) => m.plan.label === intent.label);
+      if (move && damage(intent.steps) !== undefined) expect(damage(move.plan.steps), `${leader.id} ${intent.label}`).toBe(damage(intent.steps));
+    }
+    expect(usual('systemd').act).toBe(1);
+    expect(usual('kernel-panic').act).toBe(2);
+  });
+
+  test('small enemies have a second phase as well', () => {
+    const el = buildBestiary({ seen: ['proc-leak'], chosen: 'proc-leak' }, { choose: () => undefined, close: () => undefined });
+    expect(el.querySelectorAll('.beast-moves')).toHaveLength(2);
+    const [first, second] = [...el.querySelectorAll('.beast-moves')].map((list) => Number(/\d+/.exec(list.querySelector('span')!.textContent!)![0]));
+    expect(second).toBeGreaterThan(first);
+  });
+
+  test('its close button names its own key', () => {
+    const el = buildBestiary({ seen: [], chosen: 'cron-d' }, { choose: () => undefined, close: () => undefined });
+    expect(el.querySelector('.deck-viewer-header kbd')?.textContent).toMatch(/^B/);
+  });
+
+  test('a growing blow is followed up to its limit', () => {
+    const most = (phase: boolean) => movesOf('kernel-panic', phase).find((m) => m.plan.label === 'ESCALATE')!.most;
+    expect(most(false)).toBe(enemyDamage(14, false, ACT_SCALE[2].dmg * TIER_SCALE.boss.dmg));
+    expect(most(true)).toBe(enemyDamage(22, false, ACT_SCALE[2].dmg * TIER_SCALE.boss.dmg));
   });
 
   test('a blow that grows from round to round shows how far', () => {

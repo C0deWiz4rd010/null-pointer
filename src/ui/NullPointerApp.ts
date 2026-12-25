@@ -7,8 +7,7 @@ import { CombatSystem, blastRadius, type CardPreview, type CombatSnapshot, type 
 import type { DeckCard, EngineState, EventOutcome } from '../game/combat/state';
 import { MODULES, type ModuleDefinition } from '../game/run/modules';
 import { RULES_VERSION } from '../game/run/rules';
-import { cardById } from '../game/cards/cardById';
-import type { CardDefinition, StatusKind } from '../game/cards/types';
+import type { CardDefinition } from '../game/cards/types';
 import type { GameEvent as CombatEvent } from '../game/combat/events';
 import { CACHE_EVENT, GAME_EVENTS, cardPickOf, type CardPick, type EventChoice, type GameEvent } from '../game/data/events';
 import {
@@ -75,6 +74,8 @@ interface LessonRun {
   back: AppState;
   /** What the player wanted to do before it. */
   then: (() => void) | null;
+  /** What could still be taken back in the run. */
+  undo: EngineState[];
 }
 
 export class NullPointerApp {
@@ -120,7 +121,7 @@ export class NullPointerApp {
   private deafUntil = 0;
   /** Module on the stage of the first screen, and the open page of the bestiary. */
   private chosenModule = '';
-  private beast = '';
+  private beast: string | null = null;
   private ascensionLevel = 0;
   private seedText = '';
   /** Seed from a shared challenge link, shown as a banner on the module screen. */
@@ -303,6 +304,12 @@ export class NullPointerApp {
     this.prevPlayerHp = this.combat.snapshot().player.hp;
   }
 
+  /** Takes the enemies as they are: nothing about them is news. */
+  private knowEnemies({ enemies }: Pick<CombatSnapshot, 'enemies'>): void {
+    this.prevEnemyHps = new Map(enemies.map((e) => [e.uid, e.hp]));
+    this.prevEnemyPhaseTwo = new Set(enemies.filter((e) => e.phaseTwo).map((e) => e.uid));
+  }
+
   /** A click on a module: unlock it, or start a run. Both ask first if something would be lost. */
   private pickModule(mod: ModuleDefinition): void {
     // Clicks during loading queue up; the first one counts.
@@ -479,7 +486,7 @@ export class NullPointerApp {
 
   /** Plays the lessons, then goes on with `then` or back to where the player was. */
   private startLessons(then: (() => void) | null): void {
-    this.lesson = { index: 0, state: 'playing', back: this.lesson?.back ?? this.appState, then: then ?? this.lesson?.then ?? null };
+    this.lesson = { index: 0, state: 'playing', back: this.lesson?.back ?? this.appState, then: then ?? this.lesson?.then ?? null, undo: this.lesson?.undo ?? this.undoStack };
     this.enterLesson();
   }
 
@@ -508,6 +515,7 @@ export class NullPointerApp {
     if (completed) this.announcer.say(t('say.tutorialDone'));
     this.appState = lesson.back;
     this.swapFight(this.run);
+    this.undoStack = lesson.undo;
     if (lesson.then) lesson.then();
     else this.render();
   }
@@ -521,7 +529,9 @@ export class NullPointerApp {
     this.aimingAbility = false;
     this.clearAim();
     this.resetCombatTracking();
-    this.prevRound = combat.snapshot().round;
+    const snap = combat.snapshot();
+    this.prevRound = snap.round;
+    this.knowEnemies(snap);
     this.topInset = 0;
     this.setLogOpen(false);
     this.renderer.resetFight();
@@ -621,7 +631,7 @@ export class NullPointerApp {
     this.shownIntents = skipOnly ? intents : this.combat.snapshot().intents;
     this.playFocus = rememberFocus(this.rebuiltParts());
     const speed = this.meta.settings.speed ?? 1;
-    const beats = buildTimeline(events, limit, speed);
+    const beats = buildTimeline(events, limit, speed, this.currentFxLevel() !== 'off');
     this.renderer.beginEvents(events, speed);
     this.shown = shown;
     this.skipOnly = skipOnly;
@@ -661,7 +671,8 @@ export class NullPointerApp {
   private attachSkip(): void {
     const skip = (e: Event) => {
       if (this.entrance.active) {
-        this.entrance.end();
+        // The key that chose the boss is often still down.
+        if (!(e instanceof KeyboardEvent && e.repeat)) this.entrance.end();
         e.preventDefault();
         e.stopImmediatePropagation();
         return true;
@@ -759,8 +770,7 @@ export class NullPointerApp {
     this.combat.load(state);
     const { player, enemies } = this.combat.snapshot();
     this.prevPlayerHp = player.hp;
-    this.prevEnemyHps = new Map(enemies.map((e) => [e.uid, e.hp]));
-    this.prevEnemyPhaseTwo = new Set(enemies.filter((e) => e.phaseTwo).map((e) => e.uid));
+    this.knowEnemies({ enemies });
     this.clearAim();
     soundSystem.play('uiBack');
     this.announcer.say(t('say.undone'));
@@ -1148,8 +1158,7 @@ export class NullPointerApp {
     } else if (kind === 'help') {
       panel = buildHelp(() => this.closeModal());
     } else if (kind === 'bestiary') {
-      if (!this.beast) this.beast = firstPage(this.meta.seen);
-      panel = buildBestiary({ seen: this.meta.seen, chosen: this.beast }, {
+      panel = buildBestiary({ seen: this.meta.seen, chosen: this.beast ?? firstPage(this.meta.seen) }, {
         choose: (id) => { this.showBeast(id); },
         close: () => this.closeModal(),
       });
@@ -1196,8 +1205,9 @@ export class NullPointerApp {
   private showBeast(id: string): void {
     this.beast = id;
     this.openModal('bestiary');
-    // On a phone the page lies below the list.
-    this.modalOverlay.querySelector('.beast-open')?.scrollIntoView({ block: 'nearest' });
+    // On a phone the page lies below the list; elsewhere the list has to stay in view.
+    const page = this.modalOverlay.querySelector('.beast-open');
+    if (page && page.getBoundingClientRect().top > window.innerHeight * 0.55) page.scrollIntoView({ block: 'nearest' });
   }
 
   private askConfirm(view: ConfirmView): void {
@@ -1258,7 +1268,8 @@ export class NullPointerApp {
     const ctx: KeyContext = {
       state: this.appState,
       modal: this.modal,
-      screenKeys: new Set(Object.keys(this.screenKeys)),
+      // Enter belongs to the control that has the focus, if there is one.
+      screenKeys: new Set(Object.keys(this.screenKeys).filter((key) => key !== 'enter' || !(target instanceof Element && target.closest('button, a, input, select, textarea')))),
       logOpen: this.logOpen,
       hasSelection: this.aimingAbility || this.combat.snapshot().selectedUid !== null,
       hasCursor: this.hasCursor && document.activeElement === document.body,
@@ -1324,15 +1335,7 @@ export class NullPointerApp {
     for (const event of events) {
       if (event.type === 'action') action = event.label;
       if (event.type !== 'hit' || event.target !== snap.player.uid || event.net <= 0) continue;
-      const { kind, id } = event.cause;
-      const enemy = kind === 'enemy' ? templateOf(id) : null;
-      const source = enemy ? t('end.byEnemy', { name: enemy.name, action })
-        : kind === 'status' ? statusName(id as StatusKind)
-        : kind === 'field' ? t('end.byField', { address: id })
-        : kind === 'relic' ? snap.relics.find((r) => r.id === id)?.name ?? id
-        : kind === 'card' ? cardById(id).name
-        : t('end.byFall');
-      blow = { enemyId: enemy?.id ?? null, source, damage: event.net };
+      blow = { cause: event.cause, action, damage: event.net };
     }
     return blow;
   }

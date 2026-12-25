@@ -39,6 +39,11 @@ describe('buildTimeline', () => {
     expect(last(events, 0)).toBe(0);
   });
 
+  test('without effects there is no slow motion to wait for', () => {
+    const events = [hit('e1'), ev({ type: 'end', outcome: 'victory' }, null)];
+    expect(total(buildTimeline(events, 5000, 1, false))).toBe(total(buildTimeline(events, 5000, 1)) - VICTORY_MS);
+  });
+
   test('silent events share a beat with their neighbour', () => {
     const beats = buildTimeline([cpu(), hit('p'), cpu(), hit('p', 1)], 5000);
     expect(beats.map((b) => b.events.map((e) => e.type))).toEqual([['cpu', 'hit', 'cpu'], ['hit']]);

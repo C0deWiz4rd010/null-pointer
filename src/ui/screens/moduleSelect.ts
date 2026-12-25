@@ -101,7 +101,7 @@ function moduleStage(mod: ModuleDefinition, view: ModuleSelectView, actions: Mod
         disabled: !unlocked && !affordable,
         dataset: { autofocus: view.savedRun ? undefined : '1' },
         on: { click: () => actions.pick(mod) },
-      }, !unlocked && icon('lock'), ...withKeys(unlocked ? t('ms.start', { name: mod.name }) : t(affordable ? 'ms.unlock' : 'ms.unlockShort', { cost, bounty: view.meta.bounty })))));
+      }, !unlocked && icon('lock'), ...withKeys(unlocked ? t('ms.start', { name: mod.name }) + (view.savedRun ? '' : ' [Enter]') : t(affordable ? 'ms.unlock' : 'ms.unlockShort', { cost, bounty: view.meta.bounty })))));
 }
 
 function ascensionPicker(view: ModuleSelectView, actions: ModuleSelectActions): HTMLElement {
@@ -186,6 +186,7 @@ export function buildModuleSelect(view: ModuleSelectView, actions: ModuleSelectA
     b: actions.openBestiary,
   };
   if (savedRun) keys.c = actions.continueRun;
+  else if (isModuleUnlocked(meta, chosen.id)) keys.enter = () => actions.pick(chosen);
   MODULES.forEach((mod, i) => { keys[String(i + 1)] = () => choose(mod, view, actions); });
   return { el, keys };
 }

@@ -194,6 +194,7 @@ export class PixiRenderer {
     this.effects.clear();
     this.figures.snap();
     this.tiles.settle();
+    this.light(this.raging() ? 1 : 0);
   }
 
   /** Takes the figures of the last fight off the board; the next ones arrive as new. */
@@ -291,7 +292,7 @@ export class PixiRenderer {
     this.effects.pace = pace;
     this.events.fizzles = events.some((e) => e.type === 'fizzle');
     const won = events.some((e) => e.type === 'end' && e.outcome === 'victory');
-    this.events.finale = won ? events.reduce<number | null>((last, e) => (e.type === 'death' ? e.seq : last), null) : null;
+    this.events.finale = won ? finalBlow(events) : null;
   }
 
   // ── Scene ──────────────────────────────────────────────────────────────────
@@ -399,6 +400,14 @@ export class PixiRenderer {
       g.endFill();
     }
   }
+}
+
+/** The hit that felled the last enemy. Its figure is gone by the time the death itself is shown. */
+export function finalBlow(events: readonly GameEvent[]): number | null {
+  const death = events.filter((e) => e.type === 'death').at(-1);
+  if (!death) return null;
+  const blow = events.filter((e) => e.type === 'hit' && e.seq < death.seq && 'target' in death && e.target === death.target).at(-1);
+  return (blow ?? death).seq;
 }
 
 /** How long the board takes to turn red, in seconds. */

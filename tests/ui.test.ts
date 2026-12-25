@@ -584,7 +584,7 @@ describe('screens', () => {
     const c = run();
     const again = vi.fn();
     const screen = buildGameOver({
-      stats: c.snapshot().runStats, cleared: 3, maxFloors: 12, moduleId: 'netfilter', seed: 'my-seed', shareUrl: 'http://x/?seed=my-seed', bounty: 12, outcome: null, newAscension: null, deck: [], relics: [], lastBlow: { enemyId: 'cron-d', source: 'cron.d', damage: 9 },
+      stats: c.snapshot().runStats, cleared: 3, maxFloors: 12, moduleId: 'netfilter', seed: 'my-seed', shareUrl: 'http://x/?seed=my-seed', bounty: 12, outcome: null, newAscension: null, deck: [], relics: [], lastBlow: { cause: { kind: 'enemy', id: 'cron-d' }, action: 'HOURLY', damage: 9 },
     }, again);
     expect(screen.el.querySelector('.last-blow')?.textContent).toMatch(/cron\.d.*9|9.*cron\.d/);
     expect(screen.el.textContent).toContain('Seed my-seed');

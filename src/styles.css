@@ -908,8 +908,10 @@ button.draft-card:hover, button.draft-card:focus-visible { transform: translateY
 /* A note stuck to the board */
 .tutorial-panel {
   position: fixed;
-  left: 22px;
+  right: 22px;
   bottom: 222px;
+  display: flex;
+  flex-direction: column;
   z-index: var(--z-tutorial);
   width: 316px;
   padding: 18px 18px 16px;
@@ -924,7 +926,10 @@ button.draft-card:hover, button.draft-card:focus-visible { transform: translateY
 .tutorial-count { display: flex; align-items: center; justify-content: space-between; font: 600 0.95rem/1 var(--title); color: var(--ink-soft); }
 .tutorial-count .icon { font-size: 1.3rem; color: var(--ink); }
 .tutorial-title { margin: 6px 0 4px; font: 800 1.5rem/1.05 var(--title); }
-.tutorial-body { margin-bottom: 14px; font-size: 0.97rem; line-height: 1.42; }
+/* With large letters the text scrolls, the buttons never leave the note. */
+.tutorial-body { min-height: 2.8em; margin-bottom: 14px; overflow-y: auto; font-size: 0.97rem; line-height: 1.42; }
+.tutorial-body.has-more { mask-image: linear-gradient(#000 calc(100% - 2em), rgba(0, 0, 0, 0.15)); }
+.tutorial-count, .tutorial-title, .tutorial-actions { flex: none; }
 .tutorial-actions { display: flex; justify-content: space-between; gap: 10px; }
 .tutorial-actions .action-button { font-size: 0.98rem; }
 /* A lesson is not a floor of a run. */
@@ -1114,7 +1119,10 @@ button[data-gloss], button[data-tip], button [data-gloss] { cursor: pointer; }
   .setting-row-check { grid-template-columns: 28px minmax(0, 1fr); }
   .segmented { grid-column: 1 / -1; }
   .help-table td:first-child { white-space: normal; padding-right: 12px; }
-  .tutorial-panel { left: 12px; right: 12px; bottom: auto; top: 50px; width: auto; transform: none; padding: 12px 14px; }
+  .tutorial-panel { left: 12px; right: 12px; bottom: auto; top: 50px; width: auto; max-height: 36dvh; transform: none; padding: 10px 14px; }
+  .tutorial-count { position: absolute; right: 14px; top: 14px; font-size: min(0.86rem, 16px); }
+  .tutorial-title { margin-top: 0; padding-right: 100px; font-size: 1.3rem; }
+  .tutorial-actions .action-button { padding-block: 9px; font-size: min(0.98rem, 17px); }
   .tutorial-body { margin-bottom: 10px; font-size: 0.92rem; }
   .combat-toast { inset-block-start: 34%; }
 }
@@ -1289,12 +1297,13 @@ button[data-gloss], button[data-tip], button [data-gloss] { cursor: pointer; }
   .hand-grid .card:is(:hover, :focus-visible, .selected) .card-foot { display: grid; font-size: 0.72rem; }
   .is-playing .hand-grid { transform: translateY(14px); }
   /* Over the player's plate: the board shows the HP as well, and nothing of it may be hidden. */
-  .tutorial-panel { left: 6px; right: auto; top: 6px; bottom: auto; width: 226px; max-height: calc(100vh - 106px); overflow-y: auto; transform: none; padding: 9px 11px; }
+  .tutorial-panel { left: 6px; right: auto; top: 6px; bottom: auto; width: 226px; max-height: calc(100vh - 106px - var(--more) * 40px); transform: none; padding: 9px 11px; }
   .tutorial-panel::before { display: none; }
-  .tutorial-title { margin: 3px 0; font-size: 1.15rem; }
+  .tutorial-count { position: static; font-size: min(0.8rem, 14px); }
+  .tutorial-title { margin: 3px 0; padding: 0; font-size: min(1.15rem, 21px); }
   .tutorial-body { margin-bottom: 8px; font-size: 0.8rem; line-height: 1.28; }
   .tutorial-actions { gap: 6px; }
-  .tutorial-actions .action-button { flex: 1; padding: 7px 6px; font-size: 0.84rem; line-height: 1.1; }
+  .tutorial-actions .action-button { flex: 1; min-height: 0; padding: 6px; font-size: min(0.84rem, 15px); line-height: 1.1; }
   .round-banner { top: 16%; }
 }
 

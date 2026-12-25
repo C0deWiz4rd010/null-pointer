@@ -1,4 +1,4 @@
-import { BESTIARY, movesOf, type EnemyMove } from '../../game/combat/bestiary';
+import { BESTIARY, movesOf, usual, type EnemyMove } from '../../game/combat/bestiary';
 import type { EnemyTemplate } from '../../game/combat/enemies';
 import { t, type I18nKey } from '../../i18n';
 import { enemyText } from '../../i18n/content';
@@ -34,7 +34,7 @@ function moveRow({ plan, most }: EnemyMove): HTMLElement {
 }
 
 function page(enemy: EnemyTemplate): HTMLElement {
-  const second = enemy.behavior === 'minion' ? null : movesOf(enemy.id, true);
+  const { act, hp } = usual(enemy.id);
   const phase = (title: I18nKey, moves: EnemyMove[]) => [h('h4', { text: t(title) }), h('ul', { class: 'beast-moves' }, ...moves.map(moveRow))];
   return h('article', { class: 'beast-page printout', aria: { live: 'polite' } },
     h('div', { class: 'event-prompt', text: `$ man ${enemy.name}` }),
@@ -42,12 +42,12 @@ function page(enemy: EnemyTemplate): HTMLElement {
     h('div', { class: 'beast-facts' },
       h('span', { text: enemyText(enemy.id, { archetype: enemy.archetype, intro: '' }).archetype }),
       h('span', { text: t(`best.${enemy.tier}` as I18nKey) }),
-      h('span', null, icon('hp'), String(enemy.hp)),
+      h('span', null, icon('hp'), String(hp)),
       h('span', null, icon('cpu'), String(enemy.cpu))),
     h('p', { class: 'event-body', text: t(`man.${enemy.id}` as I18nKey) }),
-    ...phase(second ? 'best.phase1' : 'best.moves', movesOf(enemy.id, false)),
-    ...(second ? phase('best.phase2', second) : []),
-    h('p', { class: 'beast-note', text: t('best.note') }));
+    ...phase('best.phase1', movesOf(enemy.id, false)),
+    ...phase('best.phase2', movesOf(enemy.id, true)),
+    h('p', { class: 'beast-note', text: t('best.note', { n: act + 1 }) }));
 }
 
 /** Every enemy with its moves. Those the player has not met are only shadows. */
@@ -59,7 +59,7 @@ export function buildBestiary(view: BestiaryView, actions: BestiaryActions): HTM
       h('div', null,
         h('div', { class: 'outcome-tag', text: t('best.met', { n: BESTIARY.filter((e) => known(e.id)).length, total: BESTIARY.length }) }),
         h('h2', { class: 'deck-viewer-title', id: 'modal-title', text: t('best.title') })),
-      h('button', { class: 'action-button', type: 'button', on: { click: actions.close } }, ...withKeys(t('deck.close')))),
+      h('button', { class: 'action-button', type: 'button', on: { click: actions.close } }, ...withKeys(t('best.close')))),
     h('div', { class: 'beast-list' }, ...BESTIARY.map((e) => h('button', {
       class: `beast${known(e.id) ? '' : ' is-unknown'}`,
       type: 'button',
