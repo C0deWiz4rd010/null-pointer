@@ -30,9 +30,9 @@ if (moduleArg) {
   for (const bot of bots) {
     const rows = MODULES.map((m) => results.get(`${bot}:${m.id}`)!);
     console.log(`\n${bot === 'greedy' ? 'Einfacher Bot (ignoriert das Brett)' : 'Positions-Bot'}\n`);
-    console.log('| Modul | Siegquote | Kämpfe geschafft | Runden/Kampf | HP-Verlust/Kampf | ausgewichen |');
-    console.log('|---|---|---|---|---|---|');
-    for (const r of rows) console.log(`| ${r.moduleId} | ${pct(r.winRate)} | ${r.avgCleared.toFixed(2)} | ${r.avgRounds.toFixed(2)} | ${r.avgHpLostPerFight.toFixed(1)} | ${pct(r.dodged)} |`);
+    console.log('| Modul | Siegquote | Kämpfe geschafft | Runden/Kampf | HP-Verlust/Kampf | ausgewichen | Hand ganz spielbar | ohne Ergebnis |');
+    console.log('|---|---|---|---|---|---|---|---|');
+    for (const r of rows) console.log(`| ${r.moduleId} | ${pct(r.winRate)} | ${r.avgCleared.toFixed(2)} | ${r.avgRounds.toFixed(2)} | ${r.avgHpLostPerFight.toFixed(1)} | ${pct(r.dodged)} | ${pct(r.fullHands)} | ${pct(r.stalled)} |`);
     console.log(`\nMittlere Siegquote ${pct(rows.reduce((s, r) => s + r.winRate, 0) / rows.length)}`);
   }
   console.log(`\n${runs} Läufe je Modul, ${((performance.now() - started) / 1000).toFixed(1)} s.`);

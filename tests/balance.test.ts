@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
-import { simulateAll } from '../src/game/sim/simulate';
+import { MODULES } from '../src/game/run/modules';
+import { simulateAll, simulateModule } from '../src/game/sim/simulate';
 
 /**
  * Guard rails for the greedy bot in src/game/sim/simulate.ts. The bot plays worse than a human,
@@ -16,8 +17,17 @@ describe('balance simulation (greedy bot)', () => {
     expect(s.avgRounds).toBeLessThanOrEqual(14);
   });
 
-  test('the full run can be won across the module roster', () => {
-    const avgWin = summaries.reduce((sum, s) => sum + s.winRate, 0) / summaries.length;
-    expect(avgWin).toBeGreaterThanOrEqual(0.05);
+  test('a hand is a choice: most of them cost more than the round gives', () => {
+    for (const s of summaries) expect(s.fullHands, s.moduleId).toBeLessThanOrEqual(0.5);
   });
+});
+
+/** The bot that uses the board. `npm run bot` measures it properly; this only catches a run nobody can win or lose. */
+describe('balance simulation (position bot)', () => {
+  test('whoever uses the board wins some runs, and not all of them', () => {
+    const summaries = MODULES.map((m) => simulateModule(m.id, 3, 'position'));
+    const avgWin = summaries.reduce((sum, s) => sum + s.winRate, 0) / summaries.length;
+    expect(avgWin).toBeGreaterThanOrEqual(0.3);
+    expect(avgWin).toBeLessThan(1);
+  }, 60_000);
 });

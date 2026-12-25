@@ -11,8 +11,8 @@ describe('card upgrades', () => {
     const up = upgradeCard(mov);
     expect(up.id).toBe('OP-001+');
     expect(up.name).toBe('MOV+');
-    expect(up.effects[0].value).toBe(5);
-    expect(up.description).toContain('5');
+    expect(up.effects[0].value).toBe(8);
+    expect(up.description).toContain('8');
     expect(up.description).not.toBe(mov.description);
   });
 

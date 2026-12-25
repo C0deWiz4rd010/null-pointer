@@ -45,7 +45,7 @@ export const ABILITIES: Record<string, Ability> = {
   },
   wireguard: {
     name: 'wg-quick up',
-    cost: 1,
+    cost: 2,
     limit: 'round',
     aim: 'enemy',
     range: 3,
@@ -53,7 +53,7 @@ export const ABILITIES: Record<string, Ability> = {
   },
   bpf: {
     name: 'verifier retry',
-    cost: 1,
+    cost: 0,
     limit: 'round',
     aim: null,
     range: 0,

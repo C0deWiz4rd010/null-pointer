@@ -1,4 +1,5 @@
 import type { StatusKind } from '../cards/types';
+import { burnTicks } from './burn';
 import { hexCone, hexLine, hexRows, sameHex, type HexGrid, type HexPos } from '../grid/HexGrid';
 import { findMinion, templateOf, type AttackShape, type EnemyAction, type EnemyTemplate } from './enemies';
 import type { FighterState } from './state';
@@ -77,7 +78,7 @@ export interface PlanContext {
 
 const has = (f: FighterState, kind: StatusKind): boolean => f.statuses.some((s) => s.kind === kind);
 
-const status = (kind: StatusKind, value: number, duration: number): PlanStep => ({ type: 'status', status: kind, value, duration });
+const status = (kind: StatusKind, value: number, duration = kind === 'burn' ? burnTicks(value) : 1): PlanStep => ({ type: 'status', status: kind, value, duration });
 
 /** Steps that need the player to be hit. */
 export const isHostile = (step: PlanStep): boolean => ['attack', 'status', 'sweep', 'discard'].includes(step.type);
@@ -165,7 +166,7 @@ function planCollector(ctx: PlanContext): EnemyPlan {
     ], { cpu: 5, aim: locked(ctx, p2 ? 'cross' : 'row') });
   }
   if (distance(ctx) > 3) return approach(ctx);
-  return plan(ctx, 'CORRUPT', [{ type: 'attack', damage: ctx.damage(4, 1, false), hits: 1 }, status('burn', p2 ? 3 : 2, 2)], { cpu: 2, aim: chase(2) });
+  return plan(ctx, 'CORRUPT', [{ type: 'attack', damage: ctx.damage(4, 1, false), hits: 1 }, status('burn', p2 ? 4 : 3)], { cpu: 3, aim: chase(2) });
 }
 
 /** kernel.panic: hits harder every round; every other time it hits everything around it instead. */
@@ -176,7 +177,7 @@ function planPanicker(ctx: PlanContext): EnemyPlan {
   if (round % 2 === 0 && distance(ctx) === 1) {
     return plan(ctx, 'STACK_DUMP', [{ type: 'attack', damage: ctx.damage(base, 1, true), hits: 1 }], { cpu: 5, aim: locked(ctx, 'ring') });
   }
-  return plan(ctx, 'ESCALATE', [{ type: 'attack', damage: ctx.damage(base, 1, false), hits: 1 }, ...(p2 ? [status('burn', 2, 2)] : [])], { cpu: 5, aim: chase(1) });
+  return plan(ctx, 'ESCALATE', [{ type: 'attack', damage: ctx.damage(base, 1, false), hits: 1 }, ...(p2 ? [status('burn', 3)] : [])], { cpu: 5, aim: chase(1) });
 }
 
 // ── Enemies with an action list ───────────────────────────────────────────────
@@ -250,6 +251,11 @@ export function settlePlan(fixed: EnemyPlan, enemy: FighterState, player: Fighte
     return { type: 'attack', damage: Math.round(damage * damageMul), hits: s.hits };
   });
   return { ...fixed, steps, starved, cpu: starved ? 0 : fixed.cpu };
+}
+
+/** How much CPU has to be drained to weaken this settled plan. 0: nothing to weaken, or weak already. */
+export function drainNeeded(plan: Pick<EnemyPlan, 'cpu' | 'starved'>, enemy: Pick<FighterState, 'cpu'>): number {
+  return plan.cpu > 0 && !plan.starved ? enemy.cpu - plan.cpu + 1 : 0;
 }
 
 /** The plan of an enemy whose turn is skipped. */
