@@ -60,6 +60,7 @@
 - **Cards can be pulled onto the board** with mouse or finger: onto the target, or anywhere for cards without one.
 - **A board for every act:** green Userland, violet Heap, black and red Ring 0.
 - **Install it as an app** from the start screen, on phones and computers. It plays offline, and a new version is one tap away.
+- Fix: right after an update the browser could show the old page for ten minutes, whose files are gone from the server.
 - Fix: a double click could reach through to the next screen and take a card or choose a way nobody had seen.
 - Development: the browser tests run on the production build, compare pictures and check offline play, contrast and keyboard
   access. A size budget guards what players have to load.
