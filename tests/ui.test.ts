@@ -130,7 +130,8 @@ describe('keyboard routing', () => {
 
   test('combat: cards, end turn, deck and cancel', () => {
     expect(resolveKey({ key: '3' }, ctx())).toEqual({ type: 'card', index: 2 });
-    expect(resolveKey({ key: '7' }, ctx()).type).toBe('none');
+    expect(resolveKey({ key: '7' }, ctx())).toEqual({ type: 'card', index: 6 });
+    expect(resolveKey({ key: '0' }, ctx())).toEqual({ type: 'card', index: 9 });
     expect(resolveKey({ key: 'E' }, ctx())).toEqual({ type: 'endTurn' });
     expect(resolveKey({ key: 'd' }, ctx())).toEqual({ type: 'deck' });
     expect(resolveKey({ key: 'Escape' }, ctx()).type).toBe('none');
@@ -240,7 +241,7 @@ describe('card face', () => {
     const up = buildCard({ card: cardById('OP-001+') });
     expect(up.classList.contains('is-upgraded')).toBe(true);
     const ex = buildCard({ card: cardById('SC-030') });
-    expect(ex.querySelector('.exhaust-badge')).not.toBeNull();
+    expect(ex.querySelector('.fate-badge.is-exhaust')).not.toBeNull();
   });
 });
 

@@ -96,7 +96,13 @@ export class EventEffects {
         this.effects.shake(7);
       }); break;
       case 'field': this.over(event.target, (view, r) => this.effects.ring(this.foot(view), GLOW[event.address] ?? COLOR.silk, r, 0.7)); break;
-      case 'drops': this.changed(event.drops.filter((drop) => !this.snapshot?.drops.some((old) => sameHex(old, drop))), COLOR.mint); break;
+      case 'drops': {
+        const before = this.snapshot?.drops ?? [];
+        this.changed(event.drops.filter((drop) => !before.some((old) => sameHex(old, drop))), COLOR.mint);
+        // Rules that a card sets off go up where they lie.
+        if (event.cause.kind === 'card') this.goOff(before.filter((old) => !event.drops.some((drop) => sameHex(old, drop))));
+        break;
+      }
       case 'board': this.board(event); break;
     }
     const target = 'target' in event ? this.figures.find(event.target) : undefined;
@@ -156,6 +162,14 @@ export class EventEffects {
     if (!attacker || !target) return;
     this.figures.lunge(attacker, this.foot(target));
     this.strikes.strike({ form: event.how === 'pull' ? 'chain' : 'shove', from: this.chest(attacker), to: this.chest(target), r: this.layout.radius, colour: event.how === 'pull' ? COLOR.gold : COLOR.mint, index: 0, follow: () => this.figures.chest(target, target.at) }, () => undefined);
+  }
+
+  private goOff(cells: readonly HexPos[]): void {
+    for (const cell of cells) {
+      const at = axialToPixel(cell, this.layout);
+      this.effects.ring(at, STATUS_COLOR.burn, this.layout.radius, 1.8);
+      this.effects.burst(at, COLOR.amber, 14, 190);
+    }
   }
 
   // ── Blows ──────────────────────────────────────────────────────────────────

@@ -73,6 +73,8 @@ export interface RunState {
   currentNode: MapNode;
   cycles: number;
   draftRerolls: number;
+  /** Module card of the last reward: the next one offers another. */
+  lastOffer: string | null;
   removalsThisRun: number;
   bonusMaxHp: number;
   /** HP to carry into the next combat (set by inter-combat events / rest nodes). */
@@ -119,6 +121,8 @@ export interface CombatState {
   drawPile: DeckCard[];
   discardPile: DeckCard[];
   hand: DeckCard[];
+  /** Services that run until the fight ends, oldest first. */
+  heap: DeckCard[];
   selectedUid: string | null;
   enemySkipTurns: number;
   /** True right after a skipped enemy turn: the next skip attempt fizzles (no permanent lock-out). */
@@ -127,6 +131,10 @@ export interface CombatState {
   pendingTriggers: DamageTrigger[];
   firstCardThisRound: boolean;
   cardsPlayedThisTurn: number;
+  /** Copies played this round: they are not reshuffled before the next one, so no turn goes on for ever. */
+  playedUids: string[];
+  /** Kills `oom_killer` still has to pay for, once the next round has begun; null during the player's turn. */
+  owed: number | null;
   /** The free step of this round is taken; more steps cost CPU. */
   stepUsed: boolean;
   /** Special hexes that already acted on the player this round. */
@@ -188,6 +196,7 @@ export function cloneCombat(combat: CombatState): CombatState {
     drawPile: [...combat.drawPile],
     discardPile: [...combat.discardPile],
     hand: [...combat.hand],
+    heap: [...combat.heap],
     pendingTriggers: combat.pendingTriggers.map((t) => ({ ...t })),
     fieldsUsed: [...combat.fieldsUsed],
     plans: { ...combat.plans },

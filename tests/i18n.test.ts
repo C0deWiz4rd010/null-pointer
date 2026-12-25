@@ -160,7 +160,7 @@ describe('language switching', () => {
     expect(cardDescription(up)).toContain('8 Schaden');
     expect(cardDescription(up)).not.toBe(cardDescription(mov));
     // Cost-only upgrade appends a translated suffix.
-    const ret = upgradeCard(cardById('OP-044'));
+    const ret = upgradeCard(cardById('EX-046'));
     expect(cardDescription(ret)).toContain('kostet');
   });
 

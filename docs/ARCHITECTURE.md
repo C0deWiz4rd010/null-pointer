@@ -37,7 +37,7 @@ can play whole runs in a unit test.
 | `data/boards.ts` | The eight boards: special hexes and walls. |
 | `run/route.ts` | Draws the branching route from a seed: three acts of five floors. `ROUTE_RULES` lists what every act promises; the generator draws until all of it holds, the tests check the same list. |
 | `run/RunPlan.ts` | Types of the route, boards for its fights, act/tier scaling, ascension modifiers, cycle rewards. |
-| `cards/` | `CardLibrary` (base set), `CardLibraryExpansion`, `upgrades` (the "+" version of a card), `types`. |
+| `cards/` | `CardLibrary` (base set), `CardLibraryExpansion`, `ModuleCards` (cards of one module, and services for the heap), `upgrades` (the "+" version of a card), `types`. |
 | `data/events.ts` | Events as data: options are lists of `EventEffect`s that the engine applies. |
 | `meta/Meta.ts` | Persistent progress: Bug Bounty, unlocks, ascension, achievements, history, daily results. All pure functions. |
 | `meta/SaveService.ts` | `localStorage` wrapper with migration. Every access is guarded; corrupt data falls back to defaults. |

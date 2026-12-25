@@ -1,4 +1,4 @@
-import type { CardDefinition } from '../cards/types';
+import type { CardDefinition, CardEffectType, ServiceKind } from '../cards/types';
 import { CombatSystem, type CombatSnapshot } from '../combat/CombatSystem';
 import { CACHE_EVENT } from '../data/events';
 import { MODULES } from '../run/modules';
@@ -47,15 +47,24 @@ const MAX_ROUNDS = 40;
 /** Sees the state right before every end of turn and after every fight. */
 export type TurnObserver = (snapshot: CombatSnapshot) => void;
 
+/** Rough worth of a service over a whole fight. */
+const SERVICE_VALUE: Record<ServiceKind, number> = { kworker: 24, swapd: 7, oom_killer: 12, atd: 20, inotify: 8, cpuidle: 16 };
+
+/** Rough worth of one point of the effects that only modules have. */
+const MODULE_VALUE: Partial<Record<CardEffectType, number>> = {
+  setDrop: 8, armorPerDrop: 1.5, fireDrops: 1.5, damagePerArmor: 14, armorDouble: 0.5, healLoss: 0.6, armorPerStack: 2.5, swap: 2, burnNow: 8, reroll: 2, armorByRoll: 1.1, recall: 4,
+};
+
 function cardValue(card: CardDefinition): number {
-  let v = 0;
+  let v = card.service ? SERVICE_VALUE[card.service.kind] : 0;
   for (const e of card.effects) {
     if (e.type === 'damage') v += e.value * 2;
     else if (e.type === 'applyStatus') v += e.value * 2;
     else if (e.type === 'armor') v += e.value;
     else if (e.type === 'heal') v += e.value * 0.8;
     else if (e.type === 'draw' || e.type === 'gainCpu') v += 3;
-    else v += 1;
+    else if (e.type === 'damagePerStack') v += e.value * 5;
+    else v += e.value * (MODULE_VALUE[e.type] ?? 0) || 1;
   }
   return v / Math.max(1, card.cost);
 }

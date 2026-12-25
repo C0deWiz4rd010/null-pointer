@@ -67,11 +67,11 @@ describe('netfilter: iptables -A', () => {
 });
 
 describe('ext4: journal', () => {
-  test('keeps up to 8 armor between rounds', () => {
+  test('keeps up to 12 armor between rounds', () => {
     const c = fight('ext4');
     edit(c, (s) => { s.combat.player.armor = 30; s.combat.enemySkipTurns = 1; });
     c.endTurn();
-    expect(c.snapshot().player.armor).toBe(8);
+    expect(c.snapshot().player.armor).toBe(12);
     const other = fight('nvidia');
     edit(other, (s) => { s.combat.player.armor = 30; s.combat.enemySkipTurns = 1; });
     other.endTurn();

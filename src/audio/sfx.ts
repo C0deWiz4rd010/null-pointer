@@ -94,12 +94,13 @@ export const SFX_IDS = Object.keys(SFX) as SfxId[];
 export function sfxForCard(card: CardDefinition): SfxId[] {
   const out: SfxId[] = ['cardPlay'];
   const add = (id: SfxId) => { if (!out.includes(id)) out.push(id); };
+  if (card.service) add('charge');
   for (const e of card.effects) {
     switch (e.type) {
-      case 'onNextPlayDamage': add('charge'); break;
-      case 'stackPush': case 'stackPop': case 'damagePerStack': add('stack'); break;
+      case 'onNextPlayDamage': case 'reroll': add('charge'); break;
+      case 'stackPush': case 'stackPop': case 'damagePerStack': case 'armorPerStack': add('stack'); break;
       case 'gainCpu': add('cpu'); break;
-      case 'draw': add('cardDraw'); break;
+      case 'draw': case 'recall': add('cardDraw'); break;
       // A status of the same card sounds when it lands; once is enough.
       case 'enemyCpuLoss': case 'enemyArmorBreak': case 'skipEnemyTurn':
         if (!card.effects.some((other) => other.type === 'applyStatus' && other.status !== 'burn' && other.status !== 'regen')) add('debuff');

@@ -27,7 +27,7 @@ shows it: red striped hexes will be hit, a dashed line means that enemy follows 
 | System | What it does |
 |--------|--------------|
 | **Boards** | Eight boards of 19 hexes with walls and six kinds of special hexes (`0x0D`, `0x0A`, `0x80`, `0x00`, `0xFF`, `0x7F`) that push, heal, double, fail, overcharge or delete. Four cards change the board itself |
-| **Cards** | 94 cards: attacks, burn, control, armor, stack builders, multi-hit and finishers. Upgrade them at rest stops (`+`) |
+| **Cards** | 125 cards: attacks, burn, control, armor, stack builders, multi-hit and finishers. Five belong to each module alone, six are services that keep working in the heap. Upgrade them at rest stops (`+`) |
 | **Stack** | PUSH-type cards load a stack; POP and LOOP cash it in. Overflow hurts |
 | **Status effects** | Burn, Root, Vulnerable, Regen, Shield Break. Hover any highlighted word for its rule |
 | **Relics** | 19 passive upgrades for the whole run |
