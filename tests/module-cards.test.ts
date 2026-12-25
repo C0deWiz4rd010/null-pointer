@@ -6,6 +6,9 @@ import { CombatSystem, HAND_LIMIT, HEAP_SLOTS } from '../src/game/combat/CombatS
 import type { CombatState, FighterState } from '../src/game/combat/state';
 import type { HexPos } from '../src/game/grid/HexGrid';
 import { MODULES } from '../src/game/run/modules';
+import { setLang } from '../src/i18n';
+import { cardDescription } from '../src/i18n/content';
+import { edit } from './helpers';
 
 interface Internals {
   player: FighterState;
@@ -237,7 +240,7 @@ describe('the heap', () => {
     c.playCard('HP-2');
     c.playCard('HP-5');
     c.stepTo(c.stepTargets()[0]);
-    expect(me.armor).toBe(2);
+    expect(me.armor).toBe(1);
     c.playCard('WG-1', FOE);
     // One for the burn, and one that already counts Vulnerable: 1.5, rounded.
     expect(90 - foe.hp).toBe(3);
@@ -260,7 +263,7 @@ describe('the heap', () => {
     c.takeEvents();
     c.endTurn();
     const hits = c.takeEvents().filter((e) => e.type === 'hit' && e.cause.id === 'atd');
-    expect(hits).toEqual([expect.objectContaining({ raw: 4, target: i.enemies[0].uid })]);
+    expect(hits).toEqual([expect.objectContaining({ raw: 3, target: i.enemies[0].uid })]);
     i.enemies.length = 1;
     i.enemies[0].hp = 3;
     i.player.hp = 60;
@@ -287,12 +290,20 @@ describe('the heap', () => {
 });
 
 describe('nothing goes on for ever', () => {
-  test('a card that pays for itself and draws another one leaves the fight', () => {
-    for (const card of CARD_LIBRARY.flatMap((c) => [c, upgradeCard(c)])) {
-      const sum = (type: string) => card.effects.filter((e) => e.type === type).reduce((n, e) => n + e.value, 0);
-      const refills = sum('draw') + (card.effects.some((e) => e.type === 'recall') ? 1 : 0) >= 1;
-      // malloc() is paid for with HP.
-      if (refills && card.cost - sum('gainCpu') <= 0 && sum('selfDamage') === 0) expect(Boolean(card.ephemeral || card.exhaust), card.id).toBe(true);
+  test('what was played this round is not reshuffled before the next one', () => {
+    for (const ids of [['OP-012+', 'OP-012+', 'OP-038'], ['OP-044+', 'OP-038', 'OP-018'], ['OP-018+', 'OP-018+', 'EX-019+', 'OP-038'], ['BP-2+', 'OP-038', 'OP-018+']]) {
+      const { c } = fight('nvidia', ids);
+      let plays = 0;
+      for (; plays < 50; plays += 1) {
+        const snap = c.snapshot();
+        const card = snap.hand.find((x) => snap.playability[x.id]?.canPlay);
+        if (!card) break;
+        c.playCard(card.uid);
+      }
+      expect(plays, ids.join(' ')).toBeLessThanOrEqual(ids.length);
+      edit(c, (s) => { s.combat.enemySkipTurns = 1; });
+      c.endTurn();
+      expect(c.snapshot().hand.length, ids.join(' ')).toBeGreaterThan(0);
     }
   });
 
@@ -310,5 +321,84 @@ describe('nothing goes on for ever', () => {
     (c as unknown as { drawCards(n: number): void }).drawCards(3);
     expect(i.combat.hand).toHaveLength(HAND_LIMIT);
     expect(i.combat.drawPile).toHaveLength(left);
+  });
+});
+
+describe('findings of the review', () => {
+  test('oom_killer pays for kills outside the turn once the next round has begun', () => {
+    const { c } = fight('ext4', [...FILL, ...FILL, ...FILL]);
+    const heap = { ...cardById('HP-3'), uid: 'heap' };
+    edit(c, (s) => {
+      s.combat.heap = [heap];
+      const [first] = s.combat.enemies;
+      s.combat.enemies = [{ ...first, hp: 1, statuses: [{ kind: 'burn', value: 4, duration: 1 }] }, { ...first, uid: 'e2', position: { q: 2, r: -2 } }];
+      s.combat.enemySkipTurns = 1;
+    });
+    c.endTurn();
+    const { hand, player } = c.snapshot();
+    expect([hand.length, player.cpu]).toEqual([7, player.cpuMax + 2]);
+  });
+
+  test('oom_killer counts copies as well', () => {
+    const { c } = fight('ext4', [...FILL, ...FILL, ...FILL]);
+    edit(c, (s) => {
+      s.combat.heap = [{ ...cardById('HP-3'), uid: 'heap' }];
+      s.combat.hand = [{ ...cardById('OP-001'), uid: 'mov' }];
+      const [first] = s.combat.enemies;
+      s.combat.enemies = [{ ...first, position: { q: 2, r: -2 } }, { ...first, uid: 'e2', hp: 1, extra: true, position: { q: ME.q, r: ME.r - 1 } }];
+    });
+    c.playCard('mov', { q: ME.q, r: ME.r - 1 });
+    expect(c.snapshot().hand).toHaveLength(2);
+  });
+
+  test('0x80 only charges double for what it doubles', () => {
+    const { c } = fight('netfilter', ['HP-4', 'NF-1', 'OP-001', ...FILL]);
+    edit(c, (s) => { s.combat.zones = [{ pos: ME, address: '0x80', description: '' }]; });
+    const cost = (id: string) => (c as unknown as { costOf(x: unknown): number }).costOf(cardById(id));
+    expect([cost('HP-4'), cost('NF-1'), cost('OP-001')]).toEqual([2, 1, cardById('OP-001').cost * 2]);
+  });
+
+  test('HP lost in the last enemy phase come back once', () => {
+    const { c } = fight('ext4', FILL);
+    edit(c, (s) => { s.combat.player.hp = 50; s.combat.lastPhaseLoss = 8; s.combat.hand = ['a', 'b'].map((uid) => ({ ...cardById('FS-3'), uid })); });
+    c.playCard('a');
+    c.playCard('b');
+    expect(c.snapshot().player.hp).toBe(58);
+    expect(c.snapshot().ability.ready).toBe(false);
+  });
+
+  test('a second kworker pays for the fifth card', () => {
+    const { c } = fight('ext4', FILL);
+    edit(c, (s) => { s.combat.heap = ['a', 'b'].map((uid) => ({ ...cardById('HP-1'), uid })); });
+    const costs = [2, 3, 4, 5].map((played) => {
+      edit(c, (s) => { s.combat.cardsPlayedThisTurn = played; });
+      return (c as unknown as { costOf(x: unknown): number }).costOf(cardById('OP-001'));
+    });
+    const { cost } = cardById('OP-001');
+    expect(costs).toEqual([cost, 0, 0, cost]);
+  });
+
+  test('cryptokey+ gets cheaper, and no reward offers the module card of the last one', () => {
+    expect(upgradeCard(cardById('WG-3'))).toMatchObject({ cost: 1, effects: cardById('WG-3').effects });
+    const c = new CombatSystem({ seed: 'offers' });
+    c.selectModule('bpf');
+    let last = '';
+    for (let n = 0; n < 40; n += 1) {
+      const own = c.getDraftItems().flatMap((item) => (item.kind === 'card' && item.card.module ? [item.card.id] : []))[0];
+      expect(own).not.toBe(last);
+      last = own;
+    }
+  });
+
+  test('cards around the player need no aim', () => {
+    for (const id of ['SC-010', 'WG-3']) expect(new CombatSystem({ seed: 'aim' }).needsTarget(cardById(id)), id).toBe(false);
+  });
+
+  test('two cards, not two card', () => {
+    for (const card of CARD_LIBRARY) for (const lang of ['en', 'de'] as const) {
+      setLang(lang);
+      expect(cardDescription(upgradeCard(card)), card.id).not.toMatch(/(?<!\d)([2-9]|\d\d) (card|Karte)(?!\p{L})/u);
+    }
+    setLang('en');
   });
 });

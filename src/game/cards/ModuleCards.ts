@@ -114,7 +114,7 @@ export const MODULE_CARDS: readonly CardDefinition[] = [
   {
     id: 'WG-3', name: 'cryptokey', ascii: 'ChaCha20Poly1305', module: 'wireguard', cost: 2, rarity: 'uncommon',
     description: 'All enemies within 2 hexes of you get Burn 3. Gain 2 armor.',
-    tags: ['wireguard', 'aoe', 'burn', 'armor'], target: 'aoe', range: { min: 0, max: 0 }, radius: 2,
+    tags: ['wireguard', 'aoe', 'burn', 'armor'], target: 'aoe', range: { min: 0, max: 0 }, radius: 2, upgradesCost: true,
     effects: [{ type: 'applyStatus', status: 'burn', value: 3, target: 'enemy' }, { type: 'armor', value: 2 }],
   },
   {
@@ -170,22 +170,22 @@ export const MODULE_CARDS: readonly CardDefinition[] = [
 export const HEAP_CARDS: readonly CardDefinition[] = [
   {
     id: 'HP-1', name: 'kworker', ascii: 'kworker/0:1', cost: 3, rarity: 'rare', service: { kind: 'kworker', value: 4 },
-    description: 'Heap: the 4th card you play each round costs nothing.',
+    description: 'Heap: the 4th card you play each round costs nothing. A second kworker pays for the 5th.',
     tags: ['heap', 'cpu'], target: 'none', range: { min: 0, max: 0 }, effects: [],
   },
   {
-    id: 'HP-2', name: 'swapd', ascii: 'kswapd0', cost: 1, rarity: 'uncommon', service: { kind: 'swapd', value: 2 },
-    description: 'Heap: whenever you move, gain 2 armor.',
+    id: 'HP-2', name: 'swapd', ascii: 'kswapd0', cost: 1, rarity: 'uncommon', service: { kind: 'swapd', value: 1 },
+    description: 'Heap: whenever you move, gain 1 armor.',
     tags: ['heap', 'move', 'armor'], target: 'none', range: { min: 0, max: 0 }, effects: [],
   },
   {
-    id: 'HP-3', name: 'oom_killer', ascii: 'oom_score_adj', cost: 2, rarity: 'uncommon', service: { kind: 'oom_killer', value: 1 },
-    description: 'Heap: whenever an enemy dies, gain 1 CPU and draw 1 card.',
+    id: 'HP-3', name: 'oom_killer', ascii: 'oom_score_adj', cost: 1, rarity: 'uncommon', service: { kind: 'oom_killer', value: 2 },
+    description: 'Heap: whenever an enemy dies, gain 2 CPU and draw 2 cards.',
     tags: ['heap', 'cpu', 'draw'], target: 'none', range: { min: 0, max: 0 }, effects: [],
   },
   {
-    id: 'HP-4', name: 'atd', ascii: 'at now + 1 round', cost: 2, rarity: 'uncommon', service: { kind: 'atd', value: 4 },
-    description: 'Heap: at the start of each round the nearest enemy takes 4 damage.',
+    id: 'HP-4', name: 'atd', ascii: 'at now + 1 round', cost: 2, rarity: 'uncommon', service: { kind: 'atd', value: 3 },
+    description: 'Heap: at the start of each round the nearest enemy takes 3 damage.',
     tags: ['heap', 'damage'], target: 'none', range: { min: 0, max: 0 }, effects: [],
   },
   {

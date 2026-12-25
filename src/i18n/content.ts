@@ -54,6 +54,7 @@ export function cardDescription(card: CardDefinition): string {
   if (!base) return card.description;
   return upgradeDescription(text, numbersOf(base), numbersOf(card), card.cost, {
     cost: (n) => t('card.costSuffix', { n }),
+    card: [t('card.one'), t('card.many')],
     plus: t('card.plusSuffix'),
   });
 }

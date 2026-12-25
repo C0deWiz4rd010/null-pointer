@@ -114,7 +114,7 @@ export function applyEvent(view: EventView, event: EventBody): void {
     case 'shuffle': {
       const all = new Map(view.discardPile.map((c) => [c.uid, c]));
       view.drawPile = event.order.flatMap((uid) => all.get(uid) ?? []);
-      view.discardPile = [];
+      view.discardPile = view.discardPile.filter((c) => !event.order.includes(c.uid));
       break;
     }
     case 'enemyPhase':

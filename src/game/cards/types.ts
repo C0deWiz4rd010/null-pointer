@@ -114,6 +114,8 @@ export interface CardDefinition {
   effects: CardEffect[];
   /** If true, removed permanently from the deck after being played (once-per-run). */
   exhaust?: boolean;
+  /** The upgrade makes it cheaper although it has numbers that could grow (they are not what it is about). */
+  upgradesCost?: boolean;
   /** Leaves the fight once played and is back in the next one. */
   ephemeral?: boolean;
   /** Belongs to one module and only turns up in its runs. */

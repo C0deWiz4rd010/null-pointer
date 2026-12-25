@@ -17,10 +17,10 @@ export interface Board {
 export const FIELD_TEXT: Record<FieldAddress, string> = {
   '0x0D': 'CR :: on entry push all enemies 1 hex, restore 2 HP',
   '0x0A': 'LF :: on entry advance 1 extra step, gain 1 CPU',
-  '0x80': 'HIGH BIT :: while occupied costs×2 and effects×2',
+  '0x80': 'HIGH BIT :: while occupied costs×2 and effects×2; a card with nothing to double costs the same as ever',
   '0x00': 'NULL PTR :: first card played here each round fizzles, its CPU is refunded; an enemy shoved in loses all CPU',
   '0xFF': 'OVERFLOW :: +50% damage dealt and taken, 4 damage on leaving or at the end of the turn',
-  '0x7F': 'DEL :: first card played here each combat is permanently deleted',
+  '0x7F': 'DEL :: first card played here each combat is permanently deleted, services are spared',
 };
 
 export const fieldAt = (address: FieldAddress, pos: HexPos): FieldCellDef => ({ address, pos: { ...pos }, description: FIELD_TEXT[address] });

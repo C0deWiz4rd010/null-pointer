@@ -228,7 +228,7 @@ describe('texts of upgraded cards', () => {
     ['NF-1', ['3', '2'], ['3', '2']],
     ['NF-3', ['5', '4'], ['5', '4']],
     ['BP-2', ['2'], ['2']],
-    ['HP-4', ['5'], ['5']],
+    ['HP-4', ['4'], ['4']],
     ['DP-023', ['4', '3', '2'], ['4', '3', '2']],
   ])('%s+ names what it does, number by number', (id, en, de) => {
     const tail = (text: string) => (text.match(/\d+/g) ?? []).slice(-en.length);

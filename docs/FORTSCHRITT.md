@@ -36,6 +36,10 @@ und welche Entscheidungen unterwegs gefallen sind.
 | N Bretter | erledigt |
 | O Gegnergruppen | erledigt |
 | P Bosse | erledigt |
+| Q Balance | erledigt |
+| S Effekte und Klang | erledigt |
+| V Karte mit Wegen | erledigt |
+| W Modulkarten und Heap | erledigt |
 
 ## A – Ausgangslage
 
@@ -279,9 +283,25 @@ Positions-Bot, 100 Läufe je Modul, vorher gegen nachher:
 - Drei Prüfer (Ablauf, Oberfläche, Balance) fanden zusammen zwölf verschiedene Punkte, alle behoben. Der wichtigste: Rund 40 % aller Runs
   begannen mit genau demselben ersten Akt, weil der Generator dort zu oft aufgab. Jetzt findet er über 500 verschiedene.
 
+## W – Eigene Karten je Modul und der Heap
+
+- 31 neue Karten (jetzt 125): fünf je Modul, die nur dort auftauchen, und sechs Dienste. Ein Dienst geht beim Spielen auf den
+  Heap (höchstens fünf) und arbeitet dort bis zum Ende des Kampfs. Der erste Platz jeder Belohnung kommt aus dem eigenen Modul,
+  nie zweimal hintereinander dieselbe Karte.
+- Zehn schwache oder doppelte Karten haben eine neue Aufgabe. „Einmal je Kampf“ gibt es für Karten, die sonst zu viel könnten.
+- Höchstens zehn Handkarten. **Neue Regel:** Was in dieser Runde gespielt wurde, wird erst ab der nächsten wieder eingemischt.
+  Vorher reichte ein verbessertes `SHL` zusammen mit `OR` für einen Zug ohne Ende.
+- Drei Prüfer (Regeln, Oberfläche, Balance) meldeten 22 Punkte, ohne Doppelte 18, alle bestätigt und behoben. Dazu gehören:
+  `oom_killer` zahlte bei Toden außerhalb des Zuges nichts, `0x80` verdoppelte die Kosten auch ohne doppelte Wirkung, die Tasten 7 bis 0
+  fehlten, Karten rund um die eigene Figur verlangten ein Ziel.
+- Dienste einzeln gemessen (eine Karte mehr im Startdeck, 40 Läufe je Modul): ohne 66 %, mit Dienst 68 bis 77 %. Vor der
+  Korrektur brachte `swapd` 82 % und `atd` 86 % (gegen 62 % ohne).
+- Positions-Bot, 60 Läufe je Modul: netfilter 62 %, ext4 72 %, nvidia 68 %, wireguard 80 %, bpf 72 %, Mittel 71 %. Das ist
+  gewollt noch zu leicht: Die Gegner werden nach X eingestellt, weil dort neue Relikte dazukommen.
+
 ## Offen für den Auftraggeber
 
-- Veröffentlichung: Online ist der Stand nach Q (25.12.2026). S, V und alles Spätere liegt nur auf `develop`. Eine Versionsnummer wurde nicht vergeben.
+- Veröffentlichung: Online ist der Stand nach Q (25.12.2026). S, V, W und alles Spätere liegt nur auf `develop`. Eine Versionsnummer wurde nicht vergeben.
 - Spielspaß (Tor 1) können nur Testspieler beurteilen.
 - Bildrate auf einem echten Mittelklasse-Handy.
 - Klang und Musik anhören.

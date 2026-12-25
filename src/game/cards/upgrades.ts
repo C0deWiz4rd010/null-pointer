@@ -49,11 +49,13 @@ function numbersIn(text: string): NumberInText[] {
 export interface UpgradeLabels {
   /** Suffix describing a cost reduction, e.g. " (costs 1 CPU)". */
   cost: (cpu: number) => string;
+  /** "card" and "cards": a card that draws more needs the other word. */
+  card: readonly [one: string, many: string];
   /** Suffix used when nothing in the text changed. */
   plus: string;
 }
 
-const ENGLISH_LABELS: UpgradeLabels = { cost: (cpu) => ` (costs ${cpu} CPU)`, plus: ' (+)' };
+const ENGLISH_LABELS: UpgradeLabels = { cost: (cpu) => ` (costs ${cpu} CPU)`, card: ['card', 'cards'], plus: ' (+)' };
 
 /**
  * Text of an upgraded card, derived from the text of its base card: every number that grew is
@@ -71,7 +73,8 @@ export function upgradeDescription(
 
   // Texts name the numbers in the order of the effects. Every number belongs to one effect only.
   const numbers = numbersIn(text);
-  const patches: Array<{ at: number; from: string; to: number }> = [];
+  const patches: Array<{ at: number; from: string; to: number | string }> = [];
+  const [one, many] = labels.card;
   let last = -1;
   baseEffects.forEach((effect, i) => {
     const same = numbers.filter((n) => !n.taken && n.value === String(effect.value));
@@ -81,7 +84,9 @@ export function upgradeDescription(
     last = own.at;
     const to = upgradedEffects[i]?.value ?? effect.value;
     if (to === effect.value) return;
-    patches.push({ at: own.at, from: own.value, to });
+    const single = `${own.value} ${one}`;
+    const grows = effect.type === 'draw' && own.value === '1' && text.startsWith(single, own.at) && !/\p{L}/u.test(text[own.at + single.length] ?? '');
+    patches.push(grows ? { at: own.at, from: single, to: `${to} ${many}` } : { at: own.at, from: own.value, to });
     // "3 damage per entry (minimum 3)": the brackets repeat the number.
     const floor = effect.type === 'damagePerStack' && numbers.find((n) => !n.taken && n.value === own.value && text[n.at + n.value.length] === ')');
     if (floor) {
@@ -107,7 +112,7 @@ export function upgradeCard(card: CardDefinition): CardDefinition {
 
   let changed = false;
   const effects: CardEffect[] = card.effects.map((effect) => {
-    if (!SCALING_EFFECTS.has(effect.type) || effect.value <= 0) return effect;
+    if (card.upgradesCost || !SCALING_EFFECTS.has(effect.type) || effect.value <= 0) return effect;
     changed = true;
     return { ...effect, value: upgradedValue(effect.value) };
   });

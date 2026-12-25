@@ -48,7 +48,7 @@ const MAX_ROUNDS = 40;
 export type TurnObserver = (snapshot: CombatSnapshot) => void;
 
 /** Rough worth of a service over a whole fight. */
-const SERVICE_VALUE: Record<ServiceKind, number> = { kworker: 24, swapd: 10, oom_killer: 14, atd: 24, inotify: 8, cpuidle: 16 };
+const SERVICE_VALUE: Record<ServiceKind, number> = { kworker: 24, swapd: 7, oom_killer: 12, atd: 20, inotify: 8, cpuidle: 16 };
 
 /** Rough worth of one point of the effects that only modules have. */
 const MODULE_VALUE: Partial<Record<CardEffectType, number>> = {

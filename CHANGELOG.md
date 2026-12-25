@@ -45,6 +45,10 @@
 - **Branching route:** three acts of five floors on a map whose ways part and meet. Every way closes others. New places: an
   unguarded store and an unknown signal. Elites and bosses give a relic and a card. Runs saved under the old rules cannot be
   continued.
+- **31 new cards:** five for each module that only its runs are offered, and six services that go to the heap and keep working
+  for the rest of the fight. Ten older cards got a new job.
+- Cards played this round are not shuffled back before the next one, which ends endless turns. The hand holds ten cards, and
+  the keys `1` to `9` and `0` play them. `0x80` only charges double for cards it can double.
 
 ## [0.2.0] — 2026-10-23
 

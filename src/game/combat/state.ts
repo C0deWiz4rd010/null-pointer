@@ -73,6 +73,8 @@ export interface RunState {
   currentNode: MapNode;
   cycles: number;
   draftRerolls: number;
+  /** Module card of the last reward: the next one offers another. */
+  lastOffer: string | null;
   removalsThisRun: number;
   bonusMaxHp: number;
   /** HP to carry into the next combat (set by inter-combat events / rest nodes). */
@@ -129,6 +131,10 @@ export interface CombatState {
   pendingTriggers: DamageTrigger[];
   firstCardThisRound: boolean;
   cardsPlayedThisTurn: number;
+  /** Copies played this round: they are not reshuffled before the next one, so no turn goes on for ever. */
+  playedUids: string[];
+  /** Kills `oom_killer` still has to pay for, once the next round has begun; null during the player's turn. */
+  owed: number | null;
   /** The free step of this round is taken; more steps cost CPU. */
   stepUsed: boolean;
   /** Special hexes that already acted on the player this round. */

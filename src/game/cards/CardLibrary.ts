@@ -101,7 +101,6 @@ const BASE_CARDS: CardDefinition[] = [
     tags: ['opcode', 'cpu', 'draw'],
     target: 'none',
     range: { min: 0, max: 0 },
-    ephemeral: true,
     effects: [
       { type: 'gainCpu', value: 1 },
       { type: 'draw', value: 1 },
@@ -577,7 +576,6 @@ const BASE_CARDS: CardDefinition[] = [
     tags: ['syscall', 'draw', 'cpu', 'utility'],
     target: 'none',
     range: { min: 0, max: 0 },
-    ephemeral: true,
     effects: [
       { type: 'draw', value: 2 },
       { type: 'gainCpu', value: 2 },
@@ -672,7 +670,6 @@ const BASE_CARDS: CardDefinition[] = [
     tags: ['exploit', 'cpu', 'draw', 'armor', 'utility'],
     target: 'none',
     range: { min: 0, max: 0 },
-    ephemeral: true,
     effects: [
       { type: 'gainCpu', value: 1 },
       { type: 'draw', value: 1 },

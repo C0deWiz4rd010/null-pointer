@@ -274,7 +274,6 @@ export const EXPANSION_CARDS: CardDefinition[] = [
     tags: ['exploit', 'draw', 'cheap', 'engine'],
     target: 'none',
     range: { min: 0, max: 0 },
-    ephemeral: true,
     effects: [{ type: 'draw', value: 1 }],
   },
   {
@@ -529,7 +528,6 @@ export const EXPANSION_CARDS: CardDefinition[] = [
     tags: ['exploit', 'field', 'draw'],
     target: 'hex',
     range: { min: 0, max: 3 },
-    ephemeral: true,
     effects: [
       { type: 'freeCell', value: 0 },
       { type: 'draw', value: 1 },

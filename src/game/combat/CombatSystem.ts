@@ -237,12 +237,20 @@ const COLLISION_MAX = 8;
 const OVERFLOW_MUL = 1.5;
 const OVERFLOW_DAMAGE = 4;
 const POST_COMBAT_REPAIR = 0.1;
+/** What the field 0x80 doubles. Cards without any of it cost what they always cost there. */
+const DOUBLED_EFFECTS: ReadonlySet<CardEffectType> = new Set<CardEffectType>([
+  'damage', 'heal', 'gainCpu', 'armor', 'enemyCpuLoss', 'applyStatus', 'regen', 'stackPop', 'damagePerStack', 'armorPerDrop',
+  'fireDrops', 'damagePerArmor', 'armorDouble', 'healLoss', 'armorPerStack', 'burnNow', 'armorByRoll',
+]);
 const MIN_DECK_SIZE = 6;
 const KERNEL_PATCH_ARMOR = 2;
 const ACT_TRANSITION_HEAL = 0.3;
 const REST_HEAL_FRACTION = 0.3;
 const SHOP_PRICE = { common: 35, uncommon: 60, rare: 100, relic: 140, removeBase: 50, removeStep: 25, healAmount: 25, healPrice: 30 };
 
+
+/** Areas that always lie around the player: there is nothing to aim at. */
+export const aroundPlayer = (card: CardDefinition): boolean => card.target === 'aoe' && card.range?.max === 0;
 
 // ── Combat System ─────────────────────────────────────────────────────────────
 
@@ -294,6 +302,7 @@ export class CombatSystem {
       currentNode: { type: 'fight' },
       cycles: 0,
       draftRerolls: 0,
+      lastOffer: null,
       removalsThisRun: 0,
       bonusMaxHp: 0,
       carryOverHp: null,
@@ -577,7 +586,7 @@ export class CombatSystem {
 
     const trial = this.fork();
     const copy = trial.enemies.find((e) => e.uid === foe.uid);
-    const hex = targetHex ?? (card.target === 'self' ? undefined : foe.position);
+    const hex = targetHex ?? (card.target === 'self' || aroundPlayer(card) ? undefined : foe.position);
     trial.withActor(trial.player, { kind: 'card', id: card.id }, () => trial.resolveCard(card, hex, copy));
 
     const out: CardPreview = { damage: 0, armor: 0, heal: 0, selfDamage: 0, fizzles: false, hits: [], push: null };
@@ -678,7 +687,10 @@ export class CombatSystem {
       .filter((c) => !c.exhaust || encounter >= DRAFT_EXHAUST_MIN_ENCOUNTER)
       .filter((c) => c.rarity !== 'rare' || encounter >= DRAFT_RARE_MIN_ENCOUNTER);
     // The first offer always comes from the module, the others from what everybody can use.
-    const own = this.pickWeightedCards(cardPool.filter((c) => c.module), 1);
+    const mine = cardPool.filter((c) => c.module);
+    const others = mine.filter((c) => c.id !== this.run.lastOffer);
+    const own = this.pickWeightedCards(others.length > 0 ? others : mine, 1);
+    this.run.lastOffer = own[0]?.id ?? null;
     const shuffled = [...own, ...this.pickWeightedCards(cardPool.filter((c) => !c.module), 3 - own.length)];
 
     const includeRelic = this.currentEnemyTemplate.tier !== 'normal';
@@ -867,6 +879,7 @@ export class CombatSystem {
     this.run.floorIndex = 0;
     this.run.path = [0];
     this.run.cycles = 0;
+    this.run.lastOffer = null;
     this.run.removalsThisRun = 0;
     const mod = MODULES.find((m) => m.id === this.run.moduleId) ?? MODULES[0];
     this.run.bonusMaxHp = Math.round(mod.hp * ascensionModifiers(this.run.ascension).maxHpMul) - mod.hp;
@@ -1063,7 +1076,7 @@ export class CombatSystem {
     const highBit = this.isPlayerOnField('0x80');
     const cpuCost = this.costOf(card);
     const effectMul = highBit ? 2 : 1;
-    if (highBit) this.pushLog(`HIGH BIT field :: costs doubled to ${cpuCost} CPU.`);
+    if (highBit) this.pushLog(`HIGH BIT field :: ${card.name} costs ${cpuCost} CPU.`);
 
     // Branch predictor relic: first card each round costs 1 less
     if (this.combat.firstCardThisRound && this.hasRelic('branch_predictor')) {
@@ -1081,12 +1094,13 @@ export class CombatSystem {
     }
 
     const totalDmgMul = effectMul * damageTriggerMul;
-    const playedOnDel = this.isPlayerOnField('0x7F');
+    // DEL field: permanently delete the played card, once per combat (exhausted cards are gone anyway, services are spared)
+    const deleted = this.isPlayerOnField('0x7F') && this.combat.delFieldArmed && !card.exhaust && !card.service && this.run.deck.length > MIN_DECK_SIZE;
 
 
     // Exhaust: the copy leaves the run instead of going to the discard pile
     if (card.exhaust) this.run.deck = this.run.deck.filter((c) => c.uid !== card.uid);
-    this.emit({ type: 'card', uid: card.uid, cardId: card.id, to: card.service ? 'heap' : card.exhaust || card.ephemeral ? 'gone' : 'discard' });
+    this.emit({ type: 'card', uid: card.uid, cardId: card.id, to: card.service ? 'heap' : card.exhaust || card.ephemeral || deleted ? 'gone' : 'discard' });
     if (this.combat.heap.length > HEAP_SLOTS) {
       const [oldest] = this.combat.heap;
       this.emit({ type: 'cards', uids: [oldest.uid], from: 'heap', to: 'discard' });
@@ -1097,6 +1111,7 @@ export class CombatSystem {
     this.combat.selectedUid = null;
     this.run.stats.totalCardsPlayed += 1;
     this.combat.cardsPlayedThisTurn += 1;
+    this.combat.playedUids = [...this.combat.playedUids, card.uid];
     this.pushLog(`PLAY ${card.name} :: ${card.ascii}`);
 
     // OVERFLOW field: +50% damage multiplier
@@ -1120,8 +1135,7 @@ export class CombatSystem {
       this.pushLog(`EXHAUSTED :: ${card.name} permanently purged from kernel memory.`);
     }
 
-    // DEL field: permanently delete the played card, once per combat (skip if already exhausted)
-    if (playedOnDel && this.combat.delFieldArmed && !card.exhaust && !card.service && this.run.deck.length > MIN_DECK_SIZE) {
+    if (deleted) {
       this.combat.delFieldArmed = false;
       this.run.deck = this.run.deck.filter((c) => c.uid !== card.uid);
       this.withActor(null, { kind: 'field', id: '0x7F' }, () => this.emit({ type: 'cards', uids: [card.uid], from: 'discard', to: 'gone' }));
@@ -1248,7 +1262,7 @@ export class CombatSystem {
         if (hex) this.setDrop(hex);
         break;
       case 'ext4':
-        this.heal(this.player, Math.min(ROLLBACK_MAX, this.combat.lastPhaseLoss));
+        this.restoreLoss(ROLLBACK_MAX);
         break;
       case 'nvidia':
         this.combat.costMode = 'half';
@@ -1286,14 +1300,24 @@ export class CombatSystem {
     });
   }
 
+  /** Brings back HP lost in the last enemy phase; what came back once is no longer lost. */
+  private restoreLoss(most: number): void {
+    const before = this.player.hp;
+    this.heal(this.player, Math.min(most, this.combat.lastPhaseLoss));
+    this.combat.lastPhaseLoss -= this.player.hp - before;
+  }
+
   /** What a card costs right now. */
   private costOf(card: CardDefinition): number {
     const { costMode, firstCardThisRound } = this.combat;
-    if (this.combat.cardsPlayedThisTurn === KWORKER_CARD - 1 && this.service('kworker') > 0) return 0;
+    // The first kworker pays for the 4th card of a round, the second one for the 5th.
+    const workers = this.combat.heap.filter((c) => c.service?.kind === 'kworker').length;
+    const nth = this.combat.cardsPlayedThisTurn + 1;
+    if (nth >= KWORKER_CARD && nth < KWORKER_CARD + workers) return 0;
     let cost = card.cost;
     if (costMode === 'half') cost = Math.ceil(cost / 2);
     if (costMode === 'plusOne') cost += 1;
-    if (this.isPlayerOnField('0x80')) cost *= 2;
+    if (this.isPlayerOnField('0x80') && card.effects.some((e) => DOUBLED_EFFECTS.has(e.type))) cost *= 2;
     return firstCardThisRound && this.hasRelic('branch_predictor') ? Math.max(0, cost - 1) : cost;
   }
 
@@ -1321,6 +1345,7 @@ export class CombatSystem {
 
     // Enemy armor lasts through the player's turn and drops when the enemy acts again (or is halted).
     const hpBefore = this.player.hp;
+    this.combat.owed = 0;
     this.emit({ type: 'enemyPhase' });
     for (const e of this.enemies.filter((en) => en.hp > 0)) {
       this.applyStartOfTurnStatuses(e);
@@ -1372,6 +1397,7 @@ export class CombatSystem {
 
       this.combat.firstCardThisRound = true;
       this.combat.cardsPlayedThisTurn = 0;
+      this.combat.playedUids = [];
       this.combat.stepUsed = false;
       this.combat.fieldsUsed = [];
       this.pushLog(`ROUND ${this.combat.round} :: CPU restored, armor purged.`);
@@ -1382,8 +1408,20 @@ export class CombatSystem {
         const extraNvidia = this.run.moduleId === 'nvidia' ? 1 : 0;
         const handSize = 5 + extraRelic + extraNvidia;
         this.drawCards(Math.max(0, handSize - this.combat.hand.length));
+        this.payOwed();
       }
     }
+  }
+
+  /** What `oom_killer` earned while the player could do nothing with it comes on top of the new round. */
+  private payOwed(): void {
+    const { owed } = this.combat;
+    this.combat.owed = null;
+    if (!owed) return;
+    this.withActor(this.player, { kind: 'heap', id: 'oom_killer' }, () => {
+      this.emit({ type: 'cpu', target: this.player.uid, delta: owed, cpuAfter: this.player.cpu + owed });
+      this.drawCards(owed);
+    });
   }
 
   /** Starts the fight over with the current deck and relics. */
@@ -1425,6 +1463,8 @@ export class CombatSystem {
       leaks: [],
       costMode: 'normal',
       lastPhaseLoss: 0,
+      playedUids: [],
+      owed: null,
       watchdogArmed: true,
       swapArmed: true,
       jitArmed: true,
@@ -1625,8 +1665,7 @@ export class CombatSystem {
         }
         break;
       case 'draw':
-        this.drawCards(effect.value);
-        this.pushLog(`Stack warmed :: drew ${effect.value} card${effect.value === 1 ? '' : 's'}.`);
+        this.logDraw(this.drawCards(effect.value));
         break;
       case 'armor':
         this.applyArmor(this.player, Math.round(effect.value * mul));
@@ -1783,7 +1822,7 @@ export class CombatSystem {
         if (this.player.armor > 0) this.applyArmor(this.player, Math.min(effect.value, this.player.armor) * mul);
         break;
       case 'healLoss':
-        this.heal(this.player, Math.min(effect.value * mul, this.combat.lastPhaseLoss));
+        this.restoreLoss(effect.value * mul);
         break;
       case 'armorPerStack':
         if (this.player.stackCount > 0) this.applyArmor(this.player, Math.round(this.player.stackCount * effect.value * mul));
@@ -2041,17 +2080,26 @@ export class CombatSystem {
 
   // ── Draw / Damage helpers ──────────────────────────────────────────────────
 
-  private drawCards(count: number): void {
-    let missing = Math.min(count, HAND_LIMIT - this.combat.hand.length);
+  private logDraw(drawn: number): void {
+    const full = this.combat.hand.length >= HAND_LIMIT ? ` Hand full (${HAND_LIMIT}).` : '';
+    this.pushLog(`Stack warmed :: drew ${drawn} card${drawn === 1 ? '' : 's'}.${full}`);
+  }
+
+  /** Returns how many cards really came. */
+  private drawCards(count: number): number {
+    const wanted = Math.min(count, HAND_LIMIT - this.combat.hand.length);
+    let missing = wanted;
     while (missing > 0) {
       if (this.combat.drawPile.length === 0) {
-        if (this.combat.discardPile.length === 0) return;
-        this.emit({ type: 'shuffle', order: this.rng.shuffle(this.combat.discardPile).map((c) => c.uid) });
+        const rested = this.combat.discardPile.filter((c) => !this.combat.playedUids.includes(c.uid));
+        if (rested.length === 0) break;
+        this.emit({ type: 'shuffle', order: this.rng.shuffle(rested).map((c) => c.uid) });
       }
       const uids = this.combat.drawPile.slice(0, missing).map((c) => c.uid);
       this.emit({ type: 'cards', uids, from: 'draw', to: 'hand' });
       missing -= uids.length;
     }
+    return wanted - missing;
   }
 
   private emitHit(target: FighterState, raw: number, blocked: number, hitIndex: number): number {
@@ -2136,11 +2184,12 @@ export class CombatSystem {
             this.run.cycles += 4;
             this.pushLog('CORE_DUMP :: +4 cycles salvaged.');
           }
-          if (this.outcome === 'ongoing') this.serve('oom_killer', (value) => {
-            this.changeCpu(this.player, value);
-            this.drawCards(value);
-          });
         }
+        if (this.outcome === 'ongoing') this.serve('oom_killer', (value) => {
+          if (this.combat.owed !== null) { this.combat.owed += value; return; }
+          this.changeCpu(this.player, value);
+          this.drawCards(value);
+        });
       }
     } else if (!onPlayer) {
       this.checkPhase2Transition(target, templateOf(target.id));
@@ -2442,7 +2491,7 @@ export class CombatSystem {
   }
 
   private cardNeedsBoardTarget(card: CardDefinition): boolean {
-    return card.target === 'enemy' || card.target === 'aoe' || card.target === 'hex' || card.effects.some((e) => e.type === 'moveSelf');
+    return card.target === 'enemy' || (card.target === 'aoe' && !aroundPlayer(card)) || card.target === 'hex' || card.effects.some((e) => e.type === 'moveSelf');
   }
 
   /** Hexes blocked for `mover` (player always, plus every other living enemy). */
