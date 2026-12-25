@@ -76,6 +76,13 @@ export interface PlanContext {
   damage: (base: number, hits: number, locked: boolean) => number;
 }
 
+/** Share of the template numbers that is left in a normal fight, and what a blow on marked hexes gains: it can be dodged. */
+const ENEMY_DAMAGE_BASE = 0.75;
+const LOCKED_DAMAGE = 1.5;
+
+/** Damage per hit for a number from the templates. */
+export const enemyDamage = (base: number, locked: boolean, mul = 1): number => Math.max(1, Math.round(base * ENEMY_DAMAGE_BASE * mul * (locked ? LOCKED_DAMAGE : 1)));
+
 const has = (f: FighterState, kind: StatusKind): boolean => f.statuses.some((s) => s.kind === kind);
 
 const status = (kind: StatusKind, value: number, duration = kind === 'burn' ? burnTicks(value) : 1): PlanStep => ({ type: 'status', status: kind, value, duration });

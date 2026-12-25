@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 
 /** Starts a run without the tutorial, at the given text size and language. */
 async function startFight(page: Page, settings: Record<string, unknown> = {}): Promise<void> {
-  await page.addInitScript((s) => localStorage.setItem('null_pointer.meta', JSON.stringify({ settings: { tutorialDone: true, speed: 0, ...s } })), settings);
+  await page.addInitScript((s) => localStorage.setItem('null_pointer.meta', JSON.stringify({ settings: { tutorialDone: true, fx: 'low', speed: 0, ...s } })), settings);
   await page.goto('./');
   await expect(page.locator('.module-card')).toHaveCount(5);
   await page.keyboard.press('1');
@@ -112,7 +112,7 @@ test('by touch, a step also shows its price first', async ({ page, isMobile }) =
 });
 
 test('only the first of several impatient module picks starts a run', async ({ page }) => {
-  await page.addInitScript(() => localStorage.setItem('null_pointer.meta', JSON.stringify({ settings: { tutorialDone: true, speed: 0 } })));
+  await page.addInitScript(() => localStorage.setItem('null_pointer.meta', JSON.stringify({ settings: { tutorialDone: true, fx: 'low', speed: 0 } })));
   await page.goto('./');
   await expect(page.locator('.module-card')).toHaveCount(5);
   await page.evaluate(() => {

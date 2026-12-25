@@ -55,6 +55,7 @@ export function migrateMeta(raw: unknown): MetaState {
     unlockedModules: [...unlocked],
     maxAscension: Math.floor(num(raw.maxAscension, 0)),
     achievements: strings(raw.achievements),
+    seen: strings(raw.seen),
     history,
     totals: {
       runs: Math.floor(num(totals.runs, 0)),

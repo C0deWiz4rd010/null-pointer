@@ -8,7 +8,7 @@ import { canUpgrade, upgradeCard } from '../cards/upgrades';
 import { GAME_EVENTS, cardPickOf, type CardPick, type EventChoice, type EventEffect, type GameEvent as StoryEvent } from '../data/events';
 import { RELIC_LIBRARY, type Relic, type RelicId, type RelicTier } from '../data/relics';
 import { applyEvent, type Cause, type EventBody, type GameEvent, type MoveKind } from './events';
-import { haltedPlan, isHostile, planAction, planText, settlePlan, type Aim, type EnemyPlan } from './enemyPlans';
+import { enemyDamage, haltedPlan, isHostile, planAction, planText, settlePlan, type Aim, type EnemyPlan } from './enemyPlans';
 import {
   ENEMIES,
   FALL_DAMAGE,
@@ -191,6 +191,9 @@ interface CombatSystemOptions {
   deck?: CardDefinition[];
   /** An encounter, or a single enemy that then comes with the first minion. */
   encounterId?: string;
+  /** The enemies themselves, in place of an encounter. */
+  members?: readonly Member[];
+  moduleId?: string;
   seed?: string;
   playerStart?: HexPos;
   enemyStart?: HexPos;
@@ -222,13 +225,9 @@ const KWORKER_CARD = 4;
 const DRAFT_REROLL_BASE = 25;
 const DRAFT_REROLL_STEP = 15;
 const DEFAULT_SEED = 'NULL_POINTER_VERTICAL_SLICE';
-/** Global enemy damage tuning (all enemies, before act/tier scaling). */
-const ENEMY_DAMAGE_BASE = 0.75;
 /** Entries the stack holds, and what everyone on and next to the player takes when it overflows. */
 const MAX_STACK = 8;
 const STACK_OVERFLOW_DAMAGE = 20;
-/** Marked hexes can be left, so they hit harder than an attack that follows. */
-const LOCKED_DAMAGE = 1.5;
 /** From the round after this one, every enemy attack gains 1 damage per round. */
 const CALM_ROUNDS = 7;
 const EXTRA_STEP_COST = 2;
@@ -304,7 +303,7 @@ export class CombatSystem {
     this.run = {
       seed,
       resumeCount: 0,
-      moduleId: 'netfilter',
+      moduleId: options.moduleId ?? 'netfilter',
       ascension: clampAscension(options.ascension ?? 0),
       plan: [],
       floorIndex: 0,
@@ -327,7 +326,7 @@ export class CombatSystem {
     this.run.plan = this.buildPlan();
     this.run.deck = (options.deck ?? startingDeck()).map((c) => this.newCopy(c));
     this.combat = this.freshCombat({
-      members: membersOf(options.encounterId),
+      members: options.members ?? membersOf(options.encounterId),
       boardId: boardById(options.boardId).id,
       enemyHpMul: 1,
       minionHpMul: 1,
@@ -1984,8 +1983,7 @@ export class CombatSystem {
         phaseTwo: this.isPhaseTwo(enemy),
         ward: this.wardOf(enemy)?.position ?? null,
         forkRoom: room > 0,
-        damage: (base, hits, locked) => Math.max(1, Math.round(base * ENEMY_DAMAGE_BASE * this.combat.enemyDmgMul * enemy.power * (locked ? LOCKED_DAMAGE : 1)))
-          + Math.round(pressure / hits),
+        damage: (base, hits, locked) => enemyDamage(base, locked, this.combat.enemyDmgMul * enemy.power) + Math.round(pressure / hits),
       });
       if (plan.steps.some((step) => step.type === 'fork')) room -= 1;
       this.withActor(enemy, { kind: 'enemy', id: enemy.id }, () => this.emit({ type: 'plan', target: enemy.uid, plan }));

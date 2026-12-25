@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { CombatSystem } from '../src/game/combat/CombatSystem';
 import type { EventBody, GameEvent } from '../src/game/combat/events';
 import { simulateRun } from '../src/game/sim/simulate';
-import { CARD_MS, ENEMY_PHASE_MS, Playback, buildTimeline, isPlaySpeed } from '../src/ui/timeline';
+import { CARD_MS, ENEMY_PHASE_MS, VICTORY_MS, Playback, buildTimeline, isPlaySpeed } from '../src/ui/timeline';
 
 let seq = 0;
 const ev = (body: EventBody, actor: string | null = 'e1'): GameEvent => ({ ...body, seq: (seq += 1), actor, cause: { kind: 'enemy', id: 'x' } });
@@ -19,13 +19,29 @@ describe('buildTimeline', () => {
         for (const speed of [0, 1, 2] as const) {
           const beats = buildTimeline(events, limit, speed);
           expect(beats.flatMap((b) => b.events)).toEqual(events);
-          expect(total(beats)).toBeLessThanOrEqual((speed === 0 ? 0 : limit / speed) + 0.001);
+          // The last blow of a won fight is drawn out on top of that.
+          const finale = events.some((e) => e.type === 'end' && e.outcome === 'victory') ? VICTORY_MS : 0;
+          expect(total(beats)).toBeLessThanOrEqual((speed === 0 ? 0 : (limit + finale) / speed) + 0.001);
         }
       }
       override playCard(ref: string, hex?: { q: number; r: number }): void { this.takeEvents(); super.playCard(ref, hex); this.checkAll(CARD_MS); }
       override endTurn(): void { this.takeEvents(); super.endTurn(); this.checkAll(ENEMY_PHASE_MS); }
     }
     for (const id of ['netfilter', 'bpf']) simulateRun(id, 'timeline', undefined, new Recorder());
+  });
+
+  test('only the last beat of a won fight is drawn out, and never when the game runs at once', () => {
+    const events = [hit('e1'), ev({ type: 'end', outcome: 'victory' }, null)];
+    const last = (list: GameEvent[], speed: 0 | 1 | 2) => buildTimeline(list, 5000, speed).at(-1)!.ms;
+    const plain = last([hit('e1'), ev({ type: 'end', outcome: 'defeat' }, null)], 1);
+    expect(last(events, 1)).toBe(plain + VICTORY_MS);
+    expect(last(events, 2)).toBe((plain + VICTORY_MS) / 2);
+    expect(last(events, 0)).toBe(0);
+  });
+
+  test('without effects there is no slow motion to wait for', () => {
+    const events = [hit('e1'), ev({ type: 'end', outcome: 'victory' }, null)];
+    expect(total(buildTimeline(events, 5000, 1, false))).toBe(total(buildTimeline(events, 5000, 1)) - VICTORY_MS);
   });
 
   test('silent events share a beat with their neighbour', () => {

@@ -41,6 +41,7 @@ und welche Entscheidungen unterwegs gefallen sind.
 | V Karte mit Wegen | erledigt |
 | W Modulkarten und Heap | erledigt |
 | X Belohnungen | erledigt |
+| Y Bühne und Einstieg | erledigt |
 
 ## A – Ausgangslage
 
@@ -318,9 +319,23 @@ Positions-Bot, 100 Läufe je Modul, vorher gegen nachher:
   47 %. Ausnahmen: `OPEN_PORT` bringt dem Bot fast nichts (24 % gegen 20 %), weil er Zyklen kaum ausgibt. `PREEMPT_RT` kann er
   nicht nutzen, weil er nur einen Schritt vorausschaut (mit drei Schritten Vorausschau 86 % gegen 69 %, vor der neuen Gegnerstärke).
 
+## Y – Bühne und Einstieg
+
+- Startbildschirm: Module als Reiter mit großer Figur, Fähigkeit und Startdeck; der Startknopf ist auch bei 1280×720 ohne
+  Scrollen sichtbar.
+- Sechs spielbare Lektionen ersetzen die Hinweisfenster im ersten Kampf. Jede ist ein kleiner Kampf mit einer Aufgabe, lässt sich
+  wiederholen und überspringen und ändert am laufenden Run nichts.
+- Bestiarium (`B`) mit 16 Gegnern: Werte und Pläne kommen aus dem Spiel selbst. Unbekannte Gegner bleiben verdeckt.
+- Bosse treten auf, in Phase zwei wird die Arena rot, der letzte Schlag läuft in Zeitlupe. Die Endbildschirme zeigen, wer
+  zuletzt traf und mit welchem Deck gespielt wurde.
+- Testbrowser zeichnen auf dem Prozessor (`--disable-gpu`), damit der Grafiktreiber dieses Rechners nicht belastet wird.
+- Drei Prüfer (Ablauf, Oberfläche, Bild und Zeit) meldeten 22 Punkte, ohne Doppelte 20, alle bestätigt und behoben. Die wichtigsten: Eine
+  Lektion lehrte eine Regel, die es nicht gibt (nicht gespielte Karten bleiben auf der Hand), das Bestiarium nannte bei Bossen zu
+  niedrige Werte, die Zeitlupe lief in normalen Siegen nie, und mit großer Schrift verdeckte der Zettel auf Handys das Brett.
+
 ## Offen für den Auftraggeber
 
-- Veröffentlichung: Online ist der Stand nach Q (25.12.2026). S, V, W, X und alles Spätere liegt nur auf `develop`. Eine Versionsnummer wurde nicht vergeben.
+- Veröffentlichung: Online ist der Stand nach Q (25.12.2026). S, V, W, X, Y und alles Spätere liegt nur auf `develop`. Eine Versionsnummer wurde nicht vergeben.
 - Spielspaß (Tor 1) können nur Testspieler beurteilen.
 - Bildrate auf einem echten Mittelklasse-Handy.
 - Klang und Musik anhören.

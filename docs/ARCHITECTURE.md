@@ -7,7 +7,7 @@ A short tour of how the game is put together and where to change things. For the
 
 ```
  ┌──────────────────────────── src/ui ─────────────────────────────┐
- │ NullPointerApp (orchestrator)  screens/  components/  keyboard   │  DOM, input, dialogs, tutorial
+ │ NullPointerApp (orchestrator)  screens/  components/  keyboard   │  DOM, input, dialogs, lessons
  └───────┬──────────────┬──────────────────┬──────────────┬────────┘
          │              │                  │              │
    src/renderer     src/audio          src/i18n        src/pwa.ts
@@ -78,7 +78,9 @@ machine. All other UI text and all game *content* (card/relic/event/module/enemy
 - `tooltip.ts`, `glossary.ts` — hover / focus / long-press tooltips and keyword highlighting inside card text.
 - `art/` — card pictures, relics and icons as two-ink SVG paths (`draw.ts` explains the notation).
 - `a11y.ts` — focus trap, focus restore across re-renders, polite live region.
-- `tutorial.ts` — the guided first fight (steps are data, texts live in i18n).
+- `tutorial.ts` — the panel of a lesson. The lessons themselves are data in `src/game/tutorial/lessons.ts`: a small fight
+  of its own `CombatSystem`, a goal and a reason to fail. The run waits untouched while a lesson is played.
+- `screens/bestiary.ts` shows `src/game/combat/bestiary.ts`: numbers and plans come from the real enemies, not from a table.
 - `share.ts` — challenge links (`?seed=…&module=…&asc=…`), strictly validated.
 
 The UI re-renders by rebuilding the affected DOM from the latest snapshot. Keyboard focus is preserved by index for

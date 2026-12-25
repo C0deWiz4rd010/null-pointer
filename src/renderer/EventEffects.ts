@@ -12,6 +12,8 @@ import { COLOR } from './theme';
 import { GLOW } from './Tiles';
 import type { TweenPool } from './tween';
 
+/** How long the last blow of a fight is drawn out. */
+export const FINALE_MS = 700;
 /** No more than three flashes in a second (WCAG 2.3.1); what happens in the same moment is one flash. */
 const FLASH_GAP_S = 0.34;
 /** A status that follows a blow of the same fighter this closely came with it. */
@@ -48,6 +50,8 @@ export class EventEffects {
   private play: Play | null = null;
   /** The next card falls flat (field 0x00): it shows nothing of what it would have done. */
   fizzles = false;
+  /** Number of the event in which the last enemy falls; null if somebody is still standing. */
+  finale: number | null = null;
   /** Where the played card lands. */
   focus: HexPos | null = null;
   level: FxLevel = 'full';
@@ -68,8 +72,12 @@ export class EventEffects {
     this.time = time;
   }
 
-  /** `landed` runs when the event can be seen: for a blow, when it arrives. Sounds hang on it. */
-  show(event: GameEvent, playerUid: string, landed: () => void = () => undefined): void {
+  /** `then` runs when the event can be seen: for a blow, when it arrives. Sounds hang on it. */
+  show(event: GameEvent, playerUid: string, then: () => void = () => undefined): void {
+    const landed = event.seq !== this.finale ? then : () => {
+      this.effects.slowMotion(FINALE_MS);
+      then();
+    };
     if (!this.snapshot || this.layout.radius === 0) { landed(); return; }
     if (event.type === 'hit') { this.hit(event, playerUid, landed); return; }
     if (event.type === 'status') { this.status(event, landed); return; }

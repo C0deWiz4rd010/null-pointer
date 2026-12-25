@@ -17,7 +17,10 @@ import { buildDeckViewer, buildSettings } from '../src/ui/screens/modals';
 import { buildModuleSelect } from '../src/ui/screens/moduleSelect';
 import { buildRestScreen } from '../src/ui/screens/rest';
 import { buildShopScreen } from '../src/ui/screens/shop';
-import { Tutorial, TUTORIAL_STEPS, stepAfterEvent } from '../src/ui/tutorial';
+import { startingDeckForModule } from '../src/game/cards/CardLibrary';
+import { MODULES } from '../src/game/run/modules';
+import { LessonPanel } from '../src/ui/tutorial';
+import { LESSONS } from '../src/game/tutorial/lessons';
 import { TooltipManager, placeTooltip } from '../src/ui/tooltip';
 import { CombatSystem } from '../src/game/combat/CombatSystem';
 import type { EngineState } from '../src/game/combat/state';
@@ -323,23 +326,39 @@ describe('screens', () => {
   const noop = () => undefined;
 
   test('module select lists every module, locks the paid ones and binds number keys', () => {
-    const actions = { pick: vi.fn(), continueRun: vi.fn(), changeAscension: vi.fn(), setSeed: vi.fn(), useDailySeed: vi.fn(), openSettings: noop };
-    const view = { meta: defaultMeta(), savedRun: null, ascension: 0, seedText: '', today: '2026-10-16' };
+    const actions = { pick: vi.fn(), continueRun: vi.fn(), changeAscension: vi.fn(), setSeed: vi.fn(), useDailySeed: vi.fn(), openSettings: noop, choose: vi.fn(), openBestiary: vi.fn(), playLessons: noop };
+    const view = { meta: defaultMeta(), savedRun: null, ascension: 0, seedText: '', today: '2026-10-16', chosen: 'netfilter' };
     const screen = buildModuleSelect(view, actions);
     expect(screen.el.querySelectorAll('.module-card')).toHaveLength(5);
     expect(screen.el.querySelectorAll('.module-card.locked')).toHaveLength(2);
     expect(Object.keys(screen.keys)).toEqual(expect.arrayContaining(['1', '2', '3', '4', '5', 'arrowleft', 'arrowright']));
     expect('c' in screen.keys).toBe(false);
     screen.keys['2']();
-    expect(actions.pick).toHaveBeenCalledOnce();
+    expect(actions.choose).toHaveBeenCalledWith(MODULES[1]);
+    expect(actions.pick).not.toHaveBeenCalled();
+    screen.keys['1'](); // already on the stage
+    expect(actions.pick).toHaveBeenCalledWith(MODULES[0]);
+    screen.keys.b();
+    expect(actions.openBestiary).toHaveBeenCalledOnce();
     (screen.el.querySelector('.seed-input') as HTMLInputElement).value = 'abc';
     screen.el.querySelector('.seed-input')?.dispatchEvent(new Event('input'));
     expect(actions.setSeed).toHaveBeenCalledWith('abc');
   });
 
+  test('the stage shows the chosen module with its whole starting deck, and never sells what the player cannot pay', () => {
+    for (const mod of MODULES) {
+      const { el } = buildModuleSelect({ meta: defaultMeta(), savedRun: null, ascension: 0, seedText: '', today: '2026-10-16', chosen: mod.id }, { pick: noop, continueRun: noop, changeAscension: noop, setSeed: noop, useDailySeed: noop, openSettings: noop, choose: noop, openBestiary: noop, playLessons: noop });
+      expect(el.querySelector('.module-name')?.textContent).toBe(mod.name);
+      const copies = [...el.querySelectorAll('.deck-slip')].map((slip) => Number(/×(\d+)$/.exec(slip.textContent ?? '')?.[1] ?? 1));
+      expect(copies.reduce((a, b) => a + b, 0), mod.id).toBe(startingDeckForModule(mod.id).length);
+      expect(el.querySelector<HTMLButtonElement>('.module-start')?.disabled, mod.id).toBe(Boolean(mod.unlockCost));
+      expect(el.querySelector('.module-role')?.textContent, mod.id).not.toMatch(/^ms\./);
+    }
+  });
+
   test('achievements say in words whether they are done', () => {
-    const view = { meta: { ...defaultMeta(), achievements: ['first_boot'] }, savedRun: null, ascension: 0, seedText: '', today: '2026-10-16' };
-    const { el } = buildModuleSelect(view, { pick: noop, continueRun: noop, changeAscension: noop, setSeed: noop, useDailySeed: noop, openSettings: noop });
+    const view = { meta: { ...defaultMeta(), achievements: ['first_boot'] }, savedRun: null, ascension: 0, seedText: '', today: '2026-10-16', chosen: 'netfilter' };
+    const { el } = buildModuleSelect(view, { pick: noop, continueRun: noop, changeAscension: noop, setSeed: noop, useDailySeed: noop, openSettings: noop, choose: noop, openBestiary: noop, playLessons: noop });
     const rows = [...el.querySelectorAll('.records-col:first-child .record-row')].map((r) => r.textContent);
     expect(rows[0]).toContain('done: ');
     expect(rows[1]).toContain('open: ');
@@ -348,7 +367,7 @@ describe('screens', () => {
   test('recent runs count the floors their version had', () => {
     const record = { at: 0, moduleId: 'ext4', ascension: 0, seed: 's', cycles: 0 };
     const history = [{ ...record, won: true, floors: 15, of: 15 }, { ...record, won: true, floors: 12 }];
-    const { el } = buildModuleSelect({ meta: { ...defaultMeta(), history }, savedRun: null, ascension: 0, seedText: '', today: '2026-10-16' }, { pick: noop, continueRun: noop, changeAscension: noop, setSeed: noop, useDailySeed: noop, openSettings: noop });
+    const { el } = buildModuleSelect({ meta: { ...defaultMeta(), history }, savedRun: null, ascension: 0, seedText: '', today: '2026-10-16', chosen: 'netfilter' }, { pick: noop, continueRun: noop, changeAscension: noop, setSeed: noop, useDailySeed: noop, openSettings: noop, choose: noop, openBestiary: noop, playLessons: noop });
     const rows = [...el.querySelectorAll('.records-col:last-child .record-row')].map((r) => r.textContent);
     expect(rows[0]).toContain('floor 15/15');
     expect(rows[1]).toContain('floor 12/12');
@@ -358,8 +377,8 @@ describe('screens', () => {
     const c = run();
     const saved = c.serializeRun();
     const screen = buildModuleSelect(
-      { meta: defaultMeta(), savedRun: saved, ascension: 0, seedText: '', today: '2026-10-16' },
-      { pick: noop, continueRun: noop, changeAscension: noop, setSeed: noop, useDailySeed: noop, openSettings: noop },
+      { meta: defaultMeta(), savedRun: saved, ascension: 0, seedText: '', today: '2026-10-16', chosen: 'netfilter' },
+      { pick: noop, continueRun: noop, changeAscension: noop, setSeed: noop, useDailySeed: noop, openSettings: noop, choose: noop, openBestiary: noop, playLessons: noop },
     );
     expect(screen.el.querySelector('.continue-run')).not.toBeNull();
     expect('c' in screen.keys).toBe(true);
@@ -368,8 +387,8 @@ describe('screens', () => {
   test('seed text typed by the player is never rendered as markup', () => {
     const evil = '<script>window.hacked=1</script>';
     const screen = buildModuleSelect(
-      { meta: defaultMeta(), savedRun: null, ascension: 0, seedText: evil, today: '2026-10-16' },
-      { pick: noop, continueRun: noop, changeAscension: noop, setSeed: noop, useDailySeed: noop, openSettings: noop },
+      { meta: defaultMeta(), savedRun: null, ascension: 0, seedText: evil, today: '2026-10-16', chosen: 'netfilter' },
+      { pick: noop, continueRun: noop, changeAscension: noop, setSeed: noop, useDailySeed: noop, openSettings: noop, choose: noop, openBestiary: noop, playLessons: noop },
     );
     expect(screen.el.querySelector('script')).toBeNull();
     expect((screen.el.querySelector('.seed-input') as HTMLInputElement).value).toBe(evil);
@@ -565,8 +584,9 @@ describe('screens', () => {
     const c = run();
     const again = vi.fn();
     const screen = buildGameOver({
-      stats: c.snapshot().runStats, cleared: 3, maxFloors: 12, moduleId: 'netfilter', seed: 'my-seed', shareUrl: 'http://x/?seed=my-seed', bounty: 12, outcome: null, newAscension: null,
+      stats: c.snapshot().runStats, cleared: 3, maxFloors: 12, moduleId: 'netfilter', seed: 'my-seed', shareUrl: 'http://x/?seed=my-seed', bounty: 12, outcome: null, newAscension: null, deck: [], relics: [], lastBlow: { cause: { kind: 'enemy', id: 'cron-d' }, action: 'HOURLY', damage: 9 },
     }, again);
+    expect(screen.el.querySelector('.last-blow')?.textContent).toMatch(/cron\.d.*9|9.*cron\.d/);
     expect(screen.el.textContent).toContain('Seed my-seed');
     expect(screen.el.querySelector('[data-autofocus]')).not.toBeNull();
     screen.keys.r();
@@ -629,80 +649,62 @@ describe('settings dialog', () => {
   });
 });
 
-// ── Tutorial ──────────────────────────────────────────────────────────────────
+// ── Lessons ───────────────────────────────────────────────────────────────────
 
-describe('tutorial', () => {
-  test('steps advance on the right event only', () => {
-    const selectIdx = TUTORIAL_STEPS.findIndex((s) => s.advanceOn === 'cardSelected');
-    expect(stepAfterEvent(selectIdx, 'cardSelected')).toBe(selectIdx + 1);
-    expect(stepAfterEvent(selectIdx, 'turnEnded')).toBe(selectIdx);
-    expect(stepAfterEvent(0, 'cardPlayed')).toBe(0);
+describe('lesson panel', () => {
+  const lesson = LESSONS[0];
+  const make = () => {
+    const actions = { next: vi.fn(), retry: vi.fn(), leave: vi.fn() };
+    const panel = new LessonPanel(actions);
+    document.body.appendChild(panel.el);
+    const show = (state: 'playing' | 'done' | 'failed', index = 0) => panel.show({ lesson: LESSONS[index], index, total: LESSONS.length, state, anchor: 'board' });
+    return { actions, panel, show };
+  };
+
+  test('says what to do, praises, and starts over after a failure', () => {
+    const { actions, panel, show } = make();
+    show('playing');
+    expect(panel.el.textContent).toContain(tr(`les.${lesson.id}.title` as I18nKey));
+    panel.el.querySelector<HTMLButtonElement>('.retry')!.click();
+    show('failed');
+    panel.el.querySelector<HTMLButtonElement>('.primary')!.click();
+    expect(actions.retry).toHaveBeenCalledTimes(2);
+    show('done');
+    expect(document.activeElement).toBe(panel.el.querySelector('.primary'));
+    panel.el.querySelector<HTMLButtonElement>('.primary')!.click();
+    expect(actions.next).toHaveBeenCalledOnce();
+    panel.el.querySelector<HTMLButtonElement>('.leave')!.click();
+    expect(actions.leave).toHaveBeenCalledOnce();
   });
 
-  test('every step has text and anchors point at selectors the game renders', () => {
-    for (const step of TUTORIAL_STEPS) {
-      expect(tr(`tut.${step.id}.title` as I18nKey).length).toBeGreaterThan(2);
-      expect(tr(`tut.${step.id}.body` as I18nKey).length).toBeGreaterThan(20);
-    }
-    expect(TUTORIAL_STEPS.map((s) => s.id)).toContain('end');
+  test('nothing is left to skip at the end', () => {
+    const { panel, show } = make();
+    show('done', LESSONS.length - 1);
+    expect(panel.el.querySelector('.leave')).toBeNull();
+  });
+
+  test('spotlights the anchor again after the board was rebuilt, and clears it', () => {
+    const { panel, show } = make();
+    const board = () => document.body.appendChild(h('div', { class: 'board-shell' }));
+    const old = board();
+    show('playing');
+    expect(old.classList.contains('tutorial-highlight')).toBe(true);
+    old.remove();
+    const fresh = board();
+    show('playing');
+    expect(fresh.classList.contains('tutorial-highlight')).toBe(true);
+    panel.hide();
+    expect(fresh.classList.contains('tutorial-highlight')).toBe(false);
+    expect(panel.el.classList.contains('hidden')).toBe(true);
   });
 
   test('touch screens get their own wording, others see key caps', () => {
-    const at = (id: string) => {
-      const t = new Tutorial(() => undefined);
-      t.start();
-      while (t.el.dataset.step !== id) t.next();
-      return t.el.querySelector('.tutorial-body') as HTMLElement;
-    };
-    expect([...at('hand').querySelectorAll('kbd')].map((k) => k.textContent)).toEqual(['1', '5']);
+    const at = (index: number) => { const { panel, show } = make(); show('playing', index); return panel.el.querySelector('.tutorial-body') as HTMLElement; };
+    const rule = LESSONS.findIndex((l) => l.id === 'rule');
+    expect(at(rule).querySelector('kbd')?.textContent).toBe('Q');
     vi.stubGlobal('matchMedia', () => ({ matches: true }));
-    for (const { id, touch } of TUTORIAL_STEPS.filter((s) => s.touch)) {
-      expect(touch && at(id).textContent, id).not.toMatch(/\[|click|press \[|point at/i);
-      expect(at(id).querySelector('kbd'), id).toBeNull();
-    }
+    expect(at(rule).querySelector('kbd')).toBeNull();
     vi.unstubAllGlobals();
-  });
-
-  test('next walks to the end and reports completion; skip reports abandonment', () => {
-    const done = vi.fn();
-    const t = new Tutorial(done);
-    document.body.appendChild(t.el);
-    t.start();
-    expect(t.active).toBe(true);
-    for (let i = 0; i < TUTORIAL_STEPS.length; i += 1) t.next();
-    expect(t.active).toBe(false);
-    expect(done).toHaveBeenCalledWith(true);
-
-    const skipped = vi.fn();
-    const t2 = new Tutorial(skipped);
-    t2.start();
-    t2.skip();
-    expect(skipped).toHaveBeenCalledWith(false);
-    expect(t2.el.classList.contains('hidden')).toBe(true);
-  });
-
-  test('spotlights the anchor element and clears it afterwards', () => {
-    const anchor = h('div', { class: 'board-shell' });
-    document.body.appendChild(anchor);
-    const t = new Tutorial(() => undefined);
-    document.body.appendChild(t.el);
-    t.start();
-    expect(anchor.classList.contains('tutorial-highlight')).toBe(true);
-    t.skip();
-    expect(anchor.classList.contains('tutorial-highlight')).toBe(false);
-  });
-
-  test('game events move the tutorial along', () => {
-    const t = new Tutorial(() => undefined);
-    document.body.appendChild(t.el);
-    t.start();
-    const selectIdx = TUTORIAL_STEPS.findIndex((s) => s.advanceOn === 'cardSelected');
-    for (let i = 0; i < selectIdx; i += 1) t.next();
-    t.notify('cardSelected');
-    expect(t.stepIndex).toBe(selectIdx + 1);
-    t.skip();
-    t.notify('cardPlayed'); // ignored when inactive
-    expect(t.stepIndex).toBe(selectIdx + 1);
   });
 });
 

@@ -53,6 +53,10 @@
   a rare relic. No event repeats before you have seen all 14. You pick which card to upgrade, remove or copy and see it before
   and after, and every choice shows what came of it. HP, cycles, relics and deck stay in view between fights.
 - Enemies of the second and third act are stronger, `netfilter.ko` has 8 more HP.
+- **Lessons:** six small fights teach the rules one at a time and replace the pop-up tutorial. They never touch the run.
+- **New start screen** with the figure, ability and deck of each module, and a **bestiary** (`B`) of the enemies you have met.
+- Bosses make an entrance, the arena turns red in their second phase, the last blow lands in slow motion, and the end
+  screens show who dealt it and the deck you played.
 
 ## [0.2.0] — 2026-10-23
 

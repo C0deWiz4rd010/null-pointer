@@ -5,21 +5,23 @@ const CI = Boolean(process.env.CI);
 const PORT = Number(process.env.E2E_PORT ?? 5273);
 // The installed Chrome is used everywhere; GitHub's runners bring it along.
 const channel = 'chrome';
-// The runners have no graphics card and draw every frame on the processor: one test at a time, fewer pixels, more patience.
-const cheap = CI ? { deviceScaleFactor: 1 } : {};
+// Every frame is drawn on the processor: fewer pixels, more patience, and on GitHub's small runners one test at a time.
+const cheap = { deviceScaleFactor: 1 };
 
 export default defineConfig({
   testDir: 'e2e',
-  timeout: CI ? 120_000 : 60_000,
-  expect: { timeout: 10_000 },
+  timeout: 120_000,
+  expect: { timeout: 20_000 },
   fullyParallel: true,
-  workers: CI ? 1 : undefined,
+  workers: CI ? 1 : 6,
   retries: CI ? 1 : 0,
   reporter: CI ? [['list'], ['github'], ['html', { open: 'never' }]] : 'list',
   use: {
     baseURL: `http://localhost:${PORT}/null-pointer/`,
     locale: 'en-US',
     trace: 'retain-on-failure',
+    // Drawn on the processor: the same picture on every machine, and no graphics driver has to cope with a dozen browsers.
+    launchOptions: { args: ['--disable-gpu'] },
   },
   projects: [
     { name: 'desktop', use: { ...devices['Desktop Chrome'], ...cheap, channel } },

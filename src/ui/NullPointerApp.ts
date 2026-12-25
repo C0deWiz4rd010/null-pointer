@@ -5,7 +5,7 @@ import { DEFAULT_AUDIO } from '../audio/audioSettings';
 import type { Mood } from '../audio/musicTheory';
 import { CombatSystem, blastRadius, type CardPreview, type CombatSnapshot, type DraftItem, type EnemyIntent } from '../game/combat/CombatSystem';
 import type { DeckCard, EngineState, EventOutcome } from '../game/combat/state';
-import type { ModuleDefinition } from '../game/run/modules';
+import { MODULES, type ModuleDefinition } from '../game/run/modules';
 import { RULES_VERSION } from '../game/run/rules';
 import type { CardDefinition } from '../game/cards/types';
 import type { GameEvent as CombatEvent } from '../game/combat/events';
@@ -21,6 +21,7 @@ import {
   type RunOutcome,
   type RunRecord,
 } from '../game/meta/Meta';
+import { LESSONS, createLesson, type LessonState } from '../game/tutorial/lessons';
 import { SaveService, browserStorage } from '../game/meta/SaveService';
 import { templateOf } from '../game/combat/enemies';
 import { DROP_DAMAGE } from '../game/modules/moduleKits';
@@ -33,6 +34,7 @@ import { canTransition, isInRun, type AppState } from './appState';
 import { buildHand, fitCards } from './components/hand';
 import { buildBoardOverlay, buildBoot, buildLog, buildStats, describeBoard, fallingText, fighterArchetype, intentText, returning } from './components/hud';
 import { reasonText, statusName } from './engineText';
+import { BossEntrance } from './components/bossEntrance';
 import { flashNotice, showCombatIntro, showRoundBanner } from './components/toasts';
 import { h, setChildren } from './dom';
 import { moveCursor, type CursorDirection } from '../renderer/boardAim';
@@ -42,7 +44,8 @@ import { buildCardPick } from './screens/cardPick';
 import { buildDraftScreen, relicFirst } from './screens/draft';
 import { buildReveal, outcomeText } from './screens/reveal';
 import { buildEventScreen } from './screens/event';
-import { buildGameOver, buildVictory, type EndView } from './screens/endScreens';
+import { buildBestiary, firstPage } from './screens/bestiary';
+import { buildGameOver, buildVictory, type EndView, type LastBlow } from './screens/endScreens';
 import { buildMapScreen } from './screens/map';
 import { buildConfirm, buildDeckViewer, buildHelp, buildSettings, type ConfirmView } from './screens/modals';
 import { buildModuleSelect } from './screens/moduleSelect';
@@ -53,7 +56,7 @@ import { registerServiceWorker } from '../pwa';
 import { buildShareUrl, parseShareParams } from './share';
 import { CARD_MS, ENEMY_PHASE_MS, Playback, buildTimeline, revealsAnything, type PlaySpeed } from './timeline';
 import { TooltipManager } from './tooltip';
-import { Tutorial } from './tutorial';
+import { LessonPanel } from './tutorial';
 
 /** Screens between two fights: they carry the line with HP, cycles and deck. */
 const BETWEEN_FIGHTS: ReadonlySet<AppState> = new Set<AppState>(['draft', 'map', 'event', 'rest', 'shop']);
@@ -63,8 +66,23 @@ const OVERLAY_STATES: ReadonlySet<AppState> = new Set<AppState>(['draft', 'map',
 const UPRIGHT = '(max-width: 860px) and (min-height: 521px), (max-width: 559px)';
 const matches = (query: string): boolean => typeof window.matchMedia === 'function' && window.matchMedia(query).matches;
 
+/** The tutorial in progress. */
+interface LessonRun {
+  index: number;
+  state: LessonState;
+  /** The screen it was started from. */
+  back: AppState;
+  /** What the player wanted to do before it. */
+  then: (() => void) | null;
+  /** What could still be taken back in the run. */
+  undo: EngineState[];
+}
+
 export class NullPointerApp {
-  private readonly combat = new CombatSystem({ seed: `NP-${Date.now().toString(36)}` });
+  /** The run. It waits here untouched while a lesson is on. */
+  private readonly run = new CombatSystem({ seed: `NP-${Date.now().toString(36)}` });
+  /** The fight on screen: that of the run, or a lesson. */
+  private combat = this.run;
   private readonly renderer = new PixiRenderer();
   private readonly save = new SaveService(browserStorage());
   private meta: MetaState = this.save.loadMeta();
@@ -78,10 +96,12 @@ export class NullPointerApp {
   private readonly modalOverlay = h('div', { class: 'modal-overlay hidden' });
   private readonly tooltip = new TooltipManager(this.shell);
   private readonly announcer = new Announcer();
-  private readonly tutorial = new Tutorial((completed) => this.onTutorialFinished(completed));
+  private readonly entrance = new BossEntrance(this.shell);
+  private readonly lessonPanel = new LessonPanel({ next: () => this.nextLesson(), retry: () => this.enterLesson(), leave: () => this.leaveLessons(false) });
 
   // Navigation
   private appState: AppState = 'module-select';
+  private lesson: LessonRun | null = null;
   private modal: ModalKind | null = null;
   private modalReturnFocus: HTMLElement | null = null;
   private confirmView: ConfirmView | null = null;
@@ -99,6 +119,9 @@ export class NullPointerApp {
   private cardPick: { pick: CardPick; chosen: string | null; /** Looked at last, and where the list stood then. */ last: string | null; scroll: number; apply: (cardId: string) => void } | null = null;
   /** Until then clicks on a screen do nothing: the second half of a double click was meant for the one before. */
   private deafUntil = 0;
+  /** Module on the stage of the first screen, and the open page of the bestiary. */
+  private chosenModule = '';
+  private beast: string | null = null;
   private ascensionLevel = 0;
   private seedText = '';
   /** Seed from a shared challenge link, shown as a banner on the module screen. */
@@ -110,6 +133,7 @@ export class NullPointerApp {
   private runDaily: string | undefined;
   private runRecorded = false;
   private lastOutcome: RunOutcome | null = null;
+  private lastBlow: LastBlow | null = null;
   private newAscensionUnlocked: number | null = null;
 
   // Combat observation (for sounds and effects)
@@ -176,13 +200,13 @@ export class NullPointerApp {
       this.moduleSelectOverlay,
       this.modalOverlay,
       this.tooltip.el,
-      this.tutorial.el,
+      this.lessonPanel.el,
       this.announcer.el,
     );
     this.root.replaceChildren(this.shell);
     this.tooltip.attach();
     this.attachUiSounds();
-    this.screenOverlay.addEventListener('click', (e) => { if (e.detail > 0 && performance.now() < this.deafUntil) e.stopPropagation(); }, { capture: true });
+    this.screenOverlay.addEventListener('click', (e) => { if (e.detail > 0 && e.timeStamp < this.deafUntil) e.stopPropagation(); }, { capture: true });
     this.modalOverlay.addEventListener('click', (e) => { if (e.target === this.modalOverlay) this.closeModal(); });
 
     // The menu is there at once; the board loads behind it. A click that comes earlier waits for it.
@@ -213,6 +237,7 @@ export class NullPointerApp {
     const challenge = parseShareParams(window.location.search);
     if (!challenge) return;
     this.seedText = challenge.seed;
+    if (challenge.module) this.chosenModule = challenge.module;
     this.challengeSeed = challenge.seed;
     this.challengeOutdated = (challenge.rules ?? 1) !== RULES_VERSION;
     if (challenge.ascension !== undefined) this.ascensionLevel = Math.min(challenge.ascension, this.meta.maxAscension);
@@ -279,6 +304,12 @@ export class NullPointerApp {
     this.prevPlayerHp = this.combat.snapshot().player.hp;
   }
 
+  /** Takes the enemies as they are: nothing about them is news. */
+  private knowEnemies({ enemies }: Pick<CombatSnapshot, 'enemies'>): void {
+    this.prevEnemyHps = new Map(enemies.map((e) => [e.uid, e.hp]));
+    this.prevEnemyPhaseTwo = new Set(enemies.filter((e) => e.phaseTwo).map((e) => e.uid));
+  }
+
   /** A click on a module: unlock it, or start a run. Both ask first if something would be lost. */
   private pickModule(mod: ModuleDefinition): void {
     // Clicks during loading queue up; the first one counts.
@@ -295,13 +326,19 @@ export class NullPointerApp {
       return;
     }
     const saved = this.save.loadRun();
-    if (!saved) { this.startRun(mod); return; }
+    if (!saved) { this.setOff(mod); return; }
     this.askConfirm({
       title: t('confirm.newRunTitle'),
       body: t('confirm.newRunBody', { floor: saved.path.length }),
       confirmLabel: t('confirm.newRunYes'),
-      onConfirm: () => this.startRun(mod),
+      onConfirm: () => this.setOff(mod),
     });
+  }
+
+  /** Starts a run; whoever plays for the first time is shown the ropes before it. */
+  private setOff(mod: ModuleDefinition): void {
+    if (this.meta.settings.tutorialDone) this.startRun(mod);
+    else this.startLessons(() => this.startRun(mod));
   }
 
   private startRun(mod: ModuleDefinition): void {
@@ -309,6 +346,7 @@ export class NullPointerApp {
     this.runDaily = dailyDateOfSeed(seed);
     this.runRecorded = false;
     this.lastOutcome = null;
+    this.lastBlow = null;
     this.newAscensionUnlocked = null;
     this.save.clearRun();
     this.combat.setSeed(seed);
@@ -385,7 +423,6 @@ export class NullPointerApp {
       this.closeChoice();
     } else if (!this.setState('module-select')) return;
     this.tooltip.hide();
-    this.tutorial.skip();
     this.resetCombatTracking();
     this.render();
     this.renderModuleSelect();
@@ -433,11 +470,80 @@ export class NullPointerApp {
     this.renderer.resetFight();
     this.render();
     const snap = this.combat.snapshot();
-    showCombatIntro(this.shell, snap, source);
+    if (snap.enemyTier === 'boss') this.entrance.show(snap);
+    else showCombatIntro(this.shell, snap, source);
+    this.remember(snap.enemies.map((e) => e.id));
     this.announcer.say(t('say.engaged', { enemy: snap.enemies[0]?.name ?? t('hud.enemy'), floor: snap.encounterNumber, total: snap.maxEncounters }));
-    if (!this.meta.settings.tutorialDone && snap.encounterNumber === 1 && !this.tutorial.active) {
-      setTimeout(() => { if (this.appState === 'combat') this.tutorial.start(); }, 900);
-    }
+  }
+
+  /** Enemies the player has met have a page in the bestiary. */
+  private remember(ids: string[]): void {
+    const fresh = ids.filter((id) => !this.meta.seen.includes(id));
+    if (fresh.length > 0) this.updateMeta((m) => ({ ...m, seen: [...new Set([...m.seen, ...fresh])] }));
+  }
+
+  // ── Tutorial ───────────────────────────────────────────────────────────────
+
+  /** Plays the lessons, then goes on with `then` or back to where the player was. */
+  private startLessons(then: (() => void) | null): void {
+    this.lesson = { index: 0, state: 'playing', back: this.lesson?.back ?? this.appState, then: then ?? this.lesson?.then ?? null, undo: this.lesson?.undo ?? this.undoStack };
+    this.enterLesson();
+  }
+
+  private enterLesson(): void {
+    if (!this.lesson) return;
+    this.lesson.state = 'playing';
+    this.appState = 'combat';
+    this.swapFight(createLesson(LESSONS[this.lesson.index]));
+    this.lessonPanel.relocalize();
+    this.render();
+  }
+
+  private nextLesson(): void {
+    if (!this.lesson) return;
+    if (this.lesson.index + 1 >= LESSONS.length) { this.leaveLessons(true); return; }
+    this.lesson.index += 1;
+    this.enterLesson();
+  }
+
+  private leaveLessons(completed: boolean): void {
+    const { lesson } = this;
+    if (!lesson) return;
+    this.lesson = null;
+    this.lessonPanel.hide();
+    this.updateMeta((m) => ({ ...m, settings: { ...m.settings, tutorialDone: true } }));
+    if (completed) this.announcer.say(t('say.tutorialDone'));
+    this.appState = lesson.back;
+    this.swapFight(this.run);
+    this.undoStack = lesson.undo;
+    if (lesson.then) lesson.then();
+    else this.render();
+  }
+
+  /** Puts another fight on the board, as if it had been there all along. */
+  private swapFight(combat: CombatSystem): void {
+    this.playback.cancel();
+    this.layoutEl.classList.remove('is-playing');
+    this.combat = combat;
+    this.undoStack = [];
+    this.aimingAbility = false;
+    this.clearAim();
+    this.resetCombatTracking();
+    const snap = combat.snapshot();
+    this.prevRound = snap.round;
+    this.knowEnemies(snap);
+    this.topInset = 0;
+    this.setLogOpen(false);
+    this.renderer.resetFight();
+  }
+
+  /** Shows the note of the lesson, once the screen has caught up with the fight. */
+  private syncLesson(snap: CombatSnapshot): void {
+    this.layoutEl.classList.toggle('is-lesson', this.lesson !== null);
+    if (!this.lesson || this.shown) return;
+    const { index, state } = this.lesson;
+    this.syncInert();
+    this.lessonPanel.show({ lesson: LESSONS[index], index, total: LESSONS.length, state, anchor: LESSONS[index].anchor(snap) });
   }
 
   // ── Combat actions ─────────────────────────────────────────────────────────
@@ -466,7 +572,6 @@ export class NullPointerApp {
     this.combat.selectCard(card.uid);
     if (wasSelected) { soundSystem.play('uiBack'); this.render(); return; }
     soundSystem.play('cardSelect');
-    this.tutorial.notify('cardSelected');
     const after = this.combat.snapshot();
     const auto = this.meta.settings.autoTarget !== false && card.target === 'enemy' && after.validTargetHexes.length === 1;
     if (auto) {
@@ -480,7 +585,7 @@ export class NullPointerApp {
   private playCard(card: DeckCard, hex?: HexPos): void {
     soundSystem.playCard(card);
     this.renderer.aimCard(hex ?? null);
-    this.perform(() => this.combat.playCard(card.uid, hex), CARD_MS, false, () => this.tutorial.notify('cardPlayed'));
+    this.perform(() => this.combat.playCard(card.uid, hex), CARD_MS, false);
   }
 
   /** Uses the ability of the module; if it needs a hex, the next click on the board chooses it. */
@@ -505,11 +610,11 @@ export class NullPointerApp {
 
   private runAbility(hex?: HexPos): void {
     if (this.combat.snapshot().ability.moduleId !== 'wireguard') soundSystem.play('cpu');
-    this.perform(() => this.combat.useAbility(hex), CARD_MS, false, () => undefined);
+    this.perform(() => this.combat.useAbility(hex), CARD_MS, false);
   }
 
   /** Runs an engine command at once and then shows its events one after the other. */
-  private perform(command: () => void, limit: number, skipOnly: boolean, after: () => void): void {
+  private perform(command: () => void, limit: number, skipOnly: boolean): void {
     this.playback.finish();
     this.aimingAbility = false;
     this.combat.takeEvents();
@@ -522,11 +627,11 @@ export class NullPointerApp {
     if (skipOnly || revealsAnything(events, before, this.combat.capture())) this.undoStack = [];
     else this.undoStack.push(before);
     this.clearAim();
-    this.recordOutcome();
+    this.takeStock(events);
     this.shownIntents = skipOnly ? intents : this.combat.snapshot().intents;
     this.playFocus = rememberFocus(this.rebuiltParts());
     const speed = this.meta.settings.speed ?? 1;
-    const beats = buildTimeline(events, limit, speed);
+    const beats = buildTimeline(events, limit, speed, this.currentFxLevel() !== 'off');
     this.renderer.beginEvents(events, speed);
     this.shown = shown;
     this.skipOnly = skipOnly;
@@ -551,7 +656,7 @@ export class NullPointerApp {
         this.acting = null;
         this.layoutEl.classList.remove('is-playing');
         sayDamage();
-        after();
+        if (this.lesson && this.lesson.state !== 'playing') soundSystem.play(this.lesson.state === 'done' ? 'achievement' : 'uiError');
         this.render();
         this.playFocus = null;
         if (this.aimedHex && this.appState === 'combat') this.showHexInfo(this.aimedHex);
@@ -565,6 +670,13 @@ export class NullPointerApp {
    */
   private attachSkip(): void {
     const skip = (e: Event) => {
+      if (this.entrance.active) {
+        // The key that chose the boss is often still down.
+        if (!(e instanceof KeyboardEvent && e.repeat)) this.entrance.end();
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        return true;
+      }
       if (!this.playback.active || !this.skipOnly) return false;
       e.preventDefault();
       e.stopImmediatePropagation();
@@ -645,7 +757,7 @@ export class NullPointerApp {
   }
 
   private step(hex: HexPos): void {
-    this.perform(() => this.combat.stepTo(hex), CARD_MS, false, () => this.tutorial.notify('stepped'));
+    this.perform(() => this.combat.stepTo(hex), CARD_MS, false);
   }
 
   /** Takes the last card or step back, as long as it told the player nothing new. */
@@ -658,8 +770,7 @@ export class NullPointerApp {
     this.combat.load(state);
     const { player, enemies } = this.combat.snapshot();
     this.prevPlayerHp = player.hp;
-    this.prevEnemyHps = new Map(enemies.map((e) => [e.uid, e.hp]));
-    this.prevEnemyPhaseTwo = new Set(enemies.filter((e) => e.phaseTwo).map((e) => e.uid));
+    this.knowEnemies({ enemies });
     this.clearAim();
     soundSystem.play('uiBack');
     this.announcer.say(t('say.undone'));
@@ -702,7 +813,7 @@ export class NullPointerApp {
     this.playback.finish();
     if (this.appState !== 'combat' || !this.combat.snapshot().canEndTurn) return;
     soundSystem.play('endTurn');
-    this.perform(() => this.combat.endTurn(), ENEMY_PHASE_MS, true, () => this.tutorial.notify('turnEnded'));
+    this.perform(() => this.combat.endTurn(), ENEMY_PHASE_MS, true);
   }
 
   /** Numbers, sounds and highlights for one beat. Returns the damage the player took. */
@@ -1002,7 +1113,7 @@ export class NullPointerApp {
     setLang(lang);
     this.updateMeta((m) => ({ ...m, settings: { ...m.settings, lang } }));
     this.tooltip.hide();
-    this.tutorial.relocalize();
+    this.lessonPanel.relocalize();
     this.screenId = '';
     this.render();
     if (this.modal) this.openModal(this.modal);
@@ -1028,17 +1139,7 @@ export class NullPointerApp {
 
   private replayTutorial(): void {
     this.closeModal();
-    if (this.appState === 'combat') {
-      this.tutorial.start();
-    } else {
-      flashNotice(this.shell, t('toast.tutorial'), t('toast.tutorialLater'));
-      this.updateMeta((m) => ({ ...m, settings: { ...m.settings, tutorialDone: false } }));
-    }
-  }
-
-  private onTutorialFinished(completed: boolean): void {
-    this.updateMeta((m) => ({ ...m, settings: { ...m.settings, tutorialDone: true } }));
-    if (completed) this.announcer.say(t('say.tutorialDone'));
+    this.startLessons(null);
   }
 
   // ── Modals ─────────────────────────────────────────────────────────────────
@@ -1056,6 +1157,11 @@ export class NullPointerApp {
       panel = buildConfirm(this.confirmView, () => this.closeModal());
     } else if (kind === 'help') {
       panel = buildHelp(() => this.closeModal());
+    } else if (kind === 'bestiary') {
+      panel = buildBestiary({ seen: this.meta.seen, chosen: this.beast ?? firstPage(this.meta.seen) }, {
+        choose: (id) => { this.showBeast(id); },
+        close: () => this.closeModal(),
+      });
     } else if (kind === 'deck') {
       panel = buildDeckViewer(this.combat.snapshot(), () => this.closeModal());
     } else {
@@ -1067,7 +1173,7 @@ export class NullPointerApp {
         textScale: this.meta.settings.textScale ?? 1,
         autoTarget: this.meta.settings.autoTarget !== false,
         speed: this.meta.settings.speed ?? 1,
-        inRun: isInRun(this.appState),
+        inRun: isInRun(this.appState) && !this.lesson,
         moduleId: isInRun(this.appState) ? this.combat.snapshot().selectedModuleId : null,
       }, {
         setVolume: (key, value) => this.setVolume(key, value),
@@ -1094,6 +1200,14 @@ export class NullPointerApp {
     if (!same) this.modalOverlay.scrollTop = 0;
     if (focusAt >= 0) restoreFocusIndex(this.modalOverlay, focusAt);
     else focusFirst(this.modalOverlay);
+  }
+
+  private showBeast(id: string): void {
+    this.beast = id;
+    this.openModal('bestiary');
+    // On a phone the page lies below the list; elsewhere the list has to stay in view.
+    const page = this.modalOverlay.querySelector('.beast-open');
+    if (page && page.getBoundingClientRect().top > window.innerHeight * 0.55) page.scrollIntoView({ block: 'nearest' });
   }
 
   private askConfirm(view: ConfirmView): void {
@@ -1123,9 +1237,14 @@ export class NullPointerApp {
   /** Background content is inert while a dialog or full-screen overlay is on top. */
   private syncInert(): void {
     const overlayOpen = OVERLAY_STATES.has(this.appState) || this.appState === 'module-select';
-    this.layoutEl.inert = overlayOpen || this.modal !== null;
+    this.layoutEl.inert = overlayOpen || this.modal !== null || this.lessonOver();
     this.screenOverlay.inert = this.modal !== null;
     this.moduleSelectOverlay.inert = this.modal !== null;
+  }
+
+  /** The lesson has been decided: the fight waits until the player goes on. */
+  private lessonOver(): boolean {
+    return this.lesson !== null && this.lesson.state !== 'playing' && !this.shown;
   }
 
   // ── Keyboard ───────────────────────────────────────────────────────────────
@@ -1149,13 +1268,15 @@ export class NullPointerApp {
     const ctx: KeyContext = {
       state: this.appState,
       modal: this.modal,
-      screenKeys: new Set(Object.keys(this.screenKeys)),
+      // Enter belongs to the control that has the focus, if there is one.
+      screenKeys: new Set(Object.keys(this.screenKeys).filter((key) => key !== 'enter' || !(target instanceof Element && target.closest('button, a, input, select, textarea')))),
       logOpen: this.logOpen,
       hasSelection: this.aimingAbility || this.combat.snapshot().selectedUid !== null,
       hasCursor: this.hasCursor && document.activeElement === document.body,
     };
     const action = resolveKey({ key: e.key, ctrl: e.ctrlKey, alt: e.altKey, meta: e.metaKey, repeat: e.repeat, typing }, ctx);
     if (action.type === 'none') return;
+    if (this.lessonOver() && !this.modal && !['help', 'settings', 'mute', 'deck'].includes(action.type)) return;
     e.preventDefault();
 
     switch (action.type) {
@@ -1193,6 +1314,30 @@ export class NullPointerApp {
       }
       default: return { mood: 'map', intensity: 0 };
     }
+  }
+
+  /** What a command decided: a lesson, or the run. */
+  private takeStock(events: readonly CombatEvent[]): void {
+    const snap = this.combat.snapshot();
+    if (this.lesson) {
+      if (this.lesson.state === 'playing') this.lesson.state = LESSONS[this.lesson.index].judge(events, snap);
+      return;
+    }
+    this.lastBlow = this.blowIn(events, snap) ?? this.lastBlow;
+    this.remember(snap.enemies.map((e) => e.id));
+    this.recordOutcome();
+  }
+
+  /** The last thing that cost the player HP. */
+  private blowIn(events: readonly CombatEvent[], snap: CombatSnapshot): LastBlow | null {
+    let blow: LastBlow | null = null;
+    let action = '';
+    for (const event of events) {
+      if (event.type === 'action') action = event.label;
+      if (event.type !== 'hit' || event.target !== snap.player.uid || event.net <= 0) continue;
+      blow = { cause: event.cause, action, damage: event.net };
+    }
+    return blow;
   }
 
   /** Books a finished run as soon as it is decided; closing the page during the last blow changes nothing. */
@@ -1250,7 +1395,7 @@ export class NullPointerApp {
     }
 
     // Outcome transitions wait until the last blow has been shown.
-    if (this.shown) return;
+    if (this.shown || this.lesson) return;
     if (this.appState === 'combat') {
       if (snap.combatOutcome === 'victory' && this.prevOutcome !== 'victory') {
         soundSystem.play('victory');
@@ -1313,7 +1458,7 @@ export class NullPointerApp {
     this.boardHost.querySelector('canvas')?.setAttribute('aria-label', describeBoard(live));
 
     this.renderOverlay(state === this.appState ? live : this.combat.snapshot());
-    this.tutorial.refresh();
+    this.syncLesson(live);
   }
 
   private renderHand(live: CombatSnapshot, hand: HTMLElement): void {
@@ -1470,12 +1615,14 @@ export class NullPointerApp {
     const screen = buildModuleSelect({
       meta: this.meta,
       savedRun: this.save.loadRun(),
+      chosen: this.moduleOnStage(),
       ascension: Math.min(this.ascensionLevel, this.meta.maxAscension),
       seedText: this.seedText,
       today: todayKey(),
       challengeSeed: this.challengeSeed,
       challengeOutdated: this.challengeOutdated,
     }, {
+      choose: (mod) => { this.chosenModule = mod.id; soundSystem.play('cardSelect'); this.renderModuleSelect(); this.focusStage(); },
       pick: (mod) => { void this.booted.then(() => this.pickModule(mod)); },
       continueRun: () => { void this.booted.then(() => this.continueRun()); },
       changeAscension: (d) => {
@@ -1486,6 +1633,8 @@ export class NullPointerApp {
       setSeed: (text) => { this.seedText = text; },
       useDailySeed: () => { this.seedText = dailySeed(todayKey()); this.renderModuleSelect(); },
       openSettings: () => this.openModal('settings'),
+      openBestiary: () => this.openModal('bestiary'),
+      playLessons: () => { void this.booted.then(() => { if (this.appState === 'module-select') this.startLessons(null); }); },
     });
     this.screenKeys = screen.keys;
     const scroll = this.moduleSelectOverlay.firstElementChild?.scrollTop ?? 0;
@@ -1503,6 +1652,18 @@ export class NullPointerApp {
     }
   }
 
+  /** Digits choose a module from anywhere: the focus goes to its start button, or to its tab if it cannot start. */
+  private focusStage(): void {
+    const find = (selector: string) => this.moduleSelectOverlay.querySelector<HTMLElement>(selector);
+    if (document.activeElement?.classList.contains('module-card')) return;
+    (find('.module-start:not(:disabled)') ?? find('.module-card[aria-pressed="true"]'))?.focus({ preventScroll: true });
+  }
+
+  /** The module chosen here, or the one of the last run. */
+  private moduleOnStage(): string {
+    return [this.chosenModule, this.meta.history[0]?.moduleId].find((id) => MODULES.some((m) => m.id === id)) ?? MODULES[0].id;
+  }
+
   private endView(snap: CombatSnapshot, won: boolean): EndView {
     return {
       stats: snap.runStats,
@@ -1514,6 +1675,9 @@ export class NullPointerApp {
       bounty: this.meta.bounty,
       outcome: this.lastOutcome,
       newAscension: this.newAscensionUnlocked,
+      deck: snap.deckContents,
+      relics: snap.relics,
+      lastBlow: won ? null : this.lastBlow,
     };
   }
 

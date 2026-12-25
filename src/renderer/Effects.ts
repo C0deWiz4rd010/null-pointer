@@ -52,6 +52,8 @@ const SUM_SECONDS = 0.6;
 const GRAVITY = 620;
 /** After the scene stood still it moves on for at least this long, so that a volley never crawls. */
 const STOP_GAP_MS = 160;
+/** How fast the scene runs in slow motion. */
+const SLOW_PACE = 0.25;
 const METALS = [COLOR.gold, COLOR.steel, COLOR.silk, COLOR.ink];
 
 /** Everything short-lived: flying parts, numbers, rings, bolts, shaking and the dust in the light. */
@@ -70,6 +72,8 @@ export class Effects {
   /** The camera gives way in the direction of a blow and comes back. */
   private readonly push: Point = { x: 0, y: 0 };
   private stopLeft = 0;
+  /** Rest of the slow motion, in ms of real time. */
+  private slowLeft = 0;
   private sinceStop = STOP_GAP_MS;
   /** Playing speed: 2 halves every stop, 0 has none. */
   pace = 1;
@@ -79,7 +83,7 @@ export class Effects {
 
   /** Is anything flying or shaking apart from the tweens? */
   get busy(): boolean {
-    return this.parts.length > 0 || this.shakeStrength > 0 || this.push.x !== 0 || this.push.y !== 0 || this.stopLeft > 0;
+    return this.parts.length > 0 || this.shakeStrength > 0 || this.push.x !== 0 || this.push.y !== 0 || this.stopLeft > 0 || this.slowLeft > 0;
   }
 
   /** The scene stands still for a moment, so that a blow has weight. */
@@ -88,12 +92,19 @@ export class Effects {
     this.stopLeft = Math.max(this.stopLeft, ms / this.pace);
   }
 
-  /** How much of a frame reaches the scene; the rest is swallowed by a stop. */
+  /** The scene runs slowly for a while: the last blow of a fight. */
+  slowMotion(ms: number): void {
+    if (this.level !== 'off' && this.pace !== 0) this.slowLeft = ms / this.pace;
+  }
+
+  /** How much of a frame reaches the scene; the rest is swallowed by a stop or by slow motion. */
   sceneTime(dtMs: number): number {
     const swallowed = Math.min(this.stopLeft, dtMs);
     this.stopLeft -= swallowed;
     this.sinceStop = swallowed > 0 ? 0 : this.sinceStop + dtMs;
-    return dtMs - swallowed;
+    const slowed = Math.min(this.slowLeft, dtMs - swallowed);
+    this.slowLeft -= slowed;
+    return dtMs - swallowed - slowed * (1 - SLOW_PACE);
   }
 
   /** Something drawn anew in every frame for `ms`; `draw` starts with an empty sheet. */
@@ -305,6 +316,7 @@ export class Effects {
   }
 
   clear(): void {
+    this.slowLeft = 0;
     for (const p of this.parts) p.gfx.destroy();
     this.parts = [];
     for (const layer of [this.layer, this.labels]) layer.removeChildren().forEach((c) => c.destroy({ children: true }));
