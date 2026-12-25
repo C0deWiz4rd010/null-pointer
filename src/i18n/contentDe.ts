@@ -134,6 +134,15 @@ export const contentDe: ContentDict = {
   },
 
   events: {
+    cache: {
+      prompt: '★ HERRENLOSER SPEICHER ★',
+      body: 'Eine Kiste, die kein Prozess je freigegeben hat. Das Schloss ist offen und niemand sieht hin, aber du kannst nur eine Sache hinaustragen.',
+      choices: [
+        { label: 'Die Hardware nehmen', sub: 'Baue ein zufälliges Relikt ein.' },
+        { label: 'Den Opcode nehmen', sub: 'Füge deinem Deck eine zufällige seltene Karte hinzu.' },
+        { label: 'Die Zyklen nehmen', sub: 'Erhalte 45 Zyklen.' },
+      ],
+    },
     fsck: {
       prompt: '★ DATEISYSTEM-ANOMALIE ★',
       body: 'Deine Speichersektoren sind fragmentiert. Ein Reparaturprogramm bietet an, deine Zuordnungstabelle zu flicken. Entscheide, bevor der nächste Sektor-Scan läuft.',

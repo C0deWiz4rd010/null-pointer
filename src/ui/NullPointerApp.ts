@@ -9,7 +9,7 @@ import type { ModuleDefinition } from '../game/run/modules';
 import { RULES_VERSION } from '../game/run/rules';
 import type { CardDefinition } from '../game/cards/types';
 import type { GameEvent as CombatEvent } from '../game/combat/events';
-import { GAME_EVENTS, type GameEvent } from '../game/data/events';
+import { CACHE_EVENT, GAME_EVENTS, type GameEvent } from '../game/data/events';
 import {
   applyRunResult,
   dailyDateOfSeed,
@@ -25,7 +25,7 @@ import { SaveService, browserStorage } from '../game/meta/SaveService';
 import { templateOf } from '../game/combat/enemies';
 import { DROP_DAMAGE } from '../game/modules/moduleKits';
 import { sameHex, type HexPos } from '../game/grid/HexGrid';
-import { detectLang, getLang, setLang, t, type Lang } from '../i18n';
+import { detectLang, getLang, setLang, t, type Lang, type I18nKey } from '../i18n';
 import { fieldDescription } from '../i18n/content';
 import { PixiRenderer } from '../renderer/PixiRenderer';
 import { Announcer, captureFocusIndex, focusFirst, makeDialog, restoreFocusIndex, trapTab, rememberFocus, restoreFocus, type FocusMemory } from './a11y';
@@ -372,14 +372,19 @@ export class NullPointerApp {
   // ── Navigation actions ─────────────────────────────────────────────────────
 
   private chooseNode(index: number): void {
+    const unknown = this.combat.snapshot().nextChoices[index]?.type === 'signal';
     const node = this.combat.enterNode(index);
     if (!node) return;
     soundSystem.play('enterNode');
+    if (unknown) flashNotice(this.shell, t('map.signal'), t('map.signalWas', { what: t(`map.${node.type}` as I18nKey) }));
     if (node.enemyId) {
       if (this.setState('combat')) this.beginCombat();
     } else if (node.type === 'rest') {
       this.restPicking = false;
       if (this.setState('rest')) this.render();
+    } else if (node.type === 'cache') {
+      this.currentEvent = CACHE_EVENT;
+      if (this.setState('event')) this.render();
     } else if (node.type === 'event') {
       this.currentEvent = GAME_EVENTS[this.combat.rollInt(GAME_EVENTS.length)];
       if (this.setState('event')) this.render();

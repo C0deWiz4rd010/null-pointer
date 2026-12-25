@@ -21,7 +21,8 @@ import { TooltipManager, placeTooltip } from '../src/ui/tooltip';
 import { CombatSystem } from '../src/game/combat/CombatSystem';
 import type { EngineState } from '../src/game/combat/state';
 import { cardById } from '../src/game/cards/cardById';
-import { GAME_EVENTS } from '../src/game/data/events';
+import { getEnemyInfo } from '../src/game/combat/enemies';
+import { CACHE_EVENT, GAME_EVENTS } from '../src/game/data/events';
 import { defaultMeta } from '../src/game/meta/Meta';
 import { DEFAULT_AUDIO } from '../src/audio/audioSettings';
 
@@ -371,6 +372,80 @@ describe('screens', () => {
     expect(Object.keys(screen.keys).sort()).toEqual(['a', 'b', 'c'].slice(0, nodes.length));
     screen.keys.a();
     expect(choose).toHaveBeenCalledWith(0);
+  });
+
+  describe('the map of the act', () => {
+    const at = (seed: string, steps: number[]) => {
+      const c = new CombatSystem({ seed });
+      c.selectModule('ext4');
+      for (const step of steps) c.enterNode(Math.min(step, c.snapshot().nextChoices.length - 1));
+      return c;
+    };
+    const pads = (el: HTMLElement, state: string) => [...el.querySelectorAll<HTMLElement>(`.route-pad.${state}`)].map((p) => p.dataset.node);
+
+    test('shows the way behind, the choices, what they still reach, and the boss by name', () => {
+      for (let i = 0; i < 12; i += 1) {
+        const c = at(`map-${i}`, [1]);
+        const snap = c.snapshot();
+        const { plan, path } = snap.route;
+        const { el } = buildMapScreen(snap, noop);
+        expect(pads(el, 'done')).toEqual(['0/0']);
+        expect(pads(el, 'here')).toEqual([`1/${path[1]}`]);
+        expect(pads(el, 'choice')).toEqual(plan[1].nodes[path[1]].next!.map((n) => `2/${n}`));
+        expect(el.querySelectorAll('.route-pad')).toHaveLength(plan.slice(0, 5).flatMap((f) => f.nodes).length);
+        expect(el.querySelector('.route-boss-name')?.textContent).toBe(getEnemyInfo(plan[4].nodes[0].enemyId!).name);
+        const reached = new Set(plan[1].nodes[path[1]].next!.flatMap((n) => plan[2].nodes[n].next!.map((to) => `3/${to}`)));
+        expect(new Set(pads(el, 'open'))).toEqual(new Set([...reached, '4/0']));
+      }
+    });
+
+    test('looking at a choice lights up exactly what lies behind it', () => {
+      const c = at('light', []);
+      const snap = c.snapshot();
+      const { el } = buildMapScreen(snap, noop);
+      const cards = el.querySelectorAll('.map-node');
+      cards[0].dispatchEvent(new Event('pointerenter'));
+      const lit = pads(el, 'lit');
+      const [first] = snap.route.plan[0].nodes[0].next!;
+      expect(lit).toContain(`1/${first}`);
+      expect(lit).toContain('4/0');
+      expect(lit.filter((id) => id!.startsWith('2/'))).toEqual(snap.route.plan[1].nodes[first].next!.map((n) => `2/${n}`));
+      expect(el.querySelectorAll(`.trace.lit[data-way="0/0/1/${first}"]`)).toHaveLength(1);
+      cards[0].dispatchEvent(new Event('pointerleave'));
+      expect(pads(el, 'lit')).toEqual([]);
+      expect(el.querySelectorAll('.trace.lit')).toHaveLength(0);
+    });
+
+    test('a pad can be clicked like its card', () => {
+      const choose = vi.fn();
+      const { el } = buildMapScreen(at('click', []).snapshot(), choose);
+      el.querySelectorAll<HTMLElement>('.route-pad.choice')[1].click();
+      expect(choose).toHaveBeenCalledWith(1);
+    });
+
+    test('after a boss the next act opens, and a signal never tells what it hides', () => {
+      const c = at('next', [0, 0, 0, 0]);
+      const { el } = buildMapScreen(c.snapshot(), noop);
+      expect(pads(el, 'choice')).toEqual(['5/0', '5/1']);
+      expect(pads(el, 'here')).toEqual([]);
+      for (let i = 0; i < 30; i += 1) {
+        const snap = at(`secret-${i}`, []).snapshot();
+        const n = snap.nextChoices.findIndex((node) => node.type === 'signal');
+        if (n === -1) continue;
+        const card = buildMapScreen(snap, noop).el.querySelectorAll('.map-node')[n];
+        expect(card.getAttribute('aria-label')).toMatch(/^Signal: Something is sending/);
+        expect(card.querySelector('.map-minion')).toBeNull();
+        return;
+      }
+      throw new Error('no seed with a signal');
+    });
+  });
+
+  test('a store has its own picture and three gifts', () => {
+    const { el, keys } = buildEventScreen(CACHE_EVENT, 0, noop);
+    expect(el.querySelector<HTMLImageElement>('.place img')?.src).toContain('prop-cache');
+    expect(Object.keys(keys)).toEqual(['a', 'b', 'c']);
+    expect(el.querySelectorAll('.unaffordable')).toHaveLength(0);
   });
 
   test('events disable options the player cannot afford', () => {

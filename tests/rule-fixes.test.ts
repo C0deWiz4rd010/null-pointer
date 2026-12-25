@@ -5,8 +5,6 @@ import { cardById } from '../src/game/cards/cardById';
 import { PATTERN_ENEMIES } from '../src/game/combat/enemies';
 import { RELIC_LIBRARY } from '../src/game/data/relics';
 import type { HexPos } from '../src/game/grid/HexGrid';
-import { RNG } from '../src/core/RNG';
-import { ENCOUNTERS } from '../src/game/data/encounters';
 
 interface Internals {
   player: FighterState;

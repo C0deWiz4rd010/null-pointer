@@ -1,4 +1,4 @@
-import type { GameEvent } from '../../game/data/events';
+import { CACHE_EVENT, type GameEvent } from '../../game/data/events';
 import { eventText } from '../../i18n/content';
 import { t } from '../../i18n';
 import { figure, withKeys } from '../art/pictures';
@@ -25,7 +25,7 @@ export function buildEventScreen(event: GameEvent, cycles: number, choose: (inde
   });
 
   const el = h('div', { class: 'outcome-screen event-screen' },
-    figure('prop-event', 'place'),
+    figure(event.id === CACHE_EVENT.id ? 'prop-cache' : 'prop-event', 'place'),
     h('div', { class: 'printout' },
       h('div', { class: 'event-prompt', text: text.prompt }),
       h('h2', { class: 'event-title', id: 'screen-title', text: event.title }),

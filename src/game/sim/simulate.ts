@@ -1,5 +1,6 @@
 import type { CardDefinition } from '../cards/types';
 import { CombatSystem, type CombatSnapshot } from '../combat/CombatSystem';
+import { CACHE_EVENT } from '../data/events';
 import { MODULES } from '../run/modules';
 import { sameHex } from '../grid/HexGrid';
 import { playRoundByPosition } from './positionBot';
@@ -148,13 +149,13 @@ function chooseNode(combat: CombatSystem): number {
   const find = (type: string) => choices.findIndex((n) => n.type === type);
   if (hpFrac < 0.55 && find('rest') >= 0) return find('rest');
   if (snap.cycles >= 70 && find('shop') >= 0) return find('shop');
+  if (find('cache') >= 0) return find('cache');
   if (hpFrac > 0.75 && find('elite') >= 0) return find('elite');
   const fight = find('fight');
   if (fight >= 0) return fight;
   const boss = find('boss');
   if (boss >= 0) return boss;
-  const elite = find('elite');
-  return elite >= 0 ? elite : 0;
+  return Math.max(0, choices.findIndex((n) => n.type !== 'elite'));
 }
 
 export function simulateRun(moduleId: string, seed: string, onTurn?: TurnObserver, combat = new CombatSystem(), bot: BotKind = 'greedy'): RunResult {
@@ -201,6 +202,7 @@ export function simulateRun(moduleId: string, seed: string, onTurn?: TurnObserve
       if (node.enemyId) break;
       if (node.type === 'rest') combat.healPlayer(combat.restHealAmount());
       else if (node.type === 'shop') visitShop(combat);
+      else if (node.type === 'cache') combat.applyEventEffects(CACHE_EVENT.choices[0].effects);
     }
   }
   return result;
