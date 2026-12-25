@@ -182,7 +182,7 @@ Die Richtung steht in [`BILDSPRACHE.md`](BILDSPRACHE.md): Man spielt im Rechner 
 - 4 neue Karten verändern das Brett: `POKE`, `MPROTECT`, `MEMSET`, `MUNMAP`.
 - Bot nach M und N (20 Läufe je Modul, also grob): netfilter 70 %, ext4 90 %, nvidia 75 %, wireguard 95 %, bpf 80 %,
   ausgewichen 51 bis 74 %. Zu leicht; die Balance ist Schritt Q.
-- `RULES_VERSION` bleibt 2, weil diese Version noch nie veröffentlicht wurde.
+- `RULES_VERSION` ist 2, veröffentlicht am 24.12.2026.
 
 ## Prüfung des neuen Looks
 

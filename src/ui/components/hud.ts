@@ -83,8 +83,9 @@ function roleChips(enemy: Fighter, guarded: number, forks: boolean): HTMLElement
 }
 
 /** CPU of an enemy and how much of it has to go before its action gets weak. */
-function cpuText(enemy: Fighter, intent: CombatSnapshot['intents'][number] | undefined): string {
-  const n = intent ? drainNeeded(intent, enemy) : 0;
+function cpuText(enemy: Fighter, intent: CombatSnapshot['intents'][number] | undefined, acting: boolean): string {
+  // Whoever is acting has paid already.
+  const n = intent && !acting ? drainNeeded(intent, enemy) : 0;
   return t('hud.cpu', { cpu: enemy.cpu, max: enemy.cpuMax }) + (n > 0 ? ` · ${t('hud.cpuDrain', { n })}` : '');
 }
 
@@ -149,7 +150,7 @@ function enemyPanel(enemy: Fighter, intent: CombatSnapshot['intents'][number] | 
       h('div', { class: 'intent-head' }, h('h3', { class: 'fighter-name', text: enemy.name }), enemy.phaseTwo && h('span', { class: 'phase-two-badge', dataset: { gloss: 'phase2' }, text: t('hud.phase2') }), h('span', { class: 'intent-hp', text: `${enemy.hp}/${enemy.maxHp}` })),
       healthBar(enemy, 'enemy'),
       h('div', { class: 'intent-plan' }, icon(kind, 'intent-icon'), h('span', { class: 'intent-text' }, named && h('span', { class: 'intent-label', text: `${named}: ` }), named ? text.slice(named.length + 2) : text), result && h('strong', { class: 'intent-result', text: result }))),
-    attachments(enemy, draining || enemy.cpu < enemy.cpuMax ? cpuText(enemy, intent) : null, roleChips(enemy, guarded, Boolean(intent?.steps.some((s) => s.type === 'fork')))));
+    attachments(enemy, draining || enemy.cpu < enemy.cpuMax ? cpuText(enemy, intent, acting) : null, roleChips(enemy, guarded, Boolean(intent?.steps.some((s) => s.type === 'fork')))));
 }
 
 /** Enemies on the ground that will stand up again. */

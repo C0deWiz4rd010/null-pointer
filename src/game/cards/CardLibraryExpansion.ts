@@ -407,7 +407,7 @@ export const EXPANSION_CARDS: CardDefinition[] = [
     cost: 3,
     rarity: 'rare',
     description: 'Escalate privileges: deal 20 damage. Take 4 damage.',
-    tags: ['exploit', 'damage', 'risky', 'ranged'],
+    tags: ['exploit', 'damage', 'risky', 'adjacent'],
     target: 'enemy',
     range: { min: 1, max: 1 },
     effects: [

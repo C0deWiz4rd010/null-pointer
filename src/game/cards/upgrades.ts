@@ -22,10 +22,15 @@ export function canUpgrade(card: CardDefinition): boolean {
   return card.effects.some((e) => SCALING_EFFECTS.has(e.type)) || card.cost > 0;
 }
 
-/** Replaces the first standalone occurrence of `from` in `text`, if any. */
-function patchNumber(text: string, from: number, to: number): string {
-  const pattern = new RegExp(`(^|[^\\d.])${from}(?![\\d.])`);
-  return pattern.test(text) ? text.replace(pattern, `$1${to}`) : text;
+interface NumberInText {
+  value: string;
+  at: number;
+  taken: boolean;
+}
+
+/** Every number of a text with its place. "×1.5" is one number, the full stop after "3." is not part of it. */
+function numbersIn(text: string): NumberInText[] {
+  return [...text.matchAll(/\d+(?:[.,]\d+)*/g)].map((m) => ({ value: m[0], at: m.index, taken: false }));
 }
 
 export interface UpgradeLabels {
@@ -48,16 +53,30 @@ export function upgradeDescription(
   newCost: number,
   labels: UpgradeLabels = ENGLISH_LABELS,
 ): string {
-  let out = text;
-  let changed = false;
+  const changed = baseEffects.some((effect, i) => upgradedEffects[i] && upgradedEffects[i].value !== effect.value);
+  if (!changed) return `${text}${labels.cost(newCost)}`;
+
+  // Texts name the numbers in the order of the effects. Every number belongs to one effect only.
+  const numbers = numbersIn(text);
+  const patches: Array<{ at: number; from: string; to: number }> = [];
+  let last = -1;
   baseEffects.forEach((effect, i) => {
-    const up = upgradedEffects[i];
-    if (up && up.value !== effect.value) {
-      changed = true;
-      out = patchNumber(out, effect.value, up.value);
+    const same = numbers.filter((n) => !n.taken && n.value === String(effect.value));
+    const own = same.find((n) => n.at > last) ?? same[0];
+    if (!own) return;
+    own.taken = true;
+    last = own.at;
+    const to = upgradedEffects[i]?.value ?? effect.value;
+    if (to === effect.value) return;
+    patches.push({ at: own.at, from: own.value, to });
+    // "3 damage per entry (minimum 3)": the brackets repeat the number.
+    const floor = effect.type === 'damagePerStack' && numbers.find((n) => !n.taken && n.value === own.value && text[n.at + n.value.length] === ')');
+    if (floor) {
+      floor.taken = true;
+      patches.push({ at: floor.at, from: floor.value, to });
     }
   });
-  if (!changed) return `${out}${labels.cost(newCost)}`;
+  const out = patches.sort((a, b) => b.at - a.at).reduce((s, p) => s.slice(0, p.at) + p.to + s.slice(p.at + p.from.length), text);
   return out === text ? `${out}${labels.plus}` : out;
 }
 

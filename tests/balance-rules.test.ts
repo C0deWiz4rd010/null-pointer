@@ -201,9 +201,48 @@ describe('melee and ranged', () => {
     setLang('en');
     for (const [card, text] of german) expect(numbers(text), card.id).toEqual(numbers(card.description));
   });
+
+  test('no card for contact calls itself ranged', () => {
+    for (const card of CARD_LIBRARY) if (card.target === 'enemy' && card.range?.max === 1) expect(card.tags, card.id).not.toContain('ranged');
+  });
+});
+
+describe('texts of upgraded cards', () => {
+  const german = (id: string) => {
+    setLang('de');
+    const text = cardDescription(upgradeCard(cardById(id)));
+    setLang('en');
+    return text;
+  };
+
+  test.each([
+    ['OP-013', ['3', '4'], ['3', '4']],
+    ['OP-042', ['3', '4'], ['3', '4']],
+    ['OP-038', ['1', '2'], ['1', '2']],
+    ['OP-041', ['1', '2'], ['1', '2']],
+    ['OP-045', ['4', '4', '1'], ['4', '4', '1']],
+    ['OP-050', ['3', '3', '2'], ['3', '3', '2']],
+    ['EX-021', ['6', '9'], ['6', '9']],
+    ['DP-023', ['4', '3', '2'], ['4', '3', '2']],
+  ])('%s+ names what it does, number by number', (id, en, de) => {
+    const tail = (text: string) => (text.match(/\d+/g) ?? []).slice(-en.length);
+    expect(tail(upgradeCard(cardById(id)).description), 'en').toEqual(en);
+    expect(tail(german(id)), 'de').toEqual(de);
+  });
+
+  test('both languages agree on every upgraded card', () => {
+    const numbers = (text: string) => (text.match(/\d+/g) ?? []).sort();
+    for (const card of CARD_LIBRARY) {
+      if (upgradeCard(card) !== card) expect(numbers(german(card.id)), card.id).toEqual(numbers(upgradeCard(card).description));
+    }
+  });
 });
 
 describe('CPU of the modules', () => {
+  test('every module can pay for every card', () => {
+    for (const card of CARD_LIBRARY) expect(card.cost, card.id).toBeLessThanOrEqual(Math.min(...MODULES.map((m) => m.cpu)));
+  });
+
   test('the dearest hand of a starting deck always costs more than a round gives', () => {
     for (const mod of MODULES) {
       const costs = startingDeckForModule(mod.id).map((c) => c.cost).sort((a, b) => b - a);
