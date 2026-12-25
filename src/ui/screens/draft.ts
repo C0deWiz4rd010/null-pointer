@@ -15,7 +15,7 @@ export interface DraftActions {
   pick: (item: DraftItem) => void;
   skip: () => void;
   reroll: () => void;
-  /** Null once something was taken. */
+  /** Null if there are no cards to draw again. */
   rerollCost: number | null;
 }
 
@@ -46,7 +46,7 @@ export function buildDraftScreen(snap: CombatSnapshot, all: DraftItem[], actions
       h('div', { class: 'outcome-tag', text: t('draft.tag', { floor: snap.encounterNumber, total: snap.maxEncounters }) }),
       h('h2', { class: 'outcome-title', id: 'screen-title', text: t('draft.title') }),
       h('p', { class: 'outcome-subtitle', text: ofBoss ? t('draft.bossRelic') : `${t(!hasRelic ? 'draft.cardOnly' : hasCard ? 'draft.cardAndRelic' : 'draft.relicOnly')}${t('draft.routeFollows')}` }),
-      h('p', { class: 'outcome-subtitle key-line' }, ...withKeys(t(ofBoss ? 'draft.keysRelic' : 'draft.keys')))),
+      h('p', { class: 'outcome-subtitle key-line' }, ...withKeys(t(ofBoss ? 'draft.keysRelic' : actions.rerollCost === null ? 'draft.keysTake' : 'draft.keys')))),
     h('div', { class: 'draft-grid' }, ...choices),
     hasCard && buildDeckProfile(snap.deckContents),
     h('div', { class: 'draft-actions' },

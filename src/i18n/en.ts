@@ -159,6 +159,7 @@ export const en = {
   'draft.relicOnly': 'The relic is yours as well. ',
   'draft.cardOnly': 'Install a new opcode. ',
   'draft.routeFollows': 'Route selection follows.',
+  'draft.keysTake': '[1] pick · [S] skip',
   'draft.keys': '[1] [2] [3] pick · [R] reroll · [S] skip',
   'draft.reroll': 'Reroll [R] · {cost} cycles',
   'draft.skip': 'Skip [S]',

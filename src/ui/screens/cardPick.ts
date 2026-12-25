@@ -17,14 +17,18 @@ export interface CardPickActions {
 }
 
 /** Picking a card of the deck to upgrade, remove or copy: first the list, then before and after side by side. */
-export function buildCardPick(pick: CardPick, deck: readonly CardDefinition[], cards: readonly CardDefinition[], chosenId: string | null, actions: CardPickActions): Screen {
-  const card = cards.find((c) => c.id === chosenId);
+export function buildCardPick(pick: CardPick, deck: readonly CardDefinition[], cards: readonly CardDefinition[], { chosen, last }: { chosen: string | null; /** Looked at before: the list goes on there. */ last: string | null }, actions: CardPickActions): Screen {
+  const card = cards.find((c) => c.id === chosen);
   const title = h('h2', { class: 'outcome-title', id: 'screen-title', text: t(`pick.${pick}.title`) });
   if (!card) {
     const el = h('div', { class: 'outcome-screen pick-screen' },
       h('header', null, title, h('p', { class: 'outcome-subtitle', text: t(`pick.${pick}.text`) })),
       h('div', { class: 'shop-remove-list' },
-        ...cards.map((c) => pickCard(c, t('pick.aria', { name: c.name, desc: cardDescription(c) }), () => actions.choose(c.id)))),
+        ...cards.map((c) => {
+          const item = pickCard(c, t('pick.aria', { name: c.name, desc: cardDescription(c) }), () => actions.choose(c.id));
+          if (c.id === last) item.dataset.autofocus = '1';
+          return item;
+        })),
       h('button', { class: 'action-button', type: 'button', on: { click: actions.cancel } }, ...withKeys(t('common.back'))));
     return { el, keys: { escape: actions.cancel } };
   }

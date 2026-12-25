@@ -152,7 +152,7 @@ function visitShop(combat: CombatSystem): void {
 }
 
 /** Boss relics from the one the bots get the most out of to the least. */
-const BOSS_RELIC_ORDER: readonly RelicId[] = ['root_shell', 'golden_image', 'bare_metal', 'tainted_kernel', 'overcommit', 'huge_pages', 'preempt_rt', 'open_port'];
+const BOSS_RELIC_ORDER: readonly RelicId[] = ['golden_image', 'bare_metal', 'tainted_kernel', 'root_shell', 'overcommit', 'huge_pages', 'open_port', 'preempt_rt'];
 
 /** Rough worth of what an event does, in HP. */
 function eventValue(effects: readonly EventEffect[], missing: number): number {

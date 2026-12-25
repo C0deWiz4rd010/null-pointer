@@ -116,7 +116,7 @@ export const GAME_EVENTS: GameEvent[] = [
     choices: [
       { key: 'A', label: 'Empty the account', sub: 'Gain 50 cycles. Take 10 damage.', effects: [{ type: 'cycles', value: 50 }, { type: 'damage', value: 10 }] },
       { key: 'B', label: 'Tap it quietly', sub: 'Gain 20 cycles.', effects: [{ type: 'cycles', value: 20 }] },
-      { key: 'C', label: 'Enter a job of your own', sub: 'Pay 25 cycles. Gain 6 max HP.', requiresCycles: 25, effects: [{ type: 'cycles', value: -25 }, { type: 'maxHp', value: 6 }] },
+      { key: 'C', label: 'Enter a job of your own', sub: 'Pay 25 cycles. Gain 6 max HP and restore 6 HP.', requiresCycles: 25, effects: [{ type: 'cycles', value: -25 }, { type: 'maxHp', value: 6 }] },
     ],
   },
   {
@@ -125,7 +125,7 @@ export const GAME_EVENTS: GameEvent[] = [
     title: '/dev/sdb2 type 82 (Linux swap)',
     body: 'A partition nobody uses. It could become part of you, for a fee. Or you use it up now, or somebody else does.',
     choices: [
-      { key: 'A', label: 'swapon: Merge it', sub: 'Pay 35 cycles. Gain 9 max HP.', requiresCycles: 35, effects: [{ type: 'cycles', value: -35 }, { type: 'maxHp', value: 9 }] },
+      { key: 'A', label: 'swapon: Merge it', sub: 'Pay 35 cycles. Gain 9 max HP and restore 9 HP.', requiresCycles: 35, effects: [{ type: 'cycles', value: -35 }, { type: 'maxHp', value: 9 }] },
       { key: 'B', label: 'Use it up', sub: 'Restore 16 HP.', effects: [{ type: 'heal', value: 16 }] },
       { key: 'C', label: 'Sell it', sub: 'Gain 25 cycles.', effects: [{ type: 'cycles', value: 25 }] },
     ],

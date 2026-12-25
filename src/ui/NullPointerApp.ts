@@ -40,7 +40,7 @@ import { resolveKey, type KeyContext, type ModalKind } from './keyboard';
 import { buildRunBar } from './components/deck';
 import { buildCardPick } from './screens/cardPick';
 import { buildDraftScreen, relicFirst } from './screens/draft';
-import { buildReveal } from './screens/reveal';
+import { buildReveal, outcomeText } from './screens/reveal';
 import { buildEventScreen } from './screens/event';
 import { buildGameOver, buildVictory, type EndView } from './screens/endScreens';
 import { buildMapScreen } from './screens/map';
@@ -96,7 +96,9 @@ export class NullPointerApp {
   /** What came of the last choice in an event, until the player goes on. */
   private revealed: EventOutcome[] | null = null;
   /** A card of the deck is being picked for a rest, a shop or an event. */
-  private cardPick: { pick: CardPick; chosen: string | null; apply: (cardId: string) => void } | null = null;
+  private cardPick: { pick: CardPick; chosen: string | null; /** Looked at last, and where the list stood then. */ last: string | null; scroll: number; apply: (cardId: string) => void } | null = null;
+  /** Until then clicks on a screen do nothing: the second half of a double click was meant for the one before. */
+  private deafUntil = 0;
   private ascensionLevel = 0;
   private seedText = '';
   /** Seed from a shared challenge link, shown as a banner on the module screen. */
@@ -180,6 +182,7 @@ export class NullPointerApp {
     this.root.replaceChildren(this.shell);
     this.tooltip.attach();
     this.attachUiSounds();
+    this.screenOverlay.addEventListener('click', (e) => { if (e.detail > 0 && performance.now() < this.deafUntil) e.stopPropagation(); }, { capture: true });
     this.modalOverlay.addEventListener('click', (e) => { if (e.target === this.modalOverlay) this.closeModal(); });
 
     // The menu is there at once; the board loads behind it. A click that comes earlier waits for it.
@@ -246,8 +249,15 @@ export class NullPointerApp {
       return false;
     }
     this.appState = next;
+    this.closeChoice();
     this.tooltip.hide();
     return true;
+  }
+
+  /** What was open on a screen never outlives it. */
+  private closeChoice(): void {
+    this.cardPick = null;
+    this.revealed = null;
   }
 
   // ── Run lifecycle ──────────────────────────────────────────────────────────
@@ -370,8 +380,10 @@ export class NullPointerApp {
   }
 
   private backToModuleSelect(force = false): void {
-    if (force) this.appState = 'module-select';
-    else if (!this.setState('module-select')) return;
+    if (force) {
+      this.appState = 'module-select';
+      this.closeChoice();
+    } else if (!this.setState('module-select')) return;
     this.tooltip.hide();
     this.tutorial.skip();
     this.resetCombatTracking();
@@ -385,8 +397,6 @@ export class NullPointerApp {
     const unknown = this.combat.snapshot().nextChoices[index]?.type === 'signal';
     const node = this.combat.enterNode(index);
     if (!node) return;
-    this.cardPick = null;
-    this.revealed = null;
     soundSystem.play('enterNode');
     const source = unknown ? t('map.signalWas', { what: node.enemyId ? '' : t(`map.${node.type}` as I18nKey) }).trim() : '';
     // A fight has a banner of its own: there the name of the enemy follows.
@@ -844,21 +854,25 @@ export class NullPointerApp {
     const outcomes = this.combat.applyEventEffects(choice.effects, cardId);
     this.cardPick = null;
     this.revealed = outcomes;
+    // Seen is seen: loading the page again brings no other roll.
+    this.save.saveRun(this.combat.serializeRun());
     const has = (test: (o: EventOutcome) => boolean) => outcomes.some(test);
     soundSystem.play(has((o) => o.kind === 'hp' && o.value < 0) ? 'hitPlayer' : has((o) => o.kind === 'relic') ? 'relic' : has((o) => o.kind === 'upgraded') ? 'upgrade' : 'uiConfirm');
     this.render();
+    this.announcer.say(outcomes.map(outcomeText).join('. '));
   }
 
   /** Lets the player pick a card of the deck, shows before and after, and runs `apply` with it. */
   private pickCardFor(pick: CardPick, apply: (cardId: string) => void): void {
     if (this.combat.cardsFor(pick).length === 0) { soundSystem.play('uiError'); return; }
-    this.cardPick = { pick, chosen: null, apply };
+    this.cardPick = { pick, chosen: null, last: null, scroll: 0, apply };
     soundSystem.play('uiClick');
     this.render();
   }
 
   private chooseCard(cardId: string | null): void {
     if (!this.cardPick) return;
+    if (cardId) Object.assign(this.cardPick, { last: cardId, scroll: this.screenOverlay.scrollTop });
     this.cardPick.chosen = cardId;
     soundSystem.play(cardId ? 'cardSelect' : 'uiBack');
     this.render();
@@ -919,15 +933,21 @@ export class NullPointerApp {
     this.draftItems = this.draftItems.filter((other) => other.kind !== kind);
     this.draftOpened = true;
     this.screenId = '';
+    this.deafUntil = performance.now() + 350;
     if (this.draftItems.length === 0) this.afterNode();
     else this.render();
   }
 
+  private canReroll(): boolean {
+    return this.draftItems.some((item) => item.kind === 'card') && !relicFirst(this.draftItems);
+  }
+
   private rerollDraft(): void {
-    if (this.draftOpened) return;
+    if (!this.canReroll()) return;
     const items = this.combat.rerollDraft();
     if (!items) { soundSystem.play('uiError'); return; }
-    this.draftItems = items;
+    // The relic was taken or left: that is settled.
+    this.draftItems = this.draftOpened ? items.filter((item) => item.kind === 'card') : items;
     soundSystem.play('shuffle');
     this.render();
   }
@@ -1363,7 +1383,7 @@ export class NullPointerApp {
           pick: (item) => this.pickDraft(item),
           skip: () => (relicFirst(this.draftItems) ? this.leaveDraft('relic') : this.afterNode()),
           reroll: () => this.rerollDraft(),
-          rerollCost: this.draftOpened ? null : this.combat.draftRerollCost(),
+          rerollCost: this.canReroll() ? this.combat.draftRerollCost() : null,
         });
         break;
       case 'map':
@@ -1405,9 +1425,9 @@ export class NullPointerApp {
       id = 'reveal';
       screen = buildReveal(this.revealed, () => { this.revealed = null; this.afterNode(); });
     } else if (between && this.cardPick) {
-      const { pick, chosen, apply } = this.cardPick;
+      const { pick, chosen, last, apply } = this.cardPick;
       id = `pick:${chosen}`;
-      screen = buildCardPick(pick, snap.deckContents, this.combat.cardsFor(pick), chosen, {
+      screen = buildCardPick(pick, snap.deckContents, this.combat.cardsFor(pick), { chosen, last }, {
         choose: (cardId) => this.chooseCard(cardId),
         confirm: apply,
         cancel: () => { this.cardPick = null; soundSystem.play('uiBack'); this.render(); },
@@ -1424,7 +1444,10 @@ export class NullPointerApp {
     }
 
     this.screenKeys = screen.keys;
-    const focusIndex = id === this.screenId ? captureFocusIndex(this.screenOverlay) : -1;
+    // The line above the screen and the screen itself grow apart from each other.
+    const parts = () => [...this.screenOverlay.children] as HTMLElement[];
+    const part = id === this.screenId ? parts().findIndex((p) => p.contains(document.activeElement)) : -1;
+    const focusIndex = part < 0 ? -1 : captureFocusIndex(parts()[part]);
     setChildren(this.screenOverlay, ...(between ? [buildRunBar(snap, () => this.toggleModal('deck'))] : []), screen.el);
     this.screenOverlay.classList.remove('hidden');
     this.screenOverlay.classList.toggle('has-bar', between);
@@ -1435,9 +1458,10 @@ export class NullPointerApp {
       const title = screen.el.querySelector('#screen-title')?.textContent;
       if (title) this.announcer.say(title);
       // The line above the screen comes first for the Tab key, but the choice is what matters now.
+      this.screenOverlay.scrollTop = id === 'pick:null' ? this.cardPick?.scroll ?? 0 : 0;
       focusFirst(between ? screen.el : this.screenOverlay);
     } else {
-      restoreFocusIndex(this.screenOverlay, focusIndex);
+      if (part >= 0) restoreFocusIndex(parts()[part], focusIndex);
     }
   }
 

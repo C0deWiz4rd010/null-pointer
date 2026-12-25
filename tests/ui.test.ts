@@ -499,12 +499,12 @@ describe('screens', () => {
     const [choose, confirm, cancel] = [vi.fn(), vi.fn(), vi.fn()];
     const deck = c.snapshot().deckContents;
     const cards = c.cardsFor('removeCard');
-    const list = buildCardPick('removeCard', deck, cards, null, { choose, confirm, cancel });
+    const list = buildCardPick('removeCard', deck, cards, { chosen: null, last: null }, { choose, confirm, cancel });
     const rows = list.el.querySelectorAll<HTMLButtonElement>('.shop-remove-card');
     expect(rows).toHaveLength(new Set(deck.map((d) => d.id)).size);
     rows[1].click();
     expect(choose).toHaveBeenCalledWith(cards[1].id);
-    const compare = buildCardPick('removeCard', deck, cards, cards[1].id, { choose, confirm, cancel });
+    const compare = buildCardPick('removeCard', deck, cards, { chosen: cards[1].id, last: null }, { choose, confirm, cancel });
     expect(compare.el.querySelector('.deck-profile li')?.textContent).toContain(`${deck.length} becomes ${deck.length - 1}`);
     compare.keys.escape();
     expect(choose).toHaveBeenLastCalledWith(null);

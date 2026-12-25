@@ -157,6 +157,7 @@ export const de: Record<I18nKey, string> = {
   'draft.relicOnly': 'Das Relikt gehört dir auch noch. ',
   'draft.cardOnly': 'Installiere einen neuen Opcode. ',
   'draft.routeFollows': 'Danach folgt die Routenwahl.',
+  'draft.keysTake': '[1] nehmen · [S] überspringen',
   'draft.keys': '[1] [2] [3] wählen · [R] neu würfeln · [S] überspringen',
   'draft.reroll': 'Neu würfeln [R] · {cost} Zyklen',
   'draft.skip': 'Überspringen [S]',

@@ -91,11 +91,35 @@ describe('relics of the bosses', () => {
     expect(c.snapshot().cycles).toBe(0);
   });
 
-  test('HUGE_PAGES and OPEN_PORT', () => {
-    const plain = fight().snapshot();
-    const big = fight(['huge_pages']).snapshot();
-    expect([big.player.maxHp - plain.player.maxHp, big.player.cpu - plain.player.cpu]).toEqual([30, -1]);
-    expect(fight(['open_port']).snapshot().enemies.map((e) => e.armor)).toEqual(plain.enemies.map((e) => e.armor + 8));
+  test('GOLDEN_IMAGE costs 10 max HP', () => {
+    expect(fight(['golden_image']).snapshot().player.maxHp).toBe(fight().snapshot().player.maxHp - 10);
+  });
+
+  test('HUGE_PAGES: 30 more max HP, one CPU missing in the first round only', () => {
+    const plain = fight().snapshot().player;
+    const c = fight(['huge_pages']);
+    expect([c.snapshot().player.maxHp - plain.maxHp, c.snapshot().player.cpu - plain.cpu]).toEqual([30, -1]);
+    pass(c);
+    expect(c.snapshot().player.cpu).toBe(plain.cpu);
+  });
+
+  test('OPEN_PORT: 150 cycles at once, armor for the enemies', () => {
+    const c = fight(['open_port']);
+    expect(c.snapshot().cycles).toBe(fight().snapshot().cycles + 150);
+    expect(c.snapshot().enemies.map((e) => e.armor)).toEqual(fight().snapshot().enemies.map((e) => e.armor + 3));
+  });
+
+  test('a relic that another one has switched off is never offered', () => {
+    const offered = (owned: RelicId, tier: 'normal' | 'boss') => {
+      const c = fight([owned]);
+      if (tier === 'boss') edit(c, (s) => { s.combat.members = [{ id: 'kernel-panic' }]; });
+      const ids = Array.from({ length: 150 }, () => (tier === 'boss' ? c.getDraftItems().flatMap((i) => (i.kind === 'relic' ? [i.relic.id] : [])) : [c.getRandomAvailableRelic()?.id]));
+      return new Set(ids.flat());
+    };
+    expect(offered('root_shell', 'normal')).not.toContain('heat_sink');
+    expect(offered('golden_image', 'normal')).not.toContain('data_miner');
+    expect(offered('golden_image', 'boss')).not.toContain('open_port');
+    expect(offered('bare_metal', 'boss')).toContain('open_port');
   });
 
   test('a boss leaves three of its own relics, an elite one rare relic, others never offer boss relics', () => {
@@ -134,6 +158,34 @@ describe('events', () => {
       expect(ev.choices.every((c) => c.effects.length > 0), ev.id).toBe(true);
       expect(ev.choices.some((c) => !c.requiresCycles && !cardPickOf(c)), ev.id).toBe(true);
     }
+  });
+
+  test('a second run on the same engine draws the same events as a fresh one', () => {
+    const draw = (c: CombatSystem) => {
+      c.setSeed('daily');
+      c.selectModule('ext4');
+      return Array.from({ length: 5 }, () => c.drawEvent().id);
+    };
+    const c = new CombatSystem({ seed: 'first' });
+    c.selectModule('ext4');
+    for (let i = 0; i < 4; i += 1) c.drawEvent();
+    expect(draw(c)).toEqual(draw(new CombatSystem({ seed: 'other' })));
+  });
+
+  test('no upgrade is sold that the deck has no room for', () => {
+    const c = fight();
+    const upgrades = (n: number) => ({ key: 'A' as const, label: '', sub: '', effects: Array.from({ length: n }, () => ({ type: 'upgradeRandomCard' as const })) });
+    expect(c.canChoose(upgrades(2))).toBe(true);
+    edit(c, (s) => { s.run.deck = s.run.deck.map((card, i) => (i === 0 ? card : { ...cardById('OP-001+'), uid: card.uid })); });
+    expect(c.canChoose(upgrades(1))).toBe(true);
+    expect(c.canChoose(upgrades(2))).toBe(false);
+  });
+
+  test('more max HP says that it also heals', () => {
+    const c = new CombatSystem({ seed: 'outcomes' });
+    c.selectModule('netfilter');
+    expect(c.applyEventEffects([{ type: 'maxHp', value: 9 }])).toEqual([{ kind: 'maxHp', value: 9 }, { kind: 'hp', value: 9 }]);
+    for (const ev of GAME_EVENTS) for (const choice of ev.choices) for (const e of choice.effects) if (e.type === 'maxHp' && e.value > 0) expect(choice.sub).toContain(`restore ${e.value} HP`);
   });
 
   test('outcomes tell what really happened', () => {

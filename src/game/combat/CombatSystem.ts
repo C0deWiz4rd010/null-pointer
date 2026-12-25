@@ -246,11 +246,14 @@ const DOUBLED_EFFECTS: ReadonlySet<CardEffectType> = new Set<CardEffectType>([
 const MIN_DECK_SIZE = 6;
 const KERNEL_PATCH_ARMOR = 2;
 const BARE_METAL_ARMOR = 6;
-const OPEN_PORT_ARMOR = 8;
+const OPEN_PORT_ARMOR = 3;
+const OPEN_PORT_CYCLES = 150;
 const OVERCOMMIT_TOLL = 2;
 /** Relics a boss leaves to choose from. */
 const BOSS_RELICS = 3;
-const MAX_HP_RELICS: Partial<Record<RelicId, number>> = { redundant_array: 12, bare_metal: -15, huge_pages: 30 };
+const MAX_HP_RELICS: Partial<Record<RelicId, number>> = { redundant_array: 12, bare_metal: -15, golden_image: -10, huge_pages: 30 };
+/** What a relic switches off is no longer offered. */
+const SWITCHED_OFF: Partial<Record<RelicId, readonly RelicId[]>> = { root_shell: ['heat_sink'], golden_image: ['data_miner', 'open_port'] };
 const ACT_TRANSITION_HEAL = 0.3;
 const REST_HEAL_FRACTION = 0.3;
 const SHOP_PRICE = { common: 35, uncommon: 60, rare: 100, relic: { common: 120, rare: 165 }, removeBase: 50, removeStep: 25, healAmount: 25, healPrice: 30 };
@@ -658,6 +661,7 @@ export class CombatSystem {
     if (relic.id === 'golden_image') {
       this.run.deck = this.run.deck.map((card) => (canUpgrade(card) ? { ...upgradeCard(card), uid: card.uid } : card));
     }
+    if (relic.id === 'open_port') this.run.cycles += OPEN_PORT_CYCLES;
     this.pushLog(`RELIC EQUIPPED :: ${relic.name} — ${relic.description}`);
   }
 
@@ -670,10 +674,10 @@ export class CombatSystem {
     this.run.carryOverHp = this.player.hp;
   }
 
-  /** Relics of these tiers the player does not own yet. */
+  /** Relics of these tiers that the player does not own yet and that would do something. */
   private relicPool(...tiers: RelicTier[]): Relic[] {
-    const owned = new Set(this.run.relics.map((r) => r.id));
-    return RELIC_LIBRARY.filter((r) => tiers.includes(r.tier) && !owned.has(r.id));
+    const out = new Set(this.run.relics.flatMap((r) => [r.id, ...(SWITCHED_OFF[r.id] ?? [])]));
+    return RELIC_LIBRARY.filter((r) => tiers.includes(r.tier) && !out.has(r.id));
   }
 
   /** Cycles a reroll of the current draft costs (rises with every reroll, resets with each new draft). */
@@ -902,6 +906,7 @@ export class CombatSystem {
     this.run.path = [0];
     this.run.cycles = 0;
     this.run.lastOffer = null;
+    this.run.seenEvents = [];
     this.run.removalsThisRun = 0;
     const mod = MODULES.find((m) => m.id === this.run.moduleId) ?? MODULES[0];
     this.run.bonusMaxHp = Math.round(mod.hp * ascensionModifiers(this.run.ascension).maxHpMul) - mod.hp;
@@ -1027,7 +1032,8 @@ export class CombatSystem {
   /** Whether a choice of an event can be taken right now. */
   canChoose(choice: EventChoice): boolean {
     const pick = cardPickOf(choice);
-    return this.run.cycles >= (choice.requiresCycles ?? 0) && (!pick || this.cardsFor(pick).length > 0);
+    const upgrades = choice.effects.filter((e) => e.type === 'upgradeRandomCard').length;
+    return this.run.cycles >= (choice.requiresCycles ?? 0) && (!pick || this.cardsFor(pick).length > 0) && this.run.deck.filter(canUpgrade).length >= upgrades;
   }
 
   /**
@@ -1058,7 +1064,8 @@ export class CombatSystem {
       case 'maxHp':
         this.changeMaxHp(effect.value);
         this.pushLog(`Event :: max HP ${effect.value >= 0 ? '+' : ''}${effect.value}.`);
-        return [{ kind: 'maxHp', value: effect.value }];
+        // New room is filled at once.
+        return [{ kind: 'maxHp', value: effect.value }, ...(this.player.hp > hp ? [{ kind: 'hp', value: this.player.hp - hp } as const] : [])];
       case 'addCard': {
         const card = effect.rarity === 'exhaust' ? this.getRandomExhaustCard() : this.getRandomCardByRarity(effect.rarity);
         if (!card) return [];
@@ -2655,7 +2662,7 @@ export class CombatSystem {
 
   private createPlayer(): FighterState {
     const mod = MODULES.find((m) => m.id === this.run.moduleId) ?? MODULES[0];
-    const cpuBonus = (this.hasRelic('overclock_chip') ? 2 : 0) + (this.hasRelic('memory_leak') ? 1 : 0) + (this.hasRelic('root_shell') ? 2 : 0) - (this.hasRelic('huge_pages') ? 1 : 0);
+    const cpuBonus = (this.hasRelic('overclock_chip') ? 2 : 0) + (this.hasRelic('memory_leak') ? 1 : 0) + (this.hasRelic('root_shell') ? 2 : 0);
     const modHp = mod.hp + this.run.bonusMaxHp;
     const hp = this.run.carryOverHp !== null ? Math.min(this.run.carryOverHp, modHp) : modHp;
     this.run.carryOverHp = null;
@@ -2668,7 +2675,8 @@ export class CombatSystem {
       hp,
       maxHp: modHp,
       armor: 0,
-      cpu,
+      // HUGE_PAGES takes a while to set up: the first round has less.
+      cpu: cpu - (this.hasRelic('huge_pages') ? 1 : 0),
       cpuMax: cpu,
       position: { ...this.playerStart },
       statuses: [],

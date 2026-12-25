@@ -30,8 +30,8 @@ export interface FloorPlan {
 /** Per-act multipliers applied to every enemy (on top of the per-tier ones). */
 export const ACT_SCALE: ReadonlyArray<{ hp: number; dmg: number }> = [
   { hp: 1, dmg: 1 },
-  { hp: 1.25, dmg: 1.15 },
-  { hp: 1.65, dmg: 1.5 },
+  { hp: 1.5, dmg: 1.35 },
+  { hp: 2.2, dmg: 1.9 },
 ];
 
 export const TIER_SCALE: Record<EnemyTier, { hp: number; dmg: number }> = {

@@ -157,11 +157,11 @@ export const contentDe: ContentDict = {
     root_shell: 'Jede Runde 2 CPU mehr. Kämpfe reparieren dich nicht mehr.',
     overcommit: 'Ziehe jede Runde 2 Karten mehr. Ab Runde 2 verlierst du zu Beginn jeder Runde 2 HP, nie das letzte.',
     bare_metal: 'Erhalte zu Beginn jeder Runde 6 Rüstung. 15 maximale HP weniger.',
-    tainted_kernel: 'Deine Treffer verursachen 2 Schaden mehr. Treffer gegen dich verursachen 1 mehr.',
+    tainted_kernel: 'Treffer deiner Karten verursachen 2 Schaden mehr. Treffer gegen dich verursachen 1 mehr.',
     preempt_rt: 'Die ersten 3 Schritte jeder Runde sind frei. Ziehe jede Runde 1 Karte weniger.',
-    golden_image: 'Verbessert einmalig jede Karte in deinem Deck. Kämpfe bringen keine Zyklen mehr.',
-    huge_pages: '30 maximale HP mehr. Jede Runde 1 CPU weniger.',
-    open_port: 'Kämpfe bringen doppelt so viele Zyklen. Gegner beginnen jeden Kampf mit 8 Rüstung.',
+    golden_image: 'Verbessert einmalig jede Karte in deinem Deck. 10 maximale HP weniger, und Kämpfe bringen keine Zyklen mehr.',
+    huge_pages: '30 maximale HP mehr. In der ersten Runde jedes Kampfs 1 CPU weniger.',
+    open_port: 'Sofort 150 Zyklen, und Kämpfe bringen doppelt so viele Zyklen. Gegner beginnen jeden Kampf mit 3 Rüstung.',
   },
 
   modules: {
@@ -233,14 +233,14 @@ export const contentDe: ContentDict = {
       choices: [
         { label: 'Das Konto leeren', sub: 'Erhalte 50 Zyklen. Nimm 10 Schaden.' },
         { label: 'Leise anzapfen', sub: 'Erhalte 20 Zyklen.' },
-        { label: 'Eigenen Auftrag eintragen', sub: 'Zahle 25 Zyklen. Erhalte 6 maximale HP.' },
+        { label: 'Eigenen Auftrag eintragen', sub: 'Zahle 25 Zyklen. Erhalte 6 maximale HP und heile 6 HP.' },
       ],
     },
     swapfile: {
       prompt: '★ FREIE SWAP-PARTITION ★',
       body: 'Eine Partition, die niemand benutzt. Gegen Gebühr wird sie ein Teil von dir. Oder du brauchst sie jetzt auf, oder jemand anderes tut es.',
       choices: [
-        { label: 'swapon: Einbinden', sub: 'Zahle 35 Zyklen. Erhalte 9 maximale HP.' },
+        { label: 'swapon: Einbinden', sub: 'Zahle 35 Zyklen. Erhalte 9 maximale HP und heile 9 HP.' },
         { label: 'Aufbrauchen', sub: 'Stelle 16 HP wieder her.' },
         { label: 'Verkaufen', sub: 'Erhalte 25 Zyklen.' },
       ],

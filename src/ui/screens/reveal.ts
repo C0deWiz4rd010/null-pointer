@@ -31,6 +31,18 @@ function show(outcome: EventOutcome): HTMLElement {
   }
 }
 
+/** The same in words, for screen readers. */
+export function outcomeText(outcome: EventOutcome): string {
+  switch (outcome.kind) {
+    case 'luck': return t(outcome.good ? 'reveal.luck' : 'reveal.noLuck').replace(/\.$/, '');
+    case 'card': return `${t('reveal.card')}: ${outcome.card.name}`;
+    case 'removed': return `${t('reveal.removed')}: ${outcome.card.name}`;
+    case 'upgraded': return t('reveal.upgraded', { name: outcome.from.name });
+    case 'relic': return `${t('reveal.relic')}: ${outcome.relic.name}`;
+    default: return `${outcome.value < 0 ? '−' : '+'}${Math.abs(outcome.value)} ${t(`reveal.${outcome.kind}`)}`;
+  }
+}
+
 /** What came of a choice, one thing after the other. */
 export function buildReveal(outcomes: readonly EventOutcome[], done: () => void): Screen {
   const el = h('div', { class: 'outcome-screen reveal-screen' },

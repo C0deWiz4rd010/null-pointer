@@ -174,7 +174,7 @@ export const RELIC_LIBRARY: Relic[] = [
     id: 'tainted_kernel',
     tier: 'boss',
     name: 'TAINTED_KERNEL',
-    description: 'Your hits deal 2 more damage. Hits on you deal 1 more.',
+    description: 'Hits from your cards deal 2 more damage. Hits on you deal 1 more.',
   },
   {
     id: 'preempt_rt',
@@ -186,18 +186,18 @@ export const RELIC_LIBRARY: Relic[] = [
     id: 'golden_image',
     tier: 'boss',
     name: 'GOLDEN_IMAGE',
-    description: 'Upgrades every card in your deck, once. Fights no longer pay cycles.',
+    description: 'Upgrades every card in your deck, once. 10 less max HP, and fights no longer pay cycles.',
   },
   {
     id: 'huge_pages',
     tier: 'boss',
     name: 'HUGE_PAGES',
-    description: '30 more max HP. 1 less CPU each round.',
+    description: '30 more max HP. 1 less CPU in the first round of each fight.',
   },
   {
     id: 'open_port',
     tier: 'boss',
     name: 'OPEN_PORT',
-    description: 'Fights pay twice the cycles. Enemies start each fight with 8 armor.',
+    description: '150 cycles at once, and fights pay twice the cycles. Enemies start each fight with 3 armor.',
   },
 ];
