@@ -52,6 +52,8 @@ export interface MetaState {
   /** Highest ascension level the player may choose. */
   maxAscension: number;
   achievements: string[];
+  /** Kinds of enemies the player has met. */
+  seen: string[];
   history: RunRecord[];
   totals: { runs: number; wins: number; enemiesDefeated: number };
   /** Best result per daily seed date (YYYY-MM-DD). */
@@ -66,6 +68,7 @@ export function defaultMeta(): MetaState {
     unlockedModules: [...STARTER_MODULES],
     maxAscension: 0,
     achievements: [],
+    seen: [],
     history: [],
     totals: { runs: 0, wins: 0, enemiesDefeated: 0 },
     daily: {},

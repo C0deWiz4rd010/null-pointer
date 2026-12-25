@@ -20,6 +20,8 @@ export const isPlaySpeed = (v: unknown): v is PlaySpeed => v === 0 || v === 1 ||
 /** Longest time a command may take on screen at normal speed. */
 export const ENEMY_PHASE_MS = 1800;
 export const CARD_MS = 900;
+/** The last blow of a won fight is drawn out: this comes on top of any limit. */
+export const VICTORY_MS = 750;
 
 const HOLD: Record<GameEvent['type'], number> = {
   card: 90,
@@ -88,7 +90,8 @@ export function buildTimeline(events: readonly GameEvent[], limit: number, speed
   }
   const total = beats.reduce((sum, b) => sum + b.ms, 0);
   const scale = Math.min(1, limit / Math.max(1, total)) / speed;
-  return beats.map((b) => ({ events: b.events, ms: b.ms * scale }));
+  const won = events.some((e) => e.type === 'end' && e.outcome === 'victory');
+  return beats.map((b, i) => ({ events: b.events, ms: b.ms * scale + (won && i === beats.length - 1 ? VICTORY_MS / speed : 0) }));
 }
 
 export interface PlaybackHooks {

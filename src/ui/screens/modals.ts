@@ -46,6 +46,7 @@ const SHORTCUTS: ReadonlyArray<[string, I18nKey]> = [
   ['[L]', 'help.k.leave'],
   ['[C]', 'help.k.continue'],
   ['[←] [→]', 'help.k.asc'],
+  ['[B]', 'help.k.bestiary'],
   ['[M]', 'help.k.mute'],
   ['[O]', 'help.k.settings'],
   ['[?]', 'help.k.help'],

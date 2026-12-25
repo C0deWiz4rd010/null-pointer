@@ -2,9 +2,20 @@ import { MODULES } from '../../game/run/modules';
 import type { RunStats } from '../../game/combat/state';
 import type { RunOutcome } from '../../game/meta/Meta';
 import { t, type I18nKey } from '../../i18n';
-import { figure, icon, withKeys } from '../art/pictures';
+import type { CardDefinition } from '../../game/cards/types';
+import type { Relic } from '../../game/data/relics';
+import { cardPicture, figure, icon, relicPicture, withKeys } from '../art/pictures';
 import { h } from '../dom';
 import type { Screen } from './types';
+
+/** The blow that ended a run. */
+export interface LastBlow {
+  /** Kind of the enemy behind it; null if nobody was. */
+  enemyId: string | null;
+  /** Who or what it was, in words. */
+  source: string;
+  damage: number;
+}
 
 export interface EndView {
   stats: RunStats;
@@ -18,6 +29,10 @@ export interface EndView {
   bounty: number;
   outcome: RunOutcome | null;
   newAscension: number | null;
+  deck: readonly CardDefinition[];
+  relics: readonly Relic[];
+  /** Only after a defeat; null if the run was given up. */
+  lastBlow: LastBlow | null;
 }
 
 function statBox(label: string, value: string): HTMLElement {
@@ -59,18 +74,32 @@ export function buildRunRewards(view: EndView): HTMLElement {
   );
 }
 
+/** The deck that made it, card by card. */
+function parade(view: EndView): HTMLElement {
+  const kinds = new Map<string, { card: CardDefinition; n: number }>();
+  for (const card of view.deck) kinds.set(card.id, { card, n: (kinds.get(card.id)?.n ?? 0) + 1 });
+  const slips = [
+    ...[...kinds.values()].map(({ card, n }) => h('li', { class: 'parade-card' }, cardPicture(card.id), h('span', { text: n > 1 ? `${card.name} ×${n}` : card.name }))),
+    ...view.relics.map((relic) => h('li', { class: 'parade-card is-relic' }, relicPicture(relic.id), h('span', { text: relic.name }))),
+  ];
+  slips.forEach((slip, i) => slip.style.setProperty('--turn', String(i)));
+  return h('section', { class: 'parade' }, h('h3', { text: t('end.parade', { n: view.deck.length }) }), h('ul', { class: 'parade-list' }, ...slips));
+}
+
 function endScreen(view: EndView, won: boolean, again: () => void): Screen {
   const mod = MODULES.find((m) => m.id === view.moduleId);
   const el = h('div', { class: `outcome-screen end-screen ${won ? 'victory-screen' : 'gameover-screen'}` },
     h('div', { class: 'end-stage' },
-      figure(won ? 'prop-victory' : 'kernel-panic', 'end-back'),
+      figure(won ? 'prop-victory' : view.lastBlow?.enemyId ?? 'kernel-panic', 'end-back'),
       figure(view.moduleId, 'end-front')),
     h('div', { class: 'end-body' },
       h('div', { class: `outcome-tag${won ? '' : ' danger'}`, text: `${t(won ? 'end.winTag' : 'end.overTag')} · ${mod?.name ?? view.moduleId}` }),
       h('h2', { class: 'outcome-title', id: 'screen-title', text: t(won ? 'end.winTitle' : 'end.overTitle') }),
+      view.lastBlow && h('p', { class: 'last-blow' }, icon('damage'), h('span', { text: t('end.lastBlow', { source: view.lastBlow.source, n: view.lastBlow.damage }) })),
       statsGrid(view),
       buildRunRewards(view),
       h('button', { class: 'action-button primary outcome-reboot', type: 'button', dataset: { autofocus: '1' }, on: { click: again } }, ...withKeys(t(won ? 'end.newRun' : 'end.reboot')))),
+    won && parade(view),
   );
   return { el, keys: { r: again } };
 }

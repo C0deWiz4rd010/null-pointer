@@ -10,11 +10,12 @@ function trackErrors(page: Page): string[] {
   return errors;
 }
 
-/** Starts a run with the first module. */
+/** Starts a run with the first module and skips the lessons that come before the very first one. */
 async function startRun(page: Page): Promise<void> {
   await page.goto('./');
   await expect(page.locator('.module-card')).toHaveCount(5);
   await page.keyboard.press('1');
+  await page.locator('.tutorial-actions .leave').click();
   await expect(page.locator('.hand-grid .card')).toHaveCount(5);
 }
 
@@ -44,6 +45,7 @@ test('the page never scrolls sideways', async ({ page }) => {
   const overflow = () => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(await overflow()).toBeLessThanOrEqual(0);
   await page.keyboard.press('1');
+  await page.locator('.tutorial-actions .leave').click();
   await expect(page.locator('.hand-grid .card')).toHaveCount(5);
   expect(await overflow()).toBeLessThanOrEqual(0);
 });
@@ -52,8 +54,7 @@ test('a run flows from combat through draft and map, and can be continued after 
   const errors = trackErrors(page);
   await startRun(page);
 
-  // Skip the tutorial and win the fight through the dev hook, then use the real UI for everything after.
-  await page.locator('.tutorial-actions .action-button:not(.primary)').click();
+  // Win the fight through the dev hook, then use the real UI for everything after.
   await page.evaluate(() => {
     const np = (window as unknown as { __np: { combat: { enemies: Array<{ hp: number }>; endTurn: () => void }; render: () => void } }).__np;
     np.combat.enemies.forEach((e) => { e.hp = 0; });
@@ -82,7 +83,6 @@ test('a run flows from combat through draft and map, and can be continued after 
 
 test('playing a card changes the game state', async ({ page }) => {
   await startRun(page);
-  await page.locator('.tutorial-actions .action-button:not(.primary)').click();
   // Pass turns until some card is playable (the boss has to walk into range first).
   for (let i = 0; i < 6; i += 1) {
     if (await page.locator('.hand-grid .card:not([disabled])').count()) break;
@@ -114,7 +114,6 @@ test('playing a card changes the game state', async ({ page }) => {
 test('touch devices get comfortable tap targets', async ({ page, isMobile }) => {
   test.skip(!isMobile, 'only meaningful on the touch project');
   await startRun(page);
-  await page.locator('.tutorial-actions .action-button:not(.primary)').click();
   const heights = await page.$$eval('.hand-actions .action-button', (els) => els.map((e) => e.getBoundingClientRect().height));
   expect(heights.length).toBeGreaterThan(0);
   for (const h of heights) expect(h).toBeGreaterThanOrEqual(43.5);
@@ -187,7 +186,6 @@ test('nothing scrolls sideways on phones, even with large German text', async ({
 
 test('a held Enter does not click through the next screens', async ({ page }) => {
   await startRun(page);
-  await page.locator('.tutorial-actions .action-button:not(.primary)').click();
   await page.evaluate(() => {
     const np = (window as unknown as { __np: { combat: { enemies: Array<{ hp: number }>; endTurn: () => void }; render: () => void } }).__np;
     np.combat.enemies.forEach((e) => { e.hp = 0; });
@@ -202,7 +200,6 @@ test('a held Enter does not click through the next screens', async ({ page }) =>
 
 test('a new run over a saved one asks first', async ({ page }) => {
   await startRun(page);
-  await page.locator('.tutorial-actions .action-button:not(.primary)').click();
   await page.evaluate(() => {
     const np = (window as unknown as { __np: { combat: { enemies: Array<{ hp: number }>; endTurn: () => void }; render: () => void } }).__np;
     np.combat.enemies.forEach((e) => { e.hp = 0; });
@@ -228,7 +225,6 @@ test('a new run over a saved one asks first', async ({ page }) => {
 test('route nodes stay readable on small screens', async ({ page, isMobile }) => {
   test.skip(!isMobile, 'only meaningful on the touch project');
   await startRun(page);
-  await page.locator('.tutorial-actions .action-button:not(.primary)').click();
   await page.evaluate(() => {
     const np = (window as unknown as { __np: { combat: { enemies: Array<{ hp: number }>; endTurn: () => void }; render: () => void } }).__np;
     np.combat.enemies.forEach((e) => { e.hp = 0; });
@@ -259,7 +255,6 @@ test('challenge links pre-fill the seed and clean the address bar', async ({ pag
 
 test('after playing a focused card, focus moves to the next copy of it', async ({ page }) => {
   await startRun(page);
-  await page.locator('.tutorial-actions .action-button:not(.primary)').click();
   await page.evaluate(() => {
     interface Card { id: string; uid: string; effects: unknown[]; target: string; cost: number }
     const np = (window as unknown as { __np: { combat: { combat: { hand: Card[] } }; render: () => void } }).__np;
@@ -284,7 +279,6 @@ const hook = <T>(page: Page, read: (np: Hook) => T) => page.evaluate(`(${read.to
 
 test('an enemy turn plays out step by step within two seconds', async ({ page }) => {
   await startRun(page);
-  await page.locator('.tutorial-actions .action-button:not(.primary)').click();
   // The page itself takes notes: on a slow machine the turn would be over before a look from outside.
   await page.evaluate(() => {
     const np = (window as unknown as { __np: { combat: { snapshot: () => { round: number } } } }).__np;
@@ -309,7 +303,6 @@ test('an enemy turn plays out step by step within two seconds', async ({ page })
 
 test('any input skips the enemy turn and does nothing else', async ({ page }) => {
   await startRun(page);
-  await page.locator('.tutorial-actions .action-button:not(.primary)').click();
   for (const skip of ['e', 'click'] as const) {
     const round = await hook(page, (np) => np.combat.snapshot().round);
     await page.keyboard.press('e');
@@ -323,7 +316,6 @@ test('any input skips the enemy turn and does nothing else', async ({ page }) =>
 
 test('a slow click right after playing a card is not lost', async ({ page }) => {
   await startRun(page);
-  await page.locator('.tutorial-actions .action-button:not(.primary)').click();
   for (let i = 0; i < 4; i += 1) {
     // A harmless card for every hand, so that an animation is running when the button goes down.
     await page.evaluate(() => {
@@ -348,7 +340,6 @@ test('a slow click right after playing a card is not lost', async ({ page }) => 
 
 test('browser shortcuts still work during the enemy turn, a held key does not skip it', async ({ page }) => {
   await startRun(page);
-  await page.locator('.tutorial-actions .action-button:not(.primary)').click();
   await page.keyboard.press('e');
   const [shortcut, repeat] = await page.evaluate(() => [{ key: 'r', ctrlKey: true }, { key: 'e', repeat: true }].map((init) => {
     const event = new KeyboardEvent('keydown', { ...init, bubbles: true, cancelable: true });
@@ -361,7 +352,6 @@ test('browser shortcuts still work during the enemy turn, a held key does not sk
 
 test('the reward screen waits for the last blow', async ({ page }) => {
   await startRun(page);
-  await page.locator('.tutorial-actions .action-button:not(.primary)').click();
   await page.evaluate(() => {
     const np = (window as unknown as { __np: { combat: { enemies: Array<{ hp: number; statuses: unknown[] }> }; render: () => void } }).__np;
     np.combat.enemies.forEach((e) => { e.hp = 1; e.statuses = [{ kind: 'burn', value: 5, duration: 2 }]; });
@@ -379,7 +369,6 @@ test('the reward screen waits for the last blow', async ({ page }) => {
 
 test('an elite leaves a relic and a card, and both can be taken', async ({ page }) => {
   await startRun(page);
-  await page.locator('.tutorial-actions .action-button:not(.primary)').click();
   await page.evaluate(() => {
     interface Fight { currentEnemyTemplate: { tier: string }; enemies: Array<{ hp: number }>; endTurn: () => void }
     const np = (window as unknown as { __np: { combat: Fight; render: () => void } }).__np;
@@ -417,7 +406,6 @@ test('the web app manifest is served and valid', async ({ page, request, baseURL
 
 test('step with the mouse or arrow keys, take it back, step again', async ({ page }) => {
   await startRun(page);
-  await page.locator('.tutorial-actions .action-button:not(.primary)').click();
   const pos = () => hook(page, (np) => JSON.stringify(np.combat.snapshot().player.position));
   const start = await pos();
   const undo = page.locator('[data-focus-key="undo"]');

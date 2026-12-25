@@ -1,7 +1,7 @@
 import type { AppState } from './appState';
 import type { CursorDirection } from '../renderer/boardAim';
 
-export type ModalKind = 'help' | 'settings' | 'deck' | 'confirm';
+export type ModalKind = 'help' | 'settings' | 'deck' | 'confirm' | 'bestiary';
 
 export type KeyAction =
   | { type: 'none' }
@@ -63,6 +63,7 @@ export function resolveKey(input: KeyInput, ctx: KeyContext): KeyAction {
   if (ctx.modal) {
     if (key === 'escape') return { type: 'closeModal' };
     if (key === 'd' && ctx.modal === 'deck') return { type: 'closeModal' };
+    if (key === 'b' && ctx.modal === 'bestiary') return { type: 'closeModal' };
     if (key === 'o' && ctx.modal === 'settings') return { type: 'closeModal' };
     if (key === 'm') return { type: 'mute' };
     return { type: 'none' };

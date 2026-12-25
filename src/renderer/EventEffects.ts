@@ -12,6 +12,8 @@ import { COLOR } from './theme';
 import { GLOW } from './Tiles';
 import type { TweenPool } from './tween';
 
+/** How long the last blow of a fight is drawn out. */
+export const FINALE_MS = 700;
 /** No more than three flashes in a second (WCAG 2.3.1); what happens in the same moment is one flash. */
 const FLASH_GAP_S = 0.34;
 /** A status that follows a blow of the same fighter this closely came with it. */
@@ -48,6 +50,8 @@ export class EventEffects {
   private play: Play | null = null;
   /** The next card falls flat (field 0x00): it shows nothing of what it would have done. */
   fizzles = false;
+  /** Number of the event in which the last enemy falls; null if somebody is still standing. */
+  finale: number | null = null;
   /** Where the played card lands. */
   focus: HexPos | null = null;
   level: FxLevel = 'full';
@@ -106,6 +110,7 @@ export class EventEffects {
       case 'board': this.board(event); break;
     }
     const target = 'target' in event ? this.figures.find(event.target) : undefined;
+    if (target && event.seq === this.finale) this.figures.whenHit(target, () => this.effects.slowMotion(FINALE_MS));
     if (target) this.figures.whenHit(target, landed);
     else landed();
   }
