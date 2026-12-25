@@ -12,7 +12,7 @@ import {
   stepSeconds,
   type Mood,
 } from '../src/audio/musicTheory';
-import { SFX, SFX_IDS, hitSfx, sfxForCard } from '../src/audio/sfx';
+import { SFX, SFX_IDS, eventSounds, hitSfx, sfxForCard } from '../src/audio/sfx';
 import { SoundSystem } from '../src/audio/SoundSystem';
 import { CARD_LIBRARY } from '../src/game/cards/CardLibrary';
 import { cardById } from '../src/game/cards/cardById';
@@ -74,12 +74,27 @@ describe('sound effect table', () => {
   });
 
   test('specific cards get fitting flavour', () => {
-    expect(sfxForCard(cardById('OP-033'))).toContain('armor'); // CLC
-    expect(sfxForCard(cardById('OP-002'))).toContain('burn'); // ADD burns
-    expect(sfxForCard(cardById('OP-003'))).toContain('debuff'); // SUB: vulnerable
+    expect(sfxForCard(cardById('OP-013'))).toContain('debuff'); // SHR drains CPU
+    for (const id of ['OP-003', 'OP-005', 'OP-019']) expect(sfxForCard(cardById(id))).not.toContain('debuff'); // their status sounds when it lands
+    expect(sfxForCard(cardById('OP-012'))).toContain('charge'); // SHL: the next blow is stronger
     expect(sfxForCard(cardById('OP-006'))).toContain('stack'); // PUSH
-    expect(sfxForCard(cardById('OP-015'))).toContain('push'); // JMP moves
     expect(sfxForCard(cardById('OP-044'))).toContain('cardDraw'); // RET
+  });
+
+  test('what happens on the board sounds from its event, so nothing is heard twice', () => {
+    for (const card of CARD_LIBRARY) for (const id of ['armor', 'burn', 'push', 'dash', 'block', 'heal']) expect(sfxForCard(card)).not.toContain(id);
+    const ids = (body: object, cause = { kind: 'card', id: 'OP-001' }) => eventSounds({ seq: 0, actor: 'p', cause, ...body } as never, 'p').map((s) => s.id);
+    const hit = { type: 'hit', target: 'e', hitIndex: 0 };
+    expect(ids({ ...hit, net: 4, blocked: 0 })).toEqual(['hitLight']);
+    expect(ids({ ...hit, net: 14, blocked: 3 })).toEqual(['hitHeavy', 'block']);
+    expect(ids({ ...hit, net: 0, blocked: 5 })).toEqual(['block']);
+    expect(ids({ ...hit, net: 9, blocked: 0 }, { kind: 'rule', id: 'collision' })).toEqual(['collision']);
+    expect(ids({ ...hit, net: 3, blocked: 0 }, { kind: 'status', id: 'burn' })).toEqual(['burn']);
+    expect(ids({ ...hit, target: 'p', net: 3, blocked: 0 })).toEqual(['hitPlayer']);
+    expect(ids({ type: 'move', target: 'p', how: 'step' })).toEqual(['dash']);
+    expect(ids({ type: 'move', target: 'e', how: 'push' })).toEqual(['push']);
+    expect(ids({ type: 'armor', target: 'p', delta: -3 })).toEqual([]);
+    expect(ids({ type: 'round' })).toEqual([]);
   });
 
   test('hit sounds scale with damage and distinguish the player', () => {
@@ -284,7 +299,7 @@ describe('SoundSystem engine', () => {
     expect(() => {
       silent.play('victory');
       silent.playCard(cardById('OP-001'));
-      silent.playDamage(20, true);
+      silent.playEvent({ type: 'hit', target: 'e', at: { q: 0, r: 0 }, raw: 20, blocked: 0, net: 20, hitIndex: 0, hpAfter: 1, armorAfter: 0, seq: 0, actor: 'p', cause: { kind: 'card', id: 'OP-001' } }, 'p');
       silent.setMusicMood('boss', 2);
       silent.duckMusic();
       silent.configure({ master: 0.3 }, true);
@@ -296,7 +311,7 @@ describe('SoundSystem engine', () => {
     sys.playCard(cardById('OP-033'));
     expect(ctx.oscillators).toBeGreaterThan(1);
     const before = ctx.oscillators;
-    sys.playDamage(20, false);
+    sys.playEvent({ type: 'hit', target: 'e', at: { q: 0, r: 0 }, raw: 20, blocked: 0, net: 20, hitIndex: 0, hpAfter: 1, armorAfter: 0, seq: 0, actor: 'p', cause: { kind: 'card', id: 'OP-001' } }, 'p');
     expect(ctx.oscillators).toBeGreaterThan(before);
   });
 });

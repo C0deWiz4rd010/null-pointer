@@ -15,6 +15,7 @@ sind kleine Roboter aus Bauteilen, die Karten sind Lochkarten. Alles hat Materia
 | Du, Schritte, Heilung | `#63d3ae` | Kupferpatina |
 | Gefahr, Gegner | `#ff5b3a` | Warnlack |
 | Rüstung | `#a9bfe0` | Stahl |
+| Geblockter Schaden | `#74d3f2` | kalter Funke auf Stahl, hebt sich von Rüstung und Heilung ab |
 
 - **Schrift:** Barlow Condensed (Titel, Zahlen, Knöpfe), Barlow (Text), B612 Mono (Opcodes und Terminaltexte).
 - **Figuren:** Jede hat ein Gesicht (Linse, Bildschirm, Augen) und eine Silhouette, die ihren Beruf zeigt. Spieler stehen auf

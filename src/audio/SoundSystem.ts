@@ -1,8 +1,9 @@
 import type { CardDefinition } from '../game/cards/types';
+import type { GameEvent } from '../game/combat/events';
 import { DEFAULT_AUDIO, sanitizeAudio, volumeToGain, type AudioSettings } from './audioSettings';
 import { MusicPlayer } from './MusicPlayer';
 import type { Mood } from './musicTheory';
-import { SFX, hitSfx, sfxForCard, type SfxId, type Tone } from './sfx';
+import { SFX, eventSounds, sfxForCard, type SfxId, type Tone } from './sfx';
 
 /** Effects that must always play, even when the voice budget is exhausted. */
 const CRITICAL: ReadonlySet<SfxId> = new Set<SfxId>(['victory', 'defeat', 'bossDeath', 'phaseTwo', 'uiError', 'lowHp']);
@@ -257,7 +258,7 @@ class SoundSystem {
 
   // ── Game-level helpers ─────────────────────────────────────────────────────
 
-  /** Sounds for playing a card (flavour only; damage and heal come from engine events). */
+  /** Sounds for playing a card (flavour only; the rest comes from engine events). */
   playCard(card: CardDefinition): void {
     sfxForCard(card).forEach((id, i) => {
       if (i === 0) this.play(id);
@@ -265,9 +266,9 @@ class SoundSystem {
     });
   }
 
-  /** Sound for a damage event: heavier for big hits and a distinct one when the player is hurt. */
-  playDamage(amount: number, onPlayer: boolean): void {
-    this.play(hitSfx(amount, onPlayer), { volume: Math.min(1.25, 0.8 + amount / 40) });
+  /** Sounds of an event of the fight; call it when the event can be seen. */
+  playEvent(event: GameEvent, playerUid: string): void {
+    for (const { id, volume } of eventSounds(event, playerUid)) this.play(id, { volume });
   }
 }
 

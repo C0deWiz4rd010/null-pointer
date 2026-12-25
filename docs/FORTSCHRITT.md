@@ -252,13 +252,21 @@ Positions-Bot, 100 Läufe je Modul, vorher gegen nachher:
 - 4 % der `ext4`-Läufe enden ohne Ergebnis, weil der Bot vor `gc.daemon` nicht mehrere Karten vorausplant. Für Spieler sind diese Kämpfe gewinnbar.
 - Vier Prüfer fanden zusammen neun Punkte, alle behoben. Vier davon waren älter, darunter falsche Zahlen auf verbesserten Karten.
 
-## Pause nach Q, so geht es weiter
+## S – Effekte je Karte, Treffer und Klang
 
-Als Nächstes kommt S (Effekte je Karte), noch nichts davon ist umgesetzt. Danach V bis Z und die Reste von T und U.
+- Das Bild einer Karte folgt aus ihren Werten (`src/renderer/recipes.ts`): acht Formen, vier Auftakte, zwölf seltene Karten mit
+  einem eigenen Bild. Neue Karten bekommen ihren Effekt damit von selbst.
+- Treffer haben drei Stufen nach Schaden im Verhältnis zu den HP, dazu den tödlichen: kurzer Halt (45, 80, 120 ms), Rückstoß in
+  Schlagrichtung, Funken, Kameraruck. Mehrfachtreffer zählen hoch („3 ×4 = 12“), aber nur Schläge desselben Angriffs.
+- Klänge hängen am Einschlag statt am Klick. Neu: Block, Schritt, Aufladen, Aufprall.
+- Drei Prüfer (Ablauf, Klang, Bild) fanden elf bestätigte Punkte, alle behoben. Die wichtigsten: Eine verpuffte Karte zeigte ihre
+  Explosion trotzdem, das Bild einer seltenen Karte konnte später an einem fremden Treffer erscheinen, beim Überspringen fehlte der
+  Todesklang, und `ROWHAMMER` blinkte zu schnell (Grenze: drei Blitze je Sekunde).
+- Bewusst nicht geändert: Flächenkarten mit Brennen klingen einmal je getroffenem Gegner.
 
 ## Offen für den Auftraggeber
 
-- Veröffentlichung: Online ist der Stand nach P (24.12.2026). Q liegt nur auf `develop`. Eine Versionsnummer wurde nicht vergeben.
+- Veröffentlichung: Online ist der Stand nach Q (25.12.2026). S und alles Spätere liegt nur auf `develop`. Eine Versionsnummer wurde nicht vergeben.
 - Spielspaß (Tor 1) können nur Testspieler beurteilen.
 - Bildrate auf einem echten Mittelklasse-Handy.
 - Klang und Musik anhören.

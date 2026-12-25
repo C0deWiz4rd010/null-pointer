@@ -452,6 +452,7 @@ export class NullPointerApp {
 
   private playCard(card: DeckCard, hex?: HexPos): void {
     soundSystem.playCard(card);
+    this.renderer.aimCard(hex ?? null);
     this.perform(() => this.combat.playCard(card.uid, hex), CARD_MS, false, () => this.tutorial.notify('cardPlayed'));
   }
 
@@ -476,7 +477,7 @@ export class NullPointerApp {
   }
 
   private runAbility(hex?: HexPos): void {
-    soundSystem.play(this.combat.snapshot().ability.moduleId === 'wireguard' ? 'push' : 'cpu');
+    if (this.combat.snapshot().ability.moduleId !== 'wireguard') soundSystem.play('cpu');
     this.perform(() => this.combat.useAbility(hex), CARD_MS, false, () => undefined);
   }
 
@@ -497,7 +498,9 @@ export class NullPointerApp {
     this.recordOutcome();
     this.shownIntents = skipOnly ? intents : this.combat.snapshot().intents;
     this.playFocus = rememberFocus(this.rebuiltParts());
-    const beats = buildTimeline(events, limit, this.meta.settings.speed ?? 1);
+    const speed = this.meta.settings.speed ?? 1;
+    const beats = buildTimeline(events, limit, speed);
+    this.renderer.beginEvents(events, speed);
     this.shown = shown;
     this.skipOnly = skipOnly;
     this.layoutEl.classList.toggle('is-playing', skipOnly);
@@ -615,7 +618,6 @@ export class NullPointerApp {
   }
 
   private step(hex: HexPos): void {
-    soundSystem.play('push');
     this.perform(() => this.combat.stepTo(hex), CARD_MS, false, () => this.tutorial.notify('stepped'));
   }
 
@@ -688,13 +690,22 @@ export class NullPointerApp {
       }
       if (ev.type === 'round' || ev.type === 'end') this.acting = null;
       if (ev.type === 'hit' && ev.target === player) taken += ev.net;
-      if (rushed) continue;
-      this.renderer.showEvent(ev, player);
-      if (ev.type === 'heal') soundSystem.play('heal');
-      else if (ev.type === 'hit' && ev.net > 0) soundSystem.playDamage(ev.net, ev.target === player);
-      else if (ev.type === 'hit' || (ev.type === 'armor' && ev.delta > 0 && ev.target !== player)) soundSystem.play('armor');
+      const died = () => { if (ev.type === 'death' && ev.target !== player) soundSystem.play(this.isLeader(ev.target) ? 'bossDeath' : 'enemyDeath'); };
+      // Even whoever skips ahead hears that somebody fell.
+      if (rushed) { died(); continue; }
+      // A sound belongs to the moment the blow arrives, not to the one it leaves.
+      this.renderer.showEvent(ev, player, () => {
+        soundSystem.playEvent(ev, player);
+        died();
+      });
     }
     return taken;
+  }
+
+  /** Is this the enemy an elite or boss fight is about? */
+  private isLeader(uid: string): boolean {
+    const snap = this.combat.snapshot();
+    return uid === snap.enemy.uid && snap.enemyTier !== 'normal';
   }
 
   private onHexHover(hex: HexPos | null, clientX: number, clientY: number): void {
@@ -1158,7 +1169,6 @@ export class NullPointerApp {
     for (const enemy of snap.enemies) {
       const prev = this.prevEnemyHps.get(enemy.uid) ?? enemy.maxHp;
       if (prev > 0 && enemy.hp === 0) {
-        soundSystem.play(enemy.uid === snap.enemy.uid && snap.enemyTier !== 'normal' ? 'bossDeath' : 'enemyDeath');
         this.announcer.say(t('say.destroyed', { name: enemy.name }));
       }
       if (this.prevEnemyHps.has(enemy.uid) ? prev <= 0 && enemy.hp > 0 : enemy.extra) {

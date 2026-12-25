@@ -11,6 +11,8 @@ export const COLOR = {
   danger: 0xff5b3a,
   dangerDark: 0xb32a18,
   steel: 0xa9bfe0,
+  /** Damage that armor took. */
+  blocked: 0x74d3f2,
   amber: 0xffb13a,
   white: 0xffffff,
 } as const;
