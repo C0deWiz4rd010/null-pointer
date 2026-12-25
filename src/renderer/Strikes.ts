@@ -9,6 +9,8 @@ import { easeOutCubic, pulse } from './tween';
 /** A blow touches its target this long after it began, near or far. */
 export const CONTACT_MS = 100;
 export const FLIGHT_MS = 150;
+/** Flight of the shell of an area card. */
+export const SHELL_MS = 200;
 
 export interface Strike {
   form: StrikeForm;
@@ -19,6 +21,8 @@ export interface Strike {
   colour: number;
   /** Follow-up hits come from the other side. */
   index: number;
+  /** Ms until the shell of an area card comes down. */
+  delay?: number;
   /** Where the target is by now, if it moves while it is struck. */
   follow?: () => Point;
 }
@@ -145,8 +149,8 @@ export class Strikes {
         });
         return;
       case 'blast':
-        // The shell itself flies once for all (see `shell`); the target only feels the wave.
-        this.effects.wait(FLIGHT_MS, land);
+        // The shell itself flies once for all (see `shell`); every target waits for it.
+        this.effects.wait(strike.delay ?? 0, land);
         return;
       default:
         this.packet(from, to, r, colour, land);
@@ -155,8 +159,7 @@ export class Strikes {
 
   /** The shell of an area card, and the wave over every hex it reaches. */
   shell(from: Point, centre: Point, radius: number, r: number, colour: number, landed: () => void): void {
-    const flight = 200;
-    this.effects.paint(flight, (g, t) => {
+    this.effects.paint(SHELL_MS, (g, t) => {
       const at = mix(from, centre, t);
       const y = at.y - pulse(t) * r * 1.3;
       g.beginFill(COLOR.ground, 0.35).drawEllipse(at.x, at.y, r * 0.2, r * 0.2 * TILT).endFill();
@@ -231,10 +234,10 @@ export class Strikes {
         }, () => this.effects.burst(centre, fire, 24, 260));
         break;
       case 'rowhammer':
-        // Rows of memory cells are struck again and again.
+        // Rows of memory cells are struck one after the other, each one once: a blinking board would hurt.
         this.effects.paint(520, (g, t) => {
           for (let row = -recipe.radius; row <= recipe.radius; row += 1) {
-            const blow = Math.abs(Math.sin(t * Math.PI * 4 + row * 1.3)) * (1 - t);
+            const blow = pulse(clamp(t * 2 - (row + recipe.radius) / (recipe.radius * 2 + 1)));
             const half = r * Math.sqrt(3) * (recipe.radius + 0.5 - Math.abs(row) * 0.5);
             const y = centre.y + row * r * 1.5 * TILT;
             g.beginFill(row % 2 ? COLOR.gold : COLOR.goldLight, blow * 0.75).drawRect(centre.x - half, y - r * 0.08, half * 2, r * 0.16).endFill();
@@ -349,7 +352,7 @@ export class Strikes {
       case 'overvolt':
         this.effects.paint(420, (g, t) => {
           for (let arc = 0; arc < 3; arc += 1) {
-            const seed = arc * 11 + Math.floor(t * 6) * 5;
+            const seed = arc * 11 + Math.floor(t * 3) * 5;
             g.lineStyle(r * 0.07 * (1 - t * 0.5), arc ? COLOR.amber : COLOR.silk, clamp((1 - t) * 2));
             g.moveTo(centre.x + (arc - 1) * r * 0.5, centre.y - r * 1.8);
             for (let i = 1; i <= 6; i += 1) g.lineTo(centre.x + (arc - 1) * r * 0.5 * (1 - i / 6) + Math.sin(seed + i * 4.7) * r * 0.22, centre.y - r * 1.8 + (i / 6) * r * 2);

@@ -74,7 +74,8 @@ describe('sound effect table', () => {
   });
 
   test('specific cards get fitting flavour', () => {
-    expect(sfxForCard(cardById('OP-003'))).toContain('debuff'); // SUB drains CPU
+    expect(sfxForCard(cardById('OP-013'))).toContain('debuff'); // SHR drains CPU
+    for (const id of ['OP-003', 'OP-005', 'OP-019']) expect(sfxForCard(cardById(id))).not.toContain('debuff'); // their status sounds when it lands
     expect(sfxForCard(cardById('OP-012'))).toContain('charge'); // SHL: the next blow is stronger
     expect(sfxForCard(cardById('OP-006'))).toContain('stack'); // PUSH
     expect(sfxForCard(cardById('OP-044'))).toContain('cardDraw'); // RET

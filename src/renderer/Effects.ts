@@ -32,8 +32,8 @@ export interface PopStyle {
   size: number;
   /** Which part of it stands at the given point: 0 its left edge, 0.5 its middle, 1 its right edge. */
   align?: number;
-  /** Blows of one attack are counted: "3 ×4 = 12". */
-  counts?: boolean;
+  /** What struck. Equal blows from the same source are counted: "3 ×4 = 12". */
+  source?: string;
 }
 
 interface Pop {
@@ -42,7 +42,8 @@ interface Pop {
   total: number;
   since: number;
   hits: number;
-  /** What every hit so far did; null if they differed. */
+  source: string | undefined;
+  /** What every hit so far did; null if they differed or came from several sources. */
   each: number | null;
 }
 
@@ -63,6 +64,8 @@ export class Effects {
   private motes: Mote[] = [];
   private readonly pops = new Map<string, Pop>();
   private clock = 0;
+  /** Width of the canvas. */
+  private width = Infinity;
   private shakeStrength = 0;
   /** The camera gives way in the direction of a blow and comes back. */
   private readonly push: Point = { x: 0, y: 0 };
@@ -113,6 +116,7 @@ export class Effects {
 
   /** Dust motes drifting through the lamp light. */
   scatterDust(width: number, height: number): void {
+    this.width = width;
     this.dust.removeChildren().forEach((c) => c.destroy());
     this.motes = Array.from({ length: Math.round(Math.min(26, (width * height) / 45000)) }, () => {
       const gfx = new Graphics().beginFill(COLOR.goldLight).drawCircle(0, 0, 0.8 + Math.random() * 1.6).endFill();
@@ -198,17 +202,18 @@ export class Effects {
    * A number or an icon that pops up over a figure and fades. One place shows one pop at a time:
    * the next blow of the same kind within a moment adds up in it instead of covering it.
    */
-  pop(place: string, at: Point, { tag, amount = 0, sign = '', icon, colour, size, align = 0.5, counts = false }: PopStyle): void {
+  pop(place: string, at: Point, { tag, amount = 0, sign = '', icon, colour, size, align = 0.5, source }: PopStyle): void {
     const old = this.pops.get(place);
     const more = old?.tag === tag && this.clock - old.since < SUM_SECONDS ? old : null;
     const total = amount + (more?.total ?? 0);
     const hits = 1 + (more?.hits ?? 0);
-    const each = !more || more.each === amount ? amount : null;
+    const each = !more || (more.each === amount && more.source === source) ? amount : null;
+    const counted = source !== undefined && hits > 1 && each !== null;
     old?.root.destroy({ children: true });
 
     const root = new Container();
-    const text = total === 0 ? '' : counts && hits > 1 && each !== null ? `${each} ×${hits} = ${total}` : `${sign}${total}`;
-    const big = size * (1 + Math.min(0.5, total / 50));
+    const text = total === 0 ? '' : counted ? `${each} ×${hits} = ${total}` : `${sign}${total}`;
+    const big = size * (1 + Math.min(0.5, total / 50)) * (counted ? 0.8 : 1);
     let width = 0;
     if (icon) {
       // A dark disc behind the icon: it has to stand out from any figure.
@@ -230,14 +235,18 @@ export class Effects {
       root.addChild(label);
     }
     root.pivot.x = width * align;
+    // A long sum keeps inside the window, and above the shield number beside it.
+    const [left, right] = [width * align * 1.15 + 4, width * (1 - align) * 1.15 + 4];
+    const x = left + right > this.width ? this.width / 2 : Math.min(this.width - right, Math.max(left, at.x));
+    const y = at.y - (counted ? big * 0.9 : 0);
     this.labels.addChild(root);
-    this.pops.set(place, { root, tag, total, since: this.clock, hits, each });
+    this.pops.set(place, { root, tag, total, since: this.clock, hits, source, each });
 
     const still = this.level === 'off';
     this.tweens.add(1050, (t) => {
       if (root.destroyed) return;
       const grow = Math.min(1, t * 7);
-      root.position.set(at.x, at.y - (still ? 0 : big * (2.1 * t - 1.3 * t * t)));
+      root.position.set(x, y - (still ? 0 : big * (2.1 * t - 1.3 * t * t)));
       root.scale.set(still ? 1 : grow < 1 ? 0.5 + grow * 0.8 : 1.3 - Math.min(0.3, (t - 1 / 7) * 1.6));
       root.alpha = t < 0.65 ? 1 : 1 - (t - 0.65) / 0.35;
     }, () => {
@@ -245,7 +254,7 @@ export class Effects {
       root.destroy({ children: true });
       this.pops.delete(place);
     });
-    root.position.set(at.x, at.y);
+    root.position.set(x, y);
   }
 
   /** Overlapping calls never stack; the stronger one wins. */

@@ -500,7 +500,7 @@ export class NullPointerApp {
     this.playFocus = rememberFocus(this.rebuiltParts());
     const speed = this.meta.settings.speed ?? 1;
     const beats = buildTimeline(events, limit, speed);
-    this.renderer.setPace(speed);
+    this.renderer.beginEvents(events, speed);
     this.shown = shown;
     this.skipOnly = skipOnly;
     this.layoutEl.classList.toggle('is-playing', skipOnly);
@@ -690,11 +690,13 @@ export class NullPointerApp {
       }
       if (ev.type === 'round' || ev.type === 'end') this.acting = null;
       if (ev.type === 'hit' && ev.target === player) taken += ev.net;
-      if (rushed) continue;
+      const died = () => { if (ev.type === 'death' && ev.target !== player) soundSystem.play(this.isLeader(ev.target) ? 'bossDeath' : 'enemyDeath'); };
+      // Even whoever skips ahead hears that somebody fell.
+      if (rushed) { died(); continue; }
       // A sound belongs to the moment the blow arrives, not to the one it leaves.
       this.renderer.showEvent(ev, player, () => {
         soundSystem.playEvent(ev, player);
-        if (ev.type === 'death' && ev.target !== player) soundSystem.play(this.isLeader(ev.target) ? 'bossDeath' : 'enemyDeath');
+        died();
       });
     }
     return taken;

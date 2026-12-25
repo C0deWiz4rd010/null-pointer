@@ -435,10 +435,14 @@ export class Figures {
     this.effects.ring(view, COLOR.danger, this.layout.radius, 1.3);
     this.effects.shake(5);
     this.effects.burst({ x: view.x, y: view.y - this.layout.radius * 0.6 }, COLOR.danger, Math.round(10 + 22 * figureHeight(view.art)), 190);
+    // It falls from where the last blow has thrown it.
     view.kicks += 1;
+    view.lunges += 1;
+    const { lean, kickX, kickY } = view;
     this.tweens.add(420, (t) => {
-      view.body.tint = 0x7a6a8a;
-      view.lean = t * 1.1 * view.fallsTo;
+      if (t > 0) view.body.tint = 0x7a6a8a;
+      view.lean = lean + (1.1 * view.fallsTo - lean) * t;
+      Object.assign(view, { kickX: kickX * (1 - t), kickY: kickY * (1 - t) });
       view.scale = 1 - 0.35 * t;
       view.container.alpha = 1 - t ** 3;
       view.shadow.alpha = 1 - t;

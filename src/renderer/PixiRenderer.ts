@@ -275,9 +275,10 @@ export class PixiRenderer {
     this.events.focus = target;
   }
 
-  /** How fast the events of a fight follow each other (0: all at once). */
-  setPace(pace: number): void {
+  /** Call it before the events of a command are shown. `pace`: how fast they follow each other (0: all at once). */
+  beginEvents(events: readonly GameEvent[], pace: number): void {
     this.effects.pace = pace;
+    this.events.fizzles = events.some((e) => e.type === 'fizzle');
   }
 
   // ── Scene ──────────────────────────────────────────────────────────────────

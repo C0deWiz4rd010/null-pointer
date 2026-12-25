@@ -7,7 +7,7 @@ import type { Effects } from './Effects';
 import { STATUS_COLOR, type FigureView, type Figures } from './Figures';
 import { axialToPixel, type HexLayout, type Point } from './hexGeometry';
 import { IMPACT, hitLevel, recipeById, type Recipe, type StrikeForm } from './recipes';
-import { CONTACT_MS, Strikes } from './Strikes';
+import { CONTACT_MS, SHELL_MS, Strikes } from './Strikes';
 import { COLOR } from './theme';
 import { GLOW } from './Tiles';
 import type { TweenPool } from './tween';
@@ -23,6 +23,16 @@ const STATUS_FORM: Partial<Record<StatusKind, StrikeForm>> = { burn: 'ember', ro
 /** Every status has its own place, so that several at once stand side by side. */
 const STATUS_X: Record<StatusKind, number> = { burn: 0, vulnerable: 0.62, regen: 0, shieldBreak: -0.62, root: 1.24 };
 
+interface Play {
+  cardId: string;
+  nr: number;
+  recipe: Recipe;
+  /** Its own picture was drawn. */
+  signed: boolean;
+  /** When the shell of an area card comes down, in seconds of the scene. */
+  landsAt: number;
+}
+
 /** Shows what happens in a fight, one event of the engine at a time. */
 export class EventEffects {
   private snapshot: CombatSnapshot | null = null;
@@ -34,9 +44,10 @@ export class EventEffects {
   /** When somebody last struck somebody, by "attacker>target". */
   private readonly blows = new Map<string, number>();
   private readonly strikes: Strikes;
-  /** The card that is acting, and the hexes it has marked with its own picture. */
-  private recipe: Recipe | null = null;
-  private signed = false;
+  /** The card that is acting. A blow keeps the one it came from, even if the next card is played before it lands. */
+  private play: Play | null = null;
+  /** The next card falls flat (field 0x00): it shows nothing of what it would have done. */
+  fizzles = false;
   /** Where the played card lands. */
   focus: HexPos | null = null;
   level: FxLevel = 'full';
@@ -64,6 +75,7 @@ export class EventEffects {
     if (event.type === 'status') { this.status(event, landed); return; }
     switch (event.type) {
       case 'card': this.card(event, playerUid); break;
+      case 'fizzle': this.fizzle(playerUid); break;
       case 'move':
         this.drag(event);
         this.moves.set(event.target, event.path[event.path.length - 1]);
@@ -97,21 +109,38 @@ export class EventEffects {
   /** What a card shows before anything happens: the shell of a blast, the plates of a shield. */
   private card(event: GameEventOf<'card'>, playerUid: string): void {
     const player = this.figures.find(playerUid);
-    this.recipe = recipeById(event.cardId);
-    this.signed = false;
-    if (!player) return;
-    const { cast, radius, signature } = this.recipe;
+    const recipe = recipeById(event.cardId);
+    const play: Play = { cardId: event.cardId, nr: (this.play?.nr ?? 0) + 1, recipe, signed: false, landsAt: this.time + SHELL_MS / 1000 };
+    this.play = play;
+    if (!player || this.fizzles) return;
+    const { cast, radius } = recipe;
     if (cast) this.strikes.cast(cast, this.foot(player), this.chest(player), this.layout.radius);
     if (cast !== 'blast') return;
     const centre = this.focus ? axialToPixel(this.focus, this.layout) : this.foot(player);
-    this.strikes.shell(this.chest(player), centre, radius, this.layout.radius, this.colourOf(event.cardId), () => { if (signature) this.sign(centre); });
+    this.strikes.shell(this.chest(player), centre, radius, this.layout.radius, this.colourOf(event.cardId), () => this.sign(play, centre));
+  }
+
+  /** A puff instead of an effect. */
+  private fizzle(playerUid: string): void {
+    this.over(playerUid, (view, r) => {
+      this.effects.pop(`${view.uid}/fizzle`, this.beside(view, 0, 0.4), { tag: 'fizzle', icon: 'close', colour: COLOR.muted, size: this.size(0.5) });
+      this.effects.ring(this.foot(view), COLOR.muted, r, 0.4);
+      this.effects.burst(this.chest(view), COLOR.muted, 8, 70);
+    });
   }
 
   /** Draws the picture of a rare card, once per card. */
-  private sign(at: Point): void {
-    if (!this.recipe?.signature || this.signed) return;
-    this.signed = true;
-    this.strikes.signature(this.recipe.signature, at, this.layout.radius, this.recipe);
+  private sign(play: Play, at: Point): void {
+    if (!play.recipe.signature || play.signed) return;
+    play.signed = true;
+    // Its brightness counts as one of the flashes of this second.
+    this.mayFlash();
+    this.strikes.signature(play.recipe.signature, at, this.layout.radius, play.recipe);
+  }
+
+  /** The card behind an event, if it is the one that is acting. */
+  private playOf({ cause }: GameEvent): Play | null {
+    return cause.kind === 'card' && this.play?.cardId === cause.id ? this.play : null;
   }
 
   /** The colour in which a card strikes. */
@@ -140,6 +169,7 @@ export class EventEffects {
     const colour = status ? STATUS_COLOR[status] : own ? COLOR.amber : COLOR.white;
     const level = hitLevel(net, hpAfter, target.maxHp);
     const way = this.wayOf(event, target);
+    const play = this.playOf(event);
     this.deliver(event, target, event.actor === playerUid ? COLOR.mint : COLOR.danger, () => {
       landed();
       const r = this.layout.radius;
@@ -147,13 +177,14 @@ export class EventEffects {
       const flash = this.mayFlash();
       const impact = IMPACT[level];
       this.figures.wound(target, hpAfter, armorAfter);
+      // The shell of an area card brings the picture itself.
+      if (play && !own && play.recipe.cast !== 'blast') this.sign(play, chest);
       if (net > 0) {
         // Damage over time stands apart from blows and carries its icon.
         if (status) this.effects.pop(`${target.uid}/tick`, this.beside(target, SIDE_X), { align: 0, tag: status, amount: net, sign: '-', icon: status, colour, size: this.size(0.45) });
-        else this.effects.pop(`${target.uid}/damage`, chest, { tag: own ? 'own' : 'blow', amount: net, sign: '-', colour, size: this.size(0.55), counts: true });
+        else this.effects.pop(`${target.uid}/damage`, chest, { tag: own ? 'own' : 'blow', amount: net, sign: '-', colour, size: this.size(0.55), source: `${event.actor}/${cause.kind}/${cause.id}/${play?.nr}` });
         this.figures.strike(target, flash, { x: way.x * impact.push, y: way.y * impact.push });
         this.effects.burst(chest, status || own ? colour : COLOR.danger, impact.parts, 130 + impact.push * 200);
-        if (event.actor === playerUid && !own && !status) this.sign(chest);
         if (!status) {
           this.effects.hitStop(impact.stop, level === 'lethal');
           this.effects.shake(impact.shake);
@@ -232,7 +263,8 @@ export class EventEffects {
   private deliver(event: GameEvent, target: FigureView, colour: number, land: () => void): void {
     const { actor, cause } = event;
     const attacker = actor !== null && actor !== target.uid && (cause.kind === 'card' || cause.kind === 'enemy') ? this.figures.find(actor) : undefined;
-    if (!attacker) { land(); return; }
+    // Without anybody who strikes it is the result of a blow: a shoved body first has to arrive at the wall.
+    if (!attacker) { this.figures.whenHit(target, land); return; }
     this.blows.set(`${attacker.uid}>${target.uid}`, this.time);
     const [from, to] = [this.where(attacker), this.where(target)];
     this.figures.lunge(attacker, axialToPixel(to, this.layout));
@@ -243,6 +275,7 @@ export class EventEffects {
       form: this.formOf(event, far), from: this.chest(attacker), to: this.chest(target), r: this.layout.radius,
       colour: event.type === 'hit' && cause.kind === 'card' ? this.colourOf(cause.id) : colour,
       index: event.type === 'hit' ? event.hitIndex : 0,
+      delay: Math.max(0, ((this.playOf(event)?.landsAt ?? this.time) - this.time) * 1000),
     }, arrive);
   }
 

@@ -67,7 +67,7 @@ export const SFX = {
   endTurn: { tones: [note(0, 330, 0.06, 0.09, 'square'), note(0.06, 220, 0.1, 0.09, 'square')] },
   roundStart: { tones: [note(0, 440, 0.07, 0.08, 'triangle'), note(0.08, 660, 0.12, 0.08, 'triangle')] },
   lowHp: { cooldown: 4000, variation: 0, tones: [note(0, 90, 0.16, 0.22, 'sine'), note(0.22, 90, 0.2, 0.2, 'sine')] },
-  enemyDeath: { tones: [note(0, 440, 0.06, 0.12, 'square'), note(0.07, 660, 0.06, 0.12, 'square'), note(0.14, 880, 0.14, 0.12, 'square'), { t: 0.05, d: 0.2, f: 0, v: 0.08, noise: true, lp: 3000 }] },
+  enemyDeath: { cooldown: 60, tones: [note(0, 440, 0.06, 0.12, 'square'), note(0.07, 660, 0.06, 0.12, 'square'), note(0.14, 880, 0.14, 0.12, 'square'), { t: 0.05, d: 0.2, f: 0, v: 0.08, noise: true, lp: 3000 }] },
   bossDeath: { variation: 0, tones: [note(0, 140, 0.5, 0.26, 'sawtooth', { f2: 35, lp: 900 }), { t: 0, d: 0.6, f: 0, v: 0.2, noise: true, lp: 1400 }, note(0.3, 523, 0.14, 0.16, 'square'), note(0.45, 784, 0.3, 0.16, 'square')] },
   phaseTwo: { variation: 0, tones: [note(0, 220, 0.12, 0.2, 'sawtooth'), note(0.1, 330, 0.12, 0.2, 'square'), note(0.2, 220, 0.12, 0.2, 'sawtooth'), note(0.3, 440, 0.3, 0.24, 'sawtooth', { f2: 880 })] },
 
@@ -100,7 +100,10 @@ export function sfxForCard(card: CardDefinition): SfxId[] {
       case 'stackPush': case 'stackPop': case 'damagePerStack': add('stack'); break;
       case 'gainCpu': add('cpu'); break;
       case 'draw': add('cardDraw'); break;
-      case 'enemyCpuLoss': case 'enemyArmorBreak': case 'skipEnemyTurn': add('debuff'); break;
+      // A status of the same card sounds when it lands; once is enough.
+      case 'enemyCpuLoss': case 'enemyArmorBreak': case 'skipEnemyTurn':
+        if (!card.effects.some((other) => other.type === 'applyStatus' && other.status !== 'burn' && other.status !== 'regen')) add('debuff');
+        break;
       default: break;
     }
   }
