@@ -2,6 +2,7 @@ import type { AudioSettings } from '../../audio/audioSettings';
 import type { FxLevel } from '../../core/fx';
 import type { RunStats } from '../combat/state';
 import { MAX_ASCENSION } from '../run/RunPlan';
+import { FLOORS_PER_ACT } from '../run/route';
 
 export const META_VERSION = 1;
 export const HISTORY_LIMIT = 20;
@@ -92,8 +93,8 @@ export const ACHIEVEMENT_BOUNTY = 10;
 
 export const ACHIEVEMENTS: readonly Achievement[] = [
   { id: 'first_boot', name: 'FIRST BOOT', description: 'Finish your first run (win or lose).', check: (c) => c.totals.runs >= 1 },
-  { id: 'act1_clear', name: 'USERSPACE CLEARED', description: 'Clear act 1.', check: (c) => c.record.floors >= 4 },
-  { id: 'act2_clear', name: 'DRIVERS CLEARED', description: 'Clear act 2.', check: (c) => c.record.floors >= 8 },
+  { id: 'act1_clear', name: 'USERSPACE CLEARED', description: 'Clear act 1.', check: (c) => c.record.floors >= FLOORS_PER_ACT },
+  { id: 'act2_clear', name: 'DRIVERS CLEARED', description: 'Clear act 2.', check: (c) => c.record.floors >= 2 * FLOORS_PER_ACT },
   { id: 'root_access', name: 'ROOT ACCESS', description: 'Win a run.', check: (c) => c.record.won },
   { id: 'ascended', name: 'ESCALATED', description: 'Win a run on ascension 3 or higher.', check: (c) => c.record.won && c.record.ascension >= 3 },
   { id: 'glass_cannon', name: 'GLASS CANNON', description: 'Win a run with bpf.o.', check: (c) => c.record.won && c.record.moduleId === 'bpf' },

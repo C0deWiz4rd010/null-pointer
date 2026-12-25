@@ -123,7 +123,7 @@ export function buildModuleSelect(view: ModuleSelectView, actions: ModuleSelectA
       aria: { keyshortcuts: 'C' },
       dataset: { autofocus: '1' },
       on: { click: actions.continueRun },
-    }, ...withKeys(t('ms.continue', { module: savedModule?.name ?? savedRun.moduleId, floor: savedRun.floorIndex + 1, asc: savedRun.ascension }))),
+    }, ...withKeys(t('ms.continue', { module: savedModule?.name ?? savedRun.moduleId, floor: savedRun.path.length, asc: savedRun.ascension }))),
     h('div', { class: 'module-grid' }, ...MODULES.map((mod, i) => moduleCard(mod, i, view, actions))),
     h('div', { class: 'run-options' }, ascensionPicker(view, actions), seedRow(view, actions)),
     h('p', { class: 'module-select-hint' }, ...withKeys(t('ms.hint', { n: MODULES.length, max: meta.maxAscension }))),

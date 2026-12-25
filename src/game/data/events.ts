@@ -25,6 +25,19 @@ export interface GameEvent {
   choices: EventChoice[];
 }
 
+/** What waits in a store on the map. Unlike the events it is never drawn at random. */
+export const CACHE_EVENT: GameEvent = {
+  id: 'cache',
+  prompt: '★ UNCLAIMED ALLOCATION ★',
+  title: '$ ls /var/cache/unclaimed',
+  body: 'A crate that no process ever freed. The lock is open and nobody is watching, but you can only carry one thing out.',
+  choices: [
+    { key: 'A', label: 'Take the hardware', sub: 'Install a random relic.', effects: [{ type: 'addRelic' }] },
+    { key: 'B', label: 'Take the opcode', sub: 'Add a random rare card to your deck.', effects: [{ type: 'addCard', rarity: 'rare' }] },
+    { key: 'C', label: 'Take the cycles', sub: 'Gain 45 cycles.', effects: [{ type: 'cycles', value: 45 }] },
+  ],
+};
+
 const LEAVE = (label: string, sub = 'Nothing happens.'): EventChoice => ({ key: 'C', label, sub, effects: [] });
 
 export const GAME_EVENTS: GameEvent[] = [

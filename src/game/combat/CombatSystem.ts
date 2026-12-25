@@ -48,11 +48,11 @@ import {
   ascensionModifiers,
   cycleReward,
   assignBoards,
-  generateRunPlan,
   type FloorPlan,
   type MapNode,
   type NodeType,
 } from '../run/RunPlan';
+import { generateRunPlan, reachable } from '../run/route';
 import { ABILITIES, DROP_DAMAGE, JOURNAL_ARMOR, MAX_DROPS, PARALLEL_SHARE, PARALLEL_STACK, ROLLBACK_MAX, VERIFIER_ROLLS, type Ability } from '../modules/moduleKits';
 import { boardById, fieldAt } from '../data/boards';
 import { ENCOUNTERS, findEncounter, type Member } from '../data/encounters';
@@ -139,6 +139,8 @@ export interface CombatSnapshot {
   /** What the player loses on the hex that breaks away, before armor. */
   fallDamage: number;
   nextChoices: MapNode[];
+  /** The whole way through the run, and the node taken on every floor so far. */
+  route: { plan: readonly FloorPlan[]; path: readonly number[] };
   shopStock: ShopItem[];
   ascension: number;
   /** Hexes the player can step to right now, and what a step costs (0 for the first one each round). */
@@ -276,6 +278,7 @@ export class CombatSystem {
       ascension: clampAscension(options.ascension ?? 0),
       plan: [],
       floorIndex: 0,
+      path: [0],
       currentNode: { type: 'fight' },
       cycles: 0,
       draftRerolls: 0,
@@ -376,7 +379,8 @@ export class CombatSystem {
       act: this.run.plan[Math.min(this.run.floorIndex, this.run.plan.length - 1)]?.act ?? 0,
       nodeType: this.run.currentNode.type,
       enemyTier: this.currentEnemyTemplate.tier,
-      nextChoices: [...(this.run.plan[this.run.floorIndex + 1]?.nodes ?? [])],
+      nextChoices: this.reachable().map((i) => this.run.plan[this.run.floorIndex + 1].nodes[i]),
+      route: { plan: this.run.plan, path: [...this.run.path] },
       shopStock: [...this.run.shopStock],
       ascension: this.run.ascension,
       stepTargets: this.stepTargets(),
@@ -691,14 +695,13 @@ export class CombatSystem {
   /** Snapshot of the run for autosave. Only valid between combats (map, rest, shop, event screens). */
   serializeRun(): RunSave {
     return {
-      v: 1,
+      v: 2,
       rules: RULES_VERSION,
       seed: this.run.seed,
       resumeCount: this.run.resumeCount,
       moduleId: this.run.moduleId,
       ascension: this.run.ascension,
-      floorIndex: this.run.floorIndex,
-      currentNode: { ...this.run.currentNode },
+      path: [...this.run.path],
       deck: this.run.deck.map((c) => c.id),
       relics: this.run.relics.map((r) => r.id),
       cycles: this.run.cycles,
@@ -719,17 +722,21 @@ export class CombatSystem {
     const save = parseRunSave(raw);
     const mod = save && MODULES.find((m) => m.id === save.moduleId);
     if (!save || !mod) return false;
+    const plan = this.buildPlan(save.seed);
+    // A way that the map of this seed does not have was never walked.
+    if (!save.path.every((n, floor) => (floor === 0 ? n < plan[0].nodes.length : reachable(plan, floor - 1, save.path[floor - 1]).includes(n)))) return false;
 
     this.setSeed(save.seed);
-    const plan = this.buildPlan();
     this.run.ascension = save.ascension;
     this.run.nextCardUid = 1;
     this.run.moduleId = mod.id;
     this.run.plan = plan;
     this.run.deck = save.deck.map((id) => this.newCopy(cardById(id)));
     this.run.relics = save.relics.flatMap((id) => RELIC_LIBRARY.find((r) => r.id === id) ?? []);
-    this.run.floorIndex = save.floorIndex;
-    this.run.currentNode = save.currentNode;
+    this.run.path = [...save.path];
+    this.run.floorIndex = save.path.length - 1;
+    const node = plan[this.run.floorIndex].nodes[save.path[this.run.floorIndex]];
+    this.run.currentNode = node.inside ?? node;
     this.run.cycles = save.cycles;
     this.run.bonusMaxHp = save.bonusMaxHp;
     this.run.removalsThisRun = save.removalsThisRun;
@@ -739,8 +746,7 @@ export class CombatSystem {
     this.run.carryOverHp = Math.max(1, Math.min(save.hp, mod.hp + save.bonusMaxHp));
 
     // Rebuild the floor's combat, then mark it as already won so the snapshot is coherent.
-    const act = plan[save.floorIndex].act;
-    this.startCombatNode(save.currentNode, act);
+    this.startCombatNode(this.run.currentNode, plan[this.run.floorIndex].act);
     for (const e of this.enemies) e.hp = 0;
     this.combat.victoryClaimed = true;
     this.run.resumeCount = save.resumeCount + 1;
@@ -773,20 +779,30 @@ export class CombatSystem {
       this.run.floorIndex += 1;
       return;
     }
-    const idx = next.nodes.findIndex((n) => n.enemyId !== undefined);
-    this.enterNode(idx >= 0 ? idx : 0);
+    this.enterNode(Math.max(0, this.reachable().findIndex((i) => next.nodes[i].enemyId !== undefined)));
   }
 
-  /** Enter option `index` of the next floor. Combat nodes start a fight; others only advance the floor. */
+  /** Numbers of the nodes on the next floor that a way leads to. */
+  private reachable(): number[] {
+    return reachable(this.run.plan, this.run.floorIndex, this.run.path[this.run.floorIndex] ?? 0);
+  }
+
+  /**
+   * Goes to entry `index` of `nextChoices` and returns what is there; a signal turns out to be something else.
+   * Combat nodes start a fight; others only advance the floor.
+   */
   enterNode(index: number): MapNode | null {
     const nextFloor = this.run.floorIndex + 1;
     const floor = this.run.plan[nextFloor];
-    const node = floor?.nodes[index];
-    if (!floor || !node) return null;
+    const place = this.reachable()[index];
+    const chosen = floor?.nodes[place];
+    if (!floor || !chosen) return null;
+    const node = chosen.inside ?? chosen;
 
     // HP persists between nodes unless an event/rest already set a carry-over value.
     if (this.run.carryOverHp === null) this.run.carryOverHp = this.player.hp;
     this.run.floorIndex = nextFloor;
+    this.run.path = [...this.run.path, place];
     this.run.currentNode = node;
     this.run.shopStock = [];
     if (floor.actFloor === 0 && floor.act > 0) {
@@ -810,14 +826,15 @@ export class CombatSystem {
     this.reset();
   }
 
-  private buildPlan(): FloorPlan[] {
-    return assignBoards(generateRunPlan(new RNG(`${this.run.seed}:plan`), ENCOUNTERS), new RNG(`${this.run.seed}:boards`));
+  private buildPlan(seed = this.run.seed): FloorPlan[] {
+    return assignBoards(generateRunPlan(new RNG(`${seed}:plan`), ENCOUNTERS), new RNG(`${seed}:boards`));
   }
 
   /** Begin a fresh run structure (floor 0 fight) for the currently selected module. */
   private startRun(): void {
     this.run.plan = this.buildPlan();
     this.run.floorIndex = 0;
+    this.run.path = [0];
     this.run.cycles = 0;
     this.run.removalsThisRun = 0;
     const mod = MODULES.find((m) => m.id === this.run.moduleId) ?? MODULES[0];

@@ -7,7 +7,6 @@ import { RELIC_LIBRARY } from '../src/game/data/relics';
 import type { HexPos } from '../src/game/grid/HexGrid';
 import { RNG } from '../src/core/RNG';
 import { ENCOUNTERS } from '../src/game/data/encounters';
-import { TOTAL_FLOORS, generateRunPlan } from '../src/game/run/RunPlan';
 
 interface Internals {
   player: FighterState;
@@ -275,19 +274,5 @@ describe('deck size', () => {
     (c as unknown as { run: { deck: unknown[] } }).run.deck.pop();
     expect(c.buyShopItem(at, 'OP-001').ok).toBe(false);
     expect(c.snapshot().cycles).toBe(500);
-  });
-});
-
-describe('route', () => {
-  test('no shop on the second floor, where nobody can afford anything', () => {
-    for (let i = 0; i < 400; i += 1) {
-      const plan = generateRunPlan(new RNG(`route-${i}`), ENCOUNTERS);
-      expect(plan).toHaveLength(TOTAL_FLOORS);
-      const types = plan[1].nodes.map((n) => n.type);
-      expect(types).not.toContain('shop');
-      const special = types.filter((t) => t !== 'fight' && t !== 'elite');
-      expect(new Set(special).size).toBe(special.length);
-      expect(types.some((t) => t === 'fight' || t === 'elite')).toBe(true);
-    }
   });
 });

@@ -279,7 +279,7 @@ export class NullPointerApp {
     if (!saved) { this.startRun(mod); return; }
     this.askConfirm({
       title: t('confirm.newRunTitle'),
-      body: t('confirm.newRunBody', { floor: saved.floorIndex + 1 }),
+      body: t('confirm.newRunBody', { floor: saved.path.length }),
       confirmLabel: t('confirm.newRunYes'),
       onConfirm: () => this.startRun(mod),
     });

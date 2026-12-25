@@ -4,7 +4,7 @@ import { sameHex } from '../../game/grid/HexGrid';
 import { drainNeeded, isHostile } from '../../game/combat/enemyPlans';
 import type { CombatSnapshot } from '../../game/combat/CombatSystem';
 import type { StatusKind } from '../../game/cards/types';
-import { ACTS } from '../../game/run/RunPlan';
+import { FLOORS_PER_ACT } from '../../game/run/route';
 import { enemyText, fieldDescription, moduleText, relicDescription } from '../../i18n/content';
 import { t, type I18nKey } from '../../i18n';
 import { figure, icon, relicPicture, type IconName } from '../art/pictures';
@@ -36,9 +36,8 @@ export function classifyLog(line: string): string {
 
 /** Title, way through the run, purse and settings. */
 export function buildBoot(snap: CombatSnapshot, onSettings: () => void): HTMLElement {
-  const perAct = snap.maxEncounters / ACTS;
   const pads = Array.from({ length: snap.maxEncounters }, (_, i) => {
-    const boss = (i + 1) % perAct === 0;
+    const boss = (i + 1) % FLOORS_PER_ACT === 0;
     const state = i < snap.encounterNumber - 1 ? ' done' : i === snap.encounterNumber - 1 ? ' current' : '';
     return h('li', { class: `pad${state}${boss ? ' boss' : ''}` }, boss && icon('boss'));
   });
