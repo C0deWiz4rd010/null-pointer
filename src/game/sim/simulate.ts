@@ -1,6 +1,7 @@
 import type { CardDefinition, CardEffectType, ServiceKind } from '../cards/types';
 import { CombatSystem, type CombatSnapshot } from '../combat/CombatSystem';
-import { CACHE_EVENT } from '../data/events';
+import { CACHE_EVENT, cardPickOf, type EventEffect } from '../data/events';
+import type { RelicId } from '../data/relics';
 import { MODULES } from '../run/modules';
 import { sameHex } from '../grid/HexGrid';
 import { playRoundByPosition } from './positionBot';
@@ -150,6 +151,35 @@ function visitShop(combat: CombatSystem): void {
   }
 }
 
+/** Boss relics from the one the bots get the most out of to the least. */
+const BOSS_RELIC_ORDER: readonly RelicId[] = ['golden_image', 'bare_metal', 'tainted_kernel', 'root_shell', 'overcommit', 'huge_pages', 'open_port', 'preempt_rt'];
+
+/** Rough worth of what an event does, in HP. */
+function eventValue(effects: readonly EventEffect[], missing: number): number {
+  const worth = (e: EventEffect): number => {
+    switch (e.type) {
+      case 'heal': return Math.min(e.value, missing);
+      case 'damage': return -e.value * (missing > 40 ? 2 : 1);
+      case 'cycles': return e.value * 0.35;
+      case 'maxHp': return e.value * 1.5;
+      case 'addRelic': return 32;
+      case 'addCard': return e.rarity === 'rare' ? 18 : e.rarity === 'common' ? 2 : 9;
+      case 'chance': return (e.percent * eventValue(e.good, missing) + (100 - e.percent) * eventValue(e.bad, missing)) / 100;
+      default: return 13;
+    }
+  };
+  return effects.reduce((sum, e) => sum + worth(e), 0);
+}
+
+function visitEvent(combat: CombatSystem): void {
+  const { player } = combat.snapshot();
+  const [best] = combat.drawEvent().choices.filter((c) => combat.canChoose(c))
+    .sort((a, b) => eventValue(b.effects, player.maxHp - player.hp) - eventValue(a.effects, player.maxHp - player.hp));
+  const pick = cardPickOf(best);
+  const cards = pick ? [...combat.cardsFor(pick)].sort((a, b) => cardValue(b) - cardValue(a)) : [];
+  combat.applyEventEffects(best.effects, (pick === 'removeCard' ? cards[cards.length - 1] : cards[0])?.id);
+}
+
 /** Chooses a node index from the next floor's options. */
 function chooseNode(combat: CombatSystem): number {
   const snap = combat.snapshot();
@@ -199,8 +229,8 @@ export function simulateRun(moduleId: string, seed: string, onTurn?: TurnObserve
     // Draft: take the best-valued offered card (and any relic).
     const items = combat.getDraftItems();
     const cards = items.flatMap((i) => (i.kind === 'card' ? [i.card] : []));
-    const relic = items.find((i) => i.kind === 'relic');
-    if (relic && relic.kind === 'relic') combat.addRelic(relic.relic);
+    const [relic] = items.flatMap((i) => (i.kind === 'relic' ? [i.relic] : [])).sort((a, b) => BOSS_RELIC_ORDER.indexOf(a.id) - BOSS_RELIC_ORDER.indexOf(b.id));
+    if (relic) combat.addRelic(relic);
     const pick = [...cards].sort((a, b) => cardValue(b) - cardValue(a))[0];
     if (pick) combat.addCardToDeck(pick);
 
@@ -211,6 +241,7 @@ export function simulateRun(moduleId: string, seed: string, onTurn?: TurnObserve
       if (node.enemyId) break;
       if (node.type === 'rest') combat.healPlayer(combat.restHealAmount());
       else if (node.type === 'shop') visitShop(combat);
+      else if (node.type === 'event') visitEvent(combat);
       else if (node.type === 'cache') combat.applyEventEffects(CACHE_EVENT.choices[0].effects);
     }
   }

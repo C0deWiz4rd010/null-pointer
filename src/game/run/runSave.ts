@@ -23,6 +23,8 @@ export interface RunSave {
   hp: number;
   bonusMaxHp: number;
   removalsThisRun: number;
+  /** Events that came up already. */
+  seenEvents: string[];
   nullDerefArmed: boolean;
   runStats: RunStats;
   savedAt: number;
@@ -83,6 +85,7 @@ export function parseRunSave(raw: unknown): RunSave | null {
     hp,
     bonusMaxHp: isNumber(raw.bonusMaxHp) ? Math.max(1 - mod.hp, Math.round(raw.bonusMaxHp)) : 0,
     removalsThisRun: count(raw.removalsThisRun),
+    seenEvents: strings(raw.seenEvents) ?? [],
     nullDerefArmed: raw.nullDerefArmed !== false,
     runStats: Object.fromEntries(STAT_KEYS.map((key) => [key, count(stats[key])])) as unknown as RunStats,
     savedAt: count(raw.savedAt),

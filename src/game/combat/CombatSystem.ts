@@ -5,8 +5,8 @@ import { CARD_LIBRARY, startingDeck, startingDeckForModule } from '../cards/Card
 import { cardById } from '../cards/cardById';
 import type { CardCondition, CardDefinition, CardEffect, CardEffectType, FieldAddress, ServiceKind, StatusInstance, StatusKind } from '../cards/types';
 import { canUpgrade, upgradeCard } from '../cards/upgrades';
-import type { EventEffect } from '../data/events';
-import { RELIC_LIBRARY, type Relic, type RelicId } from '../data/relics';
+import { GAME_EVENTS, cardPickOf, type CardPick, type EventChoice, type EventEffect, type GameEvent as StoryEvent } from '../data/events';
+import { RELIC_LIBRARY, type Relic, type RelicId, type RelicTier } from '../data/relics';
 import { applyEvent, type Cause, type EventBody, type GameEvent, type MoveKind } from './events';
 import { haltedPlan, isHostile, planAction, planText, settlePlan, type Aim, type EnemyPlan } from './enemyPlans';
 import {
@@ -40,6 +40,7 @@ import {
   type RunState,
   type RunStats,
   type ShopItem,
+  type EventOutcome,
 } from './state';
 import {
   ACT_SCALE,
@@ -244,9 +245,18 @@ const DOUBLED_EFFECTS: ReadonlySet<CardEffectType> = new Set<CardEffectType>([
 ]);
 const MIN_DECK_SIZE = 6;
 const KERNEL_PATCH_ARMOR = 2;
+const BARE_METAL_ARMOR = 6;
+const OPEN_PORT_ARMOR = 3;
+const OPEN_PORT_CYCLES = 150;
+const OVERCOMMIT_TOLL = 2;
+/** Relics a boss leaves to choose from. */
+const BOSS_RELICS = 3;
+const MAX_HP_RELICS: Partial<Record<RelicId, number>> = { redundant_array: 12, bare_metal: -15, golden_image: -10, huge_pages: 30 };
+/** What a relic switches off is no longer offered. */
+const SWITCHED_OFF: Partial<Record<RelicId, readonly RelicId[]>> = { root_shell: ['heat_sink'], golden_image: ['data_miner', 'open_port'] };
 const ACT_TRANSITION_HEAL = 0.3;
 const REST_HEAL_FRACTION = 0.3;
-const SHOP_PRICE = { common: 35, uncommon: 60, rare: 100, relic: 140, removeBase: 50, removeStep: 25, healAmount: 25, healPrice: 30 };
+const SHOP_PRICE = { common: 35, uncommon: 60, rare: 100, relic: { common: 120, rare: 165 }, removeBase: 50, removeStep: 25, healAmount: 25, healPrice: 30 };
 
 
 /** Areas that always lie around the player: there is nothing to aim at. */
@@ -307,6 +317,7 @@ export class CombatSystem {
       bonusMaxHp: 0,
       carryOverHp: null,
       shopStock: [],
+      seenEvents: [],
       relics: [],
       deck: [],
       nextCardUid: 1,
@@ -646,17 +657,29 @@ export class CombatSystem {
   addRelic(relic: Relic): void {
     if (this.run.relics.some((r) => r.id === relic.id)) return;
     this.run.relics.push(relic);
-    if (relic.id === 'redundant_array') {
-      this.run.bonusMaxHp += 12;
-      this.player.maxHp += 12;
-      this.player.hp += 12;
-      this.run.carryOverHp = this.player.hp;
+    this.changeMaxHp(MAX_HP_RELICS[relic.id] ?? 0);
+    if (relic.id === 'golden_image') {
+      this.run.deck = this.run.deck.map((card) => (canUpgrade(card) ? { ...upgradeCard(card), uid: card.uid } : card));
     }
+    if (relic.id === 'open_port') this.run.cycles += OPEN_PORT_CYCLES;
     this.pushLog(`RELIC EQUIPPED :: ${relic.name} — ${relic.description}`);
   }
 
-  /** Returns draft items for the post-encounter reward screen.
-   *  Encounter 2 includes one relic option alongside cards. */
+  /** Raising the max HP heals by as much; lowering it only takes what no longer fits. */
+  private changeMaxHp(amount: number): void {
+    if (amount === 0) return;
+    this.run.bonusMaxHp += amount;
+    this.player.maxHp += amount;
+    this.player.hp = Math.max(1, Math.min(this.player.maxHp, this.player.hp + Math.max(0, amount)));
+    this.run.carryOverHp = this.player.hp;
+  }
+
+  /** Relics of these tiers that the player does not own yet and that would do something. */
+  private relicPool(...tiers: RelicTier[]): Relic[] {
+    const out = new Set(this.run.relics.flatMap((r) => [r.id, ...(SWITCHED_OFF[r.id] ?? [])]));
+    return RELIC_LIBRARY.filter((r) => tiers.includes(r.tier) && !out.has(r.id));
+  }
+
   /** Cycles a reroll of the current draft costs (rises with every reroll, resets with each new draft). */
   draftRerollCost(): number {
     return DRAFT_REROLL_BASE + DRAFT_REROLL_STEP * this.run.draftRerolls;
@@ -693,16 +716,17 @@ export class CombatSystem {
     this.run.lastOffer = own[0]?.id ?? null;
     const shuffled = [...own, ...this.pickWeightedCards(cardPool.filter((c) => !c.module), 3 - own.length)];
 
-    const includeRelic = this.currentEnemyTemplate.tier !== 'normal';
+    const { tier } = this.currentEnemyTemplate;
+    const includeRelic = tier !== 'normal';
     const cardCount = includeRelic ? 2 : 3;
     const cards: DraftItem[] = shuffled.slice(0, cardCount).map((card) => ({ kind: 'card', card }));
 
     if (includeRelic) {
-      const ownedIds = new Set(this.run.relics.map((r) => r.id));
-      const relicPool = RELIC_LIBRARY.filter((r) => !ownedIds.has(r.id));
+      // Elites guard one rare relic; bosses leave three of their own, and only one can be taken.
+      const best = this.relicPool(tier === 'boss' ? 'boss' : 'rare');
+      const relicPool = best.length > 0 ? best : this.relicPool('common', 'rare');
       if (relicPool.length > 0) {
-        const relic = this.rng.shuffle([...relicPool])[0];
-        cards.push({ kind: 'relic', relic });
+        for (const relic of this.rng.shuffle([...relicPool]).slice(0, tier === 'boss' ? BOSS_RELICS : 1)) cards.push({ kind: 'relic', relic });
       } else {
         // All relics owned – add a third card instead
         if (shuffled[2]) cards.push({ kind: 'card', card: shuffled[2] });
@@ -751,6 +775,7 @@ export class CombatSystem {
       hp: this.player.hp,
       bonusMaxHp: this.run.bonusMaxHp,
       removalsThisRun: this.run.removalsThisRun,
+      seenEvents: [...this.run.seenEvents],
       nullDerefArmed: this.run.nullDerefArmed,
       runStats: { ...this.run.stats },
       savedAt: Date.now(),
@@ -783,6 +808,7 @@ export class CombatSystem {
     this.run.cycles = save.cycles;
     this.run.bonusMaxHp = save.bonusMaxHp;
     this.run.removalsThisRun = save.removalsThisRun;
+    this.run.seenEvents = [...save.seenEvents];
     this.run.nullDerefArmed = save.nullDerefArmed;
     this.run.stats = { ...save.runStats };
     this.run.shopStock = [];
@@ -880,6 +906,7 @@ export class CombatSystem {
     this.run.path = [0];
     this.run.cycles = 0;
     this.run.lastOffer = null;
+    this.run.seenEvents = [];
     this.run.removalsThisRun = 0;
     const mod = MODULES.find((m) => m.id === this.run.moduleId) ?? MODULES[0];
     this.run.bonusMaxHp = Math.round(mod.hp * ascensionModifiers(this.run.ascension).maxHpMul) - mod.hp;
@@ -902,10 +929,11 @@ export class CombatSystem {
     if (this.combat.victoryClaimed || this.player.hp <= 0 || !this.enemies.every((e) => e.hp <= 0)) return;
     this.combat.victoryClaimed = true;
     const base = cycleReward(this.currentEnemyTemplate.tier, this.metaRng, ascensionModifiers(this.run.ascension).cycleMul);
-    const gain = this.hasRelic('data_miner') ? Math.round(base * 1.25) : base;
+    const share = this.hasRelic('golden_image') ? 0 : (this.hasRelic('data_miner') ? 1.25 : 1) * (this.hasRelic('open_port') ? 2 : 1);
+    const gain = Math.round(base * share);
     this.run.cycles += gain;
     this.pushLog(`REWARD :: +${gain} cycles (${this.run.cycles} total).`);
-    const repairBase = Math.round(this.player.maxHp * POST_COMBAT_REPAIR * ascensionModifiers(this.run.ascension).repairMul) + (this.hasRelic('heat_sink') ? 6 : 0);
+    const repairBase = this.hasRelic('root_shell') ? 0 : Math.round(this.player.maxHp * POST_COMBAT_REPAIR * ascensionModifiers(this.run.ascension).repairMul) + (this.hasRelic('heat_sink') ? 6 : 0);
     const repair = Math.min(this.player.maxHp - this.player.hp, repairBase);
     if (repair > 0) {
       this.withActor(null, { kind: 'rule', id: 'repair' }, () => this.heal(this.player, repair));
@@ -926,10 +954,10 @@ export class CombatSystem {
       card,
       price: SHOP_PRICE[card.rarity ?? 'common'],
     }));
-    const ownedRelics = new Set(this.run.relics.map((r) => r.id));
-    const relicPool = RELIC_LIBRARY.filter((r) => !ownedRelics.has(r.id));
+    const relicPool = this.relicPool('common', 'rare');
     if (relicPool.length > 0) {
-      stock.push({ kind: 'relic', relic: this.metaRng.pick(relicPool), price: SHOP_PRICE.relic });
+      const relic = this.metaRng.pick(relicPool);
+      stock.push({ kind: 'relic', relic, price: SHOP_PRICE.relic[relic.tier === 'rare' ? 'rare' : 'common'] });
     }
     if (this.run.deck.length > MIN_DECK_SIZE) stock.push({ kind: 'remove', price: SHOP_PRICE.removeBase + SHOP_PRICE.removeStep * this.run.removalsThisRun });
     stock.push({ kind: 'heal', amount: SHOP_PRICE.healAmount, price: SHOP_PRICE.healPrice });
@@ -984,54 +1012,98 @@ export class CombatSystem {
     return upgraded;
   }
 
-  /** Applies the effects of a chosen event option (rules live here, the UI only lists them). */
-  applyEventEffects(effects: EventEffect[]): void {
-    for (const effect of effects) this.applyEventEffect(effect);
+  /** The next event of this run. None comes twice before all others were seen. */
+  drawEvent(): StoryEvent {
+    const fresh = GAME_EVENTS.filter((e) => !this.run.seenEvents.includes(e.id));
+    const pool = fresh.length > 0 ? fresh : GAME_EVENTS;
+    const event = pool[this.rollInt(pool.length)];
+    this.run.seenEvents = [...this.run.seenEvents, event.id];
+    return event;
   }
 
-  private applyEventEffect(effect: EventEffect): void {
+  /** Cards of the deck (one per kind) that an event or a shop can work on. */
+  cardsFor(pick: CardPick): CardDefinition[] {
+    if (pick === 'upgradeCard') return this.upgradeableCards();
+    if (pick === 'removeCard' && this.run.deck.length <= MIN_DECK_SIZE) return [];
+    const seen = new Set<string>();
+    return this.run.deck.filter((c) => (pick !== 'copyCard' || !c.exhaust) && !seen.has(c.id) && seen.add(c.id));
+  }
+
+  /** Whether a choice of an event can be taken right now. */
+  canChoose(choice: EventChoice): boolean {
+    const pick = cardPickOf(choice);
+    const upgrades = choice.effects.filter((e) => e.type === 'upgradeRandomCard').length;
+    return this.run.cycles >= (choice.requiresCycles ?? 0) && (!pick || this.cardsFor(pick).length > 0) && this.run.deck.filter(canUpgrade).length >= upgrades;
+  }
+
+  /**
+   * Applies the effects of a chosen event option (rules live here, the UI only lists them) and
+   * tells what came of it. `cardId`: the card the player picked for it.
+   */
+  applyEventEffects(effects: EventEffect[], cardId?: string): EventOutcome[] {
+    return effects.flatMap((effect) => this.applyEventEffect(effect, cardId));
+  }
+
+  private applyEventEffect(effect: EventEffect, cardId?: string): EventOutcome[] {
+    const hp = this.player.hp;
     switch (effect.type) {
       case 'heal':
         this.healPlayer(effect.value);
-        break;
+        return [{ kind: 'hp', value: this.player.hp - hp }];
       case 'damage':
         this.applyEventDamage(effect.value);
-        break;
+        return [{ kind: 'hp', value: this.player.hp - hp }];
+      case 'chance': {
+        const good = this.metaRng.int(1, 100) <= effect.percent;
+        return [{ kind: 'luck', good }, ...this.applyEventEffects(good ? effect.good : effect.bad, cardId)];
+      }
       case 'cycles':
         this.addCycles(effect.value);
         this.pushLog(`Event :: ${effect.value >= 0 ? '+' : ''}${effect.value} cycles.`);
-        break;
+        return [{ kind: 'cycles', value: effect.value }];
       case 'maxHp':
-        this.run.bonusMaxHp += effect.value;
-        this.player.maxHp += effect.value;
-        this.player.hp += effect.value;
-        this.run.carryOverHp = this.player.hp;
-        this.pushLog(`Event :: max HP +${effect.value}.`);
-        break;
+        this.changeMaxHp(effect.value);
+        this.pushLog(`Event :: max HP ${effect.value >= 0 ? '+' : ''}${effect.value}.`);
+        // New room is filled at once.
+        return [{ kind: 'maxHp', value: effect.value }, ...(this.player.hp > hp ? [{ kind: 'hp', value: this.player.hp - hp } as const] : [])];
       case 'addCard': {
         const card = effect.rarity === 'exhaust' ? this.getRandomExhaustCard() : this.getRandomCardByRarity(effect.rarity);
-        if (card) this.addCardToDeck(card);
-        break;
+        if (!card) return [];
+        this.addCardToDeck(card);
+        return [{ kind: 'card', card }];
       }
       case 'addRelic': {
         const relic = this.getRandomAvailableRelic();
-        if (relic) this.addRelic(relic);
-        else this.healPlayer(15);
-        break;
+        if (!relic) return this.applyEventEffect({ type: 'heal', value: 15 });
+        this.addRelic(relic);
+        return [{ kind: 'relic', relic }];
       }
-      case 'removeRandomCard': {
-        if (this.run.deck.length <= MIN_DECK_SIZE) break;
-        const at = this.metaRng.int(0, this.run.deck.length - 1);
-        const [removed] = this.run.deck.splice(at, 1);
-        this.pushLog(`Event :: ${removed.name} purged from the deck.`);
-        break;
+      case 'removeCard': {
+        const at = this.run.deck.findIndex((c) => c.id === cardId);
+        if (at === -1 || this.run.deck.length <= MIN_DECK_SIZE) return [];
+        const [card] = this.run.deck.splice(at, 1);
+        this.pushLog(`Event :: ${card.name} purged from the deck.`);
+        return [{ kind: 'removed', card }];
       }
+      case 'copyCard': {
+        const card = this.run.deck.find((c) => c.id === cardId);
+        if (!card) return [];
+        this.addCardToDeck(card);
+        return [{ kind: 'card', card }];
+      }
+      case 'upgradeCard':
+        return this.upgradeOutcome(cardId);
       case 'upgradeRandomCard': {
         const options = this.upgradeableCards();
-        if (options.length > 0) this.upgradeCardInDeck(this.metaRng.pick(options).id);
-        break;
+        return options.length > 0 ? this.upgradeOutcome(this.metaRng.pick(options).id) : [];
       }
     }
+  }
+
+  private upgradeOutcome(cardId?: string): EventOutcome[] {
+    const from = this.run.deck.find((c) => c.id === cardId);
+    const to = from && this.upgradeCardInDeck(from.id);
+    return from && to ? [{ kind: 'upgraded', from, to }] : [];
   }
 
   addCycles(amount: number): void {
@@ -1167,7 +1239,7 @@ export class CombatSystem {
 
   /** The first step each round is free. */
   stepCost(): number {
-    return this.combat.stepUsed ? EXTRA_STEP_COST : 0;
+    return this.combat.steps >= (this.hasRelic('preempt_rt') ? 3 : 1) ? EXTRA_STEP_COST : 0;
   }
 
   /** Free neighbouring hexes, if the player may and can pay for a step. */
@@ -1181,7 +1253,7 @@ export class CombatSystem {
     if (!this.stepTargets().some((h) => sameHex(h, hex))) return false;
     this.act(() => this.withActor(this.player, { kind: 'rule', id: 'step' }, () => {
       this.changeCpu(this.player, -this.stepCost());
-      this.combat.stepUsed = true;
+      this.combat.steps += 1;
       this.movePlayerTo([this.player.position, hex], 'step');
     }));
     return true;
@@ -1392,21 +1464,27 @@ export class CombatSystem {
       });
       if (this.enemies.every((e) => e.hp <= 0)) return;
 
-      if (this.hasRelic('kernel_patch')) this.gainRelicArmor('kernel_patch', KERNEL_PATCH_ARMOR);
+      this.roundArmor();
       this.armBpfTrigger();
 
       this.combat.firstCardThisRound = true;
       this.combat.cardsPlayedThisTurn = 0;
       this.combat.playedUids = [];
-      this.combat.stepUsed = false;
+      this.combat.steps = 0;
       this.combat.fieldsUsed = [];
       this.pushLog(`ROUND ${this.combat.round} :: CPU restored, armor purged.`);
       this.applyStartOfTurnStatuses(this.player);
+      const toll = this.hasRelic('overcommit') ? Math.min(OVERCOMMIT_TOLL, this.player.hp - 1) : 0;
+      if (toll > 0) {
+        this.run.stats.totalDamageTaken += toll;
+        this.withActor(null, { kind: 'relic', id: 'overcommit' }, () => this.emitHit(this.player, toll, 0, 0));
+        this.runPlayerDamageGuards(this.player);
+      }
       if (this.player.hp > 0) {
         this.planEnemies();
         const extraRelic = this.hasRelic('cache_line') ? 1 : 0;
         const extraNvidia = this.run.moduleId === 'nvidia' ? 1 : 0;
-        const handSize = 5 + extraRelic + extraNvidia;
+        const handSize = 5 + extraRelic + extraNvidia + this.relicDraw();
         this.drawCards(Math.max(0, handSize - this.combat.hand.length));
         this.payOwed();
       }
@@ -1455,7 +1533,7 @@ export class CombatSystem {
       pendingTriggers: [],
       firstCardThisRound: true,
       cardsPlayedThisTurn: 0,
-      stepUsed: false,
+      steps: 0,
       fieldsUsed: [],
       plans: {},
       abilityUses: { round: 0, fight: 0 },
@@ -1491,9 +1569,11 @@ export class CombatSystem {
     if (this.hasRelic('firewall')) {
       this.gainRelicArmor('firewall', 6);
     }
-    // KERNEL_PATCH relic: armor also applies in round one
-    if (this.hasRelic('kernel_patch')) {
-      this.gainRelicArmor('kernel_patch', KERNEL_PATCH_ARMOR);
+    this.roundArmor();
+    if (this.hasRelic('open_port')) {
+      this.withActor(null, { kind: 'relic', id: 'open_port' }, () => {
+        for (const e of this.enemies) this.setArmor(e, e.armor + OPEN_PORT_ARMOR);
+      });
     }
     // ROOT_KIT relic: enemies start vulnerable
     if (this.hasRelic('root_kit')) {
@@ -1503,7 +1583,7 @@ export class CombatSystem {
     }
 
     // nvidia: draw 6 cards (one extra); HOT_SWAP adds two more
-    const startHandSize = (this.run.moduleId === 'nvidia' ? 6 : 5) + (this.hasRelic('hot_swap') ? 2 : 0);
+    const startHandSize = (this.run.moduleId === 'nvidia' ? 6 : 5) + (this.hasRelic('hot_swap') ? 2 : 0) + this.relicDraw();
     this.drawCards(startHandSize);
     this.ensurePlayableHand();
     this.planEnemies();
@@ -1590,8 +1670,7 @@ export class CombatSystem {
 
   /** Return a random relic the player does not yet own. */
   getRandomAvailableRelic(): Relic | null {
-    const owned = new Set(this.run.relics.map((r) => r.id));
-    const pool = RELIC_LIBRARY.filter((r) => !owned.has(r.id));
+    const pool = this.relicPool('common', 'rare');
     if (pool.length === 0) return null;
     return this.rng.shuffle([...pool])[0] ?? null;
   }
@@ -2133,12 +2212,20 @@ export class CombatSystem {
   }
 
   /** Damage after everything on the target's side except armor: vulnerable, OVERFLOW field, relic. */
-  private modifiedDamage(target: FighterState, amount: number): number {
+  private modifiedDamage(target: FighterState, base: number): number {
+    const amount = base + this.taint(target, base);
     const vulnerable = Math.ceil(amount * 0.5 * this.statusValue(target, 'vulnerable'));
     const overflow = this.getFieldAddress(target.position) === '0xFF' && this.origin.cause.kind !== 'field' ? Math.ceil(amount * (OVERFLOW_MUL - 1)) : 0;
     const mask = this.isPlayer(target) && this.hasRelic('interrupt_mask') ? 2 : 0;
     const full = Math.max(0, amount + vulnerable + overflow - mask);
     return this.origin.cause.kind === 'status' ? full : Math.ceil(full * this.shareOf(target));
+  }
+
+  /** TAINTED_KERNEL: cards hit harder, and so does everything that hits the player. Burn is not a hit. */
+  private taint(target: FighterState, amount: number): number {
+    const { kind } = this.origin.cause;
+    if (amount <= 0 || kind === 'status' || !this.hasRelic('tainted_kernel')) return 0;
+    return this.isPlayer(target) ? 1 : kind === 'card' ? 2 : 0;
   }
 
   /** What others leave of a blow: a guard next to the target, and the units of systemd. Guards do not protect each other. */
@@ -2575,7 +2662,7 @@ export class CombatSystem {
 
   private createPlayer(): FighterState {
     const mod = MODULES.find((m) => m.id === this.run.moduleId) ?? MODULES[0];
-    const cpuBonus = (this.hasRelic('overclock_chip') ? 2 : 0) + (this.hasRelic('memory_leak') ? 1 : 0);
+    const cpuBonus = (this.hasRelic('overclock_chip') ? 2 : 0) + (this.hasRelic('memory_leak') ? 1 : 0) + (this.hasRelic('root_shell') ? 2 : 0);
     const modHp = mod.hp + this.run.bonusMaxHp;
     const hp = this.run.carryOverHp !== null ? Math.min(this.run.carryOverHp, modHp) : modHp;
     this.run.carryOverHp = null;
@@ -2588,7 +2675,8 @@ export class CombatSystem {
       hp,
       maxHp: modHp,
       armor: 0,
-      cpu,
+      // HUGE_PAGES takes a while to set up: the first round has less.
+      cpu: cpu - (this.hasRelic('huge_pages') ? 1 : 0),
       cpuMax: cpu,
       position: { ...this.playerStart },
       statuses: [],
@@ -2603,6 +2691,17 @@ export class CombatSystem {
 
   private hasRelic(id: RelicId): boolean {
     return this.run.relics.some((r) => r.id === id);
+  }
+
+  /** What the relics of the bosses change about the cards drawn each round. */
+  private relicDraw(): number {
+    return (this.hasRelic('overcommit') ? 2 : 0) - (this.hasRelic('preempt_rt') ? 1 : 0);
+  }
+
+  /** Armor that relics give at the start of every round, the first one included. */
+  private roundArmor(): void {
+    if (this.hasRelic('kernel_patch')) this.gainRelicArmor('kernel_patch', KERNEL_PATCH_ARMOR);
+    if (this.hasRelic('bare_metal')) this.gainRelicArmor('bare_metal', BARE_METAL_ARMOR);
   }
 
   private gainRelicArmor(id: RelicId, amount: number): void {

@@ -57,7 +57,7 @@ repeats earlier rolls.
 
 ### Saving
 
-The route map is the only place where the run is saved (`serializeRun()` → `RunSave`, version 2). The route itself is
+The run is saved on the route map and as soon as an event choice took effect (`serializeRun()` → `RunSave`, version 2). The route itself is
 *not* stored: it is regenerated from the seed, the save only holds the way taken through it. `restoreRun()` validates
 everything (module, card ids, relic ids, whether the way is possible) and refuses to change anything when the save is invalid.
 

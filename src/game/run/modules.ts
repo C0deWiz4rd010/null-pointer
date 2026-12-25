@@ -18,7 +18,7 @@ export const MODULES: ModuleDefinition[] = [
     archetype: 'packet filter daemon',
     flavor: '"DROP everything. ACCEPT nothing."',
     passive: 'All enemies take 3 damage at the start of each round.',
-    hp: 96,
+    hp: 104,
     cpu: 5,
     complexity: '★★☆☆☆',
   },

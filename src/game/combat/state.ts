@@ -81,12 +81,22 @@ export interface RunState {
   carryOverHp: number | null;
   shopStock: ShopItem[];
   relics: Relic[];
+  /** Events that came up already; none comes twice in a run. */
+  seenEvents: string[];
   deck: DeckCard[];
   /** Counter behind `DeckCard.uid`. */
   nextCardUid: number;
   nullDerefArmed: boolean;
   stats: RunStats;
 }
+
+/** What came of a choice in an event, in the order it happened. */
+export type EventOutcome =
+  | { kind: 'hp' | 'maxHp' | 'cycles'; value: number }
+  | { kind: 'card' | 'removed'; card: CardDefinition }
+  | { kind: 'upgraded'; from: CardDefinition; to: CardDefinition }
+  | { kind: 'relic'; relic: Relic }
+  | { kind: 'luck'; good: boolean };
 
 export interface DamageTrigger {
   kind: 'damageMultiplier';
@@ -136,7 +146,8 @@ export interface CombatState {
   /** Kills `oom_killer` still has to pay for, once the next round has begun; null during the player's turn. */
   owed: number | null;
   /** The free step of this round is taken; more steps cost CPU. */
-  stepUsed: boolean;
+  /** Steps taken this round. */
+  steps: number;
   /** Special hexes that already acted on the player this round. */
   fieldsUsed: FieldAddress[];
   /** What each enemy does next, by uid. */

@@ -49,6 +49,10 @@
   for the rest of the fight. Ten older cards got a new job.
 - Cards played this round are not shuffled back before the next one, which ends endless turns. The hand holds ten cards, and
   the keys `1` to `9` and `0` play them. `0x80` only charges double for cards it can double.
+- **Rewards worth thinking about:** bosses leave three relics of their own, each with a price, and you keep one. Elites guard
+  a rare relic. No event repeats before you have seen all 14. You pick which card to upgrade, remove or copy and see it before
+  and after, and every choice shows what came of it. HP, cycles, relics and deck stay in view between fights.
+- Enemies of the second and third act are stronger, `netfilter.ko` has 8 more HP.
 
 ## [0.2.0] — 2026-10-23
 

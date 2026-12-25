@@ -9,6 +9,7 @@ import { h } from '../src/ui/dom';
 import { GLOSSARY_KEYS, glossaryEntry, keywordize } from '../src/ui/glossary';
 import { resolveKey, type KeyContext } from '../src/ui/keyboard';
 import { buildDraftScreen } from '../src/ui/screens/draft';
+import { buildCardPick } from '../src/ui/screens/cardPick';
 import { buildGameOver } from '../src/ui/screens/endScreens';
 import { buildEventScreen } from '../src/ui/screens/event';
 import { buildMapScreen } from '../src/ui/screens/map';
@@ -453,26 +454,27 @@ describe('screens', () => {
   });
 
   test('a store has its own picture and three gifts', () => {
-    const { el, keys } = buildEventScreen(CACHE_EVENT, 0, noop);
+    const { el, keys } = buildEventScreen(CACHE_EVENT, [true, true, true], noop);
     expect(el.querySelector<HTMLImageElement>('.place img')?.src).toContain('prop-cache');
     expect(Object.keys(keys)).toEqual(['a', 'b', 'c']);
     expect(el.querySelectorAll('.unaffordable')).toHaveLength(0);
   });
 
   test('events disable options the player cannot afford', () => {
-    const ev = GAME_EVENTS.find((e) => e.id === 'swapfile');
+    const ev = GAME_EVENTS.find((e) => e.choices[0].requiresCycles);
     if (!ev) throw new Error('missing event');
-    const poor = buildEventScreen(ev, 0, noop);
-    expect((poor.el.querySelectorAll('.event-choice')[0] as HTMLButtonElement).disabled).toBe(true);
-    const rich = buildEventScreen(ev, 100, noop);
-    expect((rich.el.querySelectorAll('.event-choice')[0] as HTMLButtonElement).disabled).toBe(false);
+    const first = (open: boolean[]) => buildEventScreen(ev, open, noop).el.querySelectorAll<HTMLButtonElement>('.event-choice')[0];
+    const poor = first(ev.choices.map((_, i) => i > 0));
+    expect(poor.disabled).toBe(true);
+    expect(poor.textContent).toContain('Not enough cycles');
+    expect(first(ev.choices.map(() => true)).disabled).toBe(false);
   });
 
   test('rest always offers a way out, even at full HP with nothing to upgrade', () => {
     const skip = vi.fn();
     const screen = buildRestScreen(
-      { hp: 90, maxHp: 90, healAmount: 27, upgradeable: [], picking: false },
-      { heal: noop, beginUpgrade: noop, upgrade: noop, cancelPick: noop, skip },
+      { hp: 90, maxHp: 90, healAmount: 27, upgradeable: [] },
+      { heal: noop, beginUpgrade: noop, skip },
     );
     const buttons = [...screen.el.querySelectorAll<HTMLButtonElement>('.event-choice')];
     expect(buttons.map((b) => b.disabled)).toEqual([true, true, false]);
@@ -481,28 +483,40 @@ describe('screens', () => {
     expect(skip).toHaveBeenCalledOnce();
   });
 
-  test('shop: number keys buy, L/Esc leave, remove flow lists the deck', () => {
+  test('shop: number keys buy, L/Esc leave, a card to remove is picked from the deck and compared first', () => {
     const c = run('ext4');
     c.addCycles(300);
     c.openShop();
     const buy = vi.fn();
     const leave = vi.fn();
-    const screen = buildShopScreen(c.snapshot(), null, { buy, removeCard: noop, cancelRemove: noop, leave });
+    const screen = buildShopScreen(c.snapshot(), { buy, leave });
     expect(screen.el.querySelectorAll('.shop-item').length).toBe(c.snapshot().shopStock.length);
     screen.keys['1']();
     expect(buy).toHaveBeenCalledWith(0);
     screen.keys.l();
     expect(leave).toHaveBeenCalled();
 
-    const removeIdx = c.snapshot().shopStock.findIndex((i) => i.kind === 'remove');
-    const picking = buildShopScreen(c.snapshot(), removeIdx, { buy, removeCard: noop, cancelRemove: noop, leave });
-    expect(picking.el.querySelectorAll('.shop-remove-card')).toHaveLength(c.snapshot().deckContents.length);
+    const [choose, confirm, cancel] = [vi.fn(), vi.fn(), vi.fn()];
+    const deck = c.snapshot().deckContents;
+    const cards = c.cardsFor('removeCard');
+    const list = buildCardPick('removeCard', deck, cards, { chosen: null, last: null }, { choose, confirm, cancel });
+    const rows = list.el.querySelectorAll<HTMLButtonElement>('.shop-remove-card');
+    expect(rows).toHaveLength(new Set(deck.map((d) => d.id)).size);
+    rows[1].click();
+    expect(choose).toHaveBeenCalledWith(cards[1].id);
+    const compare = buildCardPick('removeCard', deck, cards, { chosen: cards[1].id, last: null }, { choose, confirm, cancel });
+    expect(compare.el.querySelector('.deck-profile li')?.textContent).toContain(`${deck.length} becomes ${deck.length - 1}`);
+    compare.keys.escape();
+    expect(choose).toHaveBeenLastCalledWith(null);
+    compare.keys.c();
+    expect(confirm).toHaveBeenCalledWith(cards[1].id);
+    expect(cancel).not.toHaveBeenCalled();
   });
 
   test('unaffordable shop items are flagged', () => {
     const c = run();
     c.openShop();
-    const screen = buildShopScreen(c.snapshot(), null, { buy: noop, removeCard: noop, cancelRemove: noop, leave: noop });
+    const screen = buildShopScreen(c.snapshot(), { buy: noop, leave: noop });
     expect(screen.el.querySelectorAll('.shop-item.unaffordable').length).toBe(c.snapshot().shopStock.length);
     // Cards, relics and services all say what they cost.
     const labels = [...screen.el.querySelectorAll('.shop-item > button')].map((b) => b.getAttribute('aria-label'));
@@ -536,6 +550,15 @@ describe('screens', () => {
     expect(Object.keys(left.keys).sort()).toEqual(['1', 's']);
     const both = buildDraftScreen(c.snapshot(), [...c.getDraftItems(), relic], { ...actions, rerollCost: 25 });
     expect(both.el.textContent).toContain('Take the relic and one of the cards.');
+  });
+
+  test('a boss leaves three relics first, and the cards only show once those are done', () => {
+    const c = run();
+    const relics = RELIC_LIBRARY.filter((r) => r.tier === 'boss').slice(0, 3).map((relic) => ({ kind: 'relic', relic }) as const);
+    const { el, keys } = buildDraftScreen({ ...c.snapshot(), cycles: 99 }, [...c.getDraftItems(), ...relics], { pick: noop, skip: noop, reroll: noop, rerollCost: 25 });
+    expect(el.querySelectorAll('.relic-card')).toHaveLength(3);
+    expect(el.querySelectorAll('.draft-option')).toHaveLength(0);
+    expect(Object.keys(keys).sort()).toEqual(['1', '2', '3', 's']);
   });
 
   test('game over screen shows the seed, a copy button and a focus target', () => {
