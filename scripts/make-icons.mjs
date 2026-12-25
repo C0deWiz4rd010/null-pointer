@@ -12,7 +12,7 @@ const ICONS = [
   { path: 'public/icons/apple-touch-icon.png', size: 180, zoom: 1.25, radius: 0 },
 ];
 
-const browser = await chromium.launch(process.env.CI ? {} : { channel: 'chrome' });
+const browser = await chromium.launch(process.env.CI ? {} : { channel: 'chrome', args: ['--disable-gpu'] });
 for (const { path, size, zoom, radius } of ICONS) {
   const page = await browser.newPage({ viewport: { width: size, height: size } });
   await page.setContent(`<style>

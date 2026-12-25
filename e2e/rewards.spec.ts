@@ -27,7 +27,7 @@ declare global {
 
 /** Starts a run and opens screens between two fights without playing up to them. */
 async function begin(page: Page, lang = 'en'): Promise<void> {
-  await page.addInitScript((l) => localStorage.setItem('null_pointer.meta', JSON.stringify({ settings: { tutorialDone: true, speed: 0, lang: l } })), lang);
+  await page.addInitScript((l) => localStorage.setItem('null_pointer.meta', JSON.stringify({ settings: { tutorialDone: true, fx: 'low', speed: 0, lang: l } })), lang);
   await page.goto('./?seed=rewards');
   await expect(page.locator('.module-card')).toHaveCount(5);
   await page.keyboard.press('1');

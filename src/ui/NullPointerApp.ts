@@ -205,7 +205,7 @@ export class NullPointerApp {
     this.root.replaceChildren(this.shell);
     this.tooltip.attach();
     this.attachUiSounds();
-    this.screenOverlay.addEventListener('click', (e) => { if (e.detail > 0 && performance.now() < this.deafUntil) e.stopPropagation(); }, { capture: true });
+    this.screenOverlay.addEventListener('click', (e) => { if (e.detail > 0 && e.timeStamp < this.deafUntil) e.stopPropagation(); }, { capture: true });
     this.modalOverlay.addEventListener('click', (e) => { if (e.target === this.modalOverlay) this.closeModal(); });
 
     // The menu is there at once; the board loads behind it. A click that comes earlier waits for it.

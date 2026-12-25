@@ -305,9 +305,15 @@ test('any input skips the enemy turn and does nothing else', async ({ page }) =>
   await startRun(page);
   for (const skip of ['e', 'click'] as const) {
     const round = await hook(page, (np) => np.combat.snapshot().round);
-    await page.keyboard.press('e');
-    if (skip === 'click') await page.locator('.end-turn').click({ force: true });
-    else await page.keyboard.press(skip);
+    // Both in one go: on a busy machine the enemy turn could be over before a second input arrives.
+    await page.evaluate((second) => {
+      const press = (key: string) => { for (const type of ['keydown', 'keyup']) document.body.dispatchEvent(new KeyboardEvent(type, { key, bubbles: true, cancelable: true })); };
+      press('e');
+      if (second !== 'click') { press(second); return; }
+      const button = document.querySelector<HTMLElement>('.end-turn')!;
+      button.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true }));
+      button.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
+    }, skip);
     expect(await hook(page, (np) => np.playback.active)).toBe(false);
     expect(await hook(page, (np) => np.combat.snapshot().round)).toBe(round + 1);
     await expect(page.locator('.round-box strong')).toHaveText(String(round + 1));

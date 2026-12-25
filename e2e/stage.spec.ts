@@ -18,7 +18,7 @@ interface Stage {
 
 /** Opens the start screen; `meta` is what the browser remembers. */
 async function open(page: Page, meta: Record<string, unknown> = {}): Promise<void> {
-  await page.addInitScript((m) => { if (!localStorage.getItem('null_pointer.meta')) localStorage.setItem('null_pointer.meta', JSON.stringify(m)); }, { settings: { speed: 0 }, ...meta });
+  await page.addInitScript((m) => { if (!localStorage.getItem('null_pointer.meta')) localStorage.setItem('null_pointer.meta', JSON.stringify(m)); }, { settings: { fx: 'low', speed: 0 }, ...meta });
   await page.goto('./');
   await expect(page.locator('.module-card')).toHaveCount(5);
 }
@@ -68,7 +68,7 @@ test('the first run starts with six lessons that can all be played, then comes t
 });
 
 test('playing the lessons again leaves the run as it was', async ({ page }) => {
-  await open(page, { settings: { speed: 0, tutorialDone: true } });
+  await open(page, { settings: { fx: 'low', speed: 0, tutorialDone: true } });
   await page.keyboard.press('1');
   await expect(page.locator('.hand-grid .card')).toHaveCount(5);
   const state = () => page.evaluate(() => JSON.stringify((window as unknown as { __np: Stage }).__np.combat.snapshot().hand.map((c) => c.uid)));
@@ -82,7 +82,7 @@ test('playing the lessons again leaves the run as it was', async ({ page }) => {
 });
 
 test('choosing a module shows it on the stage, starting takes a second step', async ({ page }) => {
-  await open(page, { settings: { speed: 0, tutorialDone: true } });
+  await open(page, { settings: { fx: 'low', speed: 0, tutorialDone: true } });
   await page.locator('.module-card').nth(2).click();
   await expect(page.locator('.module-stage .module-name')).toHaveText('nvidia.ko');
   await expect(page.locator('.hand-grid .card')).toHaveCount(0);
@@ -91,7 +91,7 @@ test('choosing a module shows it on the stage, starting takes a second step', as
 });
 
 test('the bestiary only shows who has been met', async ({ page }) => {
-  await open(page, { settings: { speed: 0, tutorialDone: true }, seen: ['cron-d'] });
+  await open(page, { settings: { fx: 'low', speed: 0, tutorialDone: true }, seen: ['cron-d'] });
   await page.keyboard.press('b');
   await expect(page.locator('.beast')).toHaveCount(16);
   await expect(page.locator('.beast:not(.is-unknown)')).toHaveCount(1);
@@ -103,7 +103,7 @@ test('the bestiary only shows who has been met', async ({ page }) => {
 });
 
 test('defeat names the killer, a won run shows the deck', async ({ page }) => {
-  await open(page, { settings: { speed: 0, tutorialDone: true } });
+  await open(page, { settings: { fx: 'low', speed: 0, tutorialDone: true } });
   await page.keyboard.press('1');
   await expect(page.locator('.hand-grid .card')).toHaveCount(5);
   await page.evaluate(() => { (window as unknown as { __np: Stage }).__np.combat.player.hp = 1; });
