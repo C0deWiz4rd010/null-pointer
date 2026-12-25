@@ -78,7 +78,7 @@ export const ROUTE_RULES: Readonly<Record<string, (shape: ActShape, act: number)
   })),
   'one store at most, two signals at most': ({ types }) => types.flat().filter((type) => type === 'cache').length <= 1 && types.flat().filter((type) => type === 'signal').length <= 2,
   'every act has a rest and a shop': ({ types }) => RECOVERY.every((type) => types.flat().includes(type)),
-  'the second floor offers more than fights': ({ types }) => types[1].some((type) => type !== 'fight'),
+  'the second floor offers a fight and something else': ({ types }) => types[1].includes('fight') && types[1].some((type) => type !== 'fight'),
   'a choice on every way': (shape) => pathsThrough(shape).every((path) => path.slice(0, 3).some((n, floor) => shape.ways[floor][n].length > 1)),
   // Nobody can afford a shop or needs a rest after a single fight.
   'the first act starts gently': ({ types }, act) => act > 0 || !types[1].some((type) => type === 'shop' || type === 'rest' || type === 'elite'),
