@@ -10,12 +10,14 @@ export interface DraftActions {
   pick: (item: DraftItem) => void;
   skip: () => void;
   reroll: () => void;
-  rerollCost: number;
+  /** Null once something was taken. */
+  rerollCost: number | null;
 }
 
 export function buildDraftScreen(snap: CombatSnapshot, items: DraftItem[], actions: DraftActions): Screen {
   const hasRelic = items.some((i) => i.kind === 'relic');
-  const canReroll = snap.cycles >= actions.rerollCost;
+  const hasCard = items.some((i) => i.kind === 'card');
+  const canReroll = actions.rerollCost !== null && snap.cycles >= actions.rerollCost;
   const keys: KeyMap = { s: actions.skip };
   if (canReroll) keys.r = actions.reroll;
 
@@ -30,11 +32,11 @@ export function buildDraftScreen(snap: CombatSnapshot, items: DraftItem[], actio
     h('header', null,
       h('div', { class: 'outcome-tag', text: t('draft.tag', { floor: snap.encounterNumber, total: snap.maxEncounters }) }),
       h('h2', { class: 'outcome-title', id: 'screen-title', text: t('draft.title') }),
-      h('p', { class: 'outcome-subtitle', text: `${hasRelic ? t('draft.cardOrRelic') : t('draft.cardOnly')}${t('draft.routeFollows')}` }),
+      h('p', { class: 'outcome-subtitle', text: `${t(!hasRelic ? 'draft.cardOnly' : hasCard ? 'draft.cardAndRelic' : 'draft.relicOnly')}${t('draft.routeFollows')}` }),
       h('p', { class: 'outcome-subtitle key-line' }, ...withKeys(t('draft.keys')))),
     h('div', { class: 'draft-grid' }, ...choices),
     h('div', { class: 'draft-actions' },
-      h('button', { class: 'action-button draft-reroll', type: 'button', disabled: !canReroll, aria: { keyshortcuts: 'R' }, on: { click: actions.reroll } }, ...withKeys(t('draft.reroll', { cost: actions.rerollCost }))),
+      actions.rerollCost !== null && h('button', { class: 'action-button draft-reroll', type: 'button', disabled: !canReroll, aria: { keyshortcuts: 'R' }, on: { click: actions.reroll } }, ...withKeys(t('draft.reroll', { cost: actions.rerollCost }))),
       h('button', { class: 'action-button draft-skip', type: 'button', aria: { keyshortcuts: 'S' }, on: { click: actions.skip } }, ...withKeys(t('draft.skip')))),
   );
   return { el, keys };

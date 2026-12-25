@@ -42,6 +42,9 @@
   blows stop time for a moment and throw the target back, multi-hits count up, and sounds sit on the impact.
 - Fix: upgraded cards named wrong numbers in places, for example `SHR+` and `OR+`.
 - MIT license file.
+- **Branching route:** three acts of five floors on a map whose ways part and meet. Every way closes others. New places: an
+  unguarded store and an unknown signal. Elites and bosses give a relic and a card. Runs saved under the old rules cannot be
+  continued.
 
 ## [0.2.0] — 2026-10-23
 

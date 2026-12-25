@@ -344,4 +344,72 @@ def victory():
     prism(wave + [(x, y + 0.025) for x, y in wave[::-1]], 0.22, (0.01, 0, 0.37), 'orange', 0, parent=pole)
 
 
-FIGURES = {'prop-shop': shop, 'prop-rest': rest, 'prop-event': event, 'prop-victory': victory}
+def cache():
+    """The store: an open crate full of parts, with a chip on top that nobody has claimed."""
+    top = foot()
+    z = 0
+    all = group((0, 0.02, top), scale=1.28)
+    box((1.0, 0.7, 0.5), (0, 0.02, z + 0.27), 'props_wood', 0.04, parent=all)
+    box((0.88, 0.58, 0.06), (0, 0.02, z + 0.51), 'void', 0.01, parent=all)
+    for s in (-1, 1):
+        box((0.1, 0.76, 0.56), (s * 0.47, 0.02, z + 0.28), 'props_gold', 0.025, parent=all)
+        for h in (0.1, 0.46):
+            bolt((s * 0.47, -0.37, z + h), 'steel', 0.035, (90, 0, 0), parent=all)
+    for h in (0.14, 0.38):
+        box((0.84, 0.03, 0.18), (0, -0.345, z + h), 'props_shell_dark', 0.015, parent=all)
+    # lock plate with a small lamp: open
+    box((0.24, 0.06, 0.26), (0, -0.38, z + 0.32), 'props_gold', 0.03, parent=all)
+    ball(0.055, (0, -0.42, z + 0.34), 'props_mint', parent=all)
+    # lid, thrown back
+    lid = sub(all, (0, 0.4, z + 0.54), (-62, 0, 0))
+    box((1.0, 0.7, 0.09), (0, 0.35, 0), 'props_wood', 0.03, parent=lid)
+    for s in (-1, 1):
+        box((0.1, 0.76, 0.13), (s * 0.47, 0.35, 0), 'props_gold', 0.025, parent=lid)
+    # goods
+    ram((-0.24, 0.12, z + 0.52), (-12, 8, 14), 0.44, parent=all)
+    ram((-0.2, -0.1, z + 0.48), (-20, -6, -8), 0.44, parent=all)
+    for x, y, h, c in ((0.3, 0.2, 0.4, 'red'), (0.16, 0.22, 0.34, 'blue'), (0.36, 0.0, 0.28, 'yellow')):
+        cyl(0.075, h, (x, y, z + 0.48 + h / 2), c, 0.025, parent=all)
+        cyl(0.06, 0.02, (x, y, z + 0.49 + h), 'steel', 0.005, parent=all)
+    chip((0.1, -0.1, z + 0.72), (48, 0, -12), 0.3, 'props_mint', parent=all)
+    for x, y, r in ((-0.55, -0.42, 20), (-0.42, -0.54, -30), (0.52, -0.46, 50)):
+        cyl(0.085, 0.035, (x, y, z + 0.02), 'props_gold', 0.01, rot=(4, 6, r), parent=all)
+    glow((0, -0.1, top + 0.86), 5, '#ffd27a', 0.1)
+
+
+def signal():
+    """The unknown signal: a dish on a mast that listens, and a screen with a question on it."""
+    z = foot()
+    box((0.86, 0.56, 0.42), (0, 0.12, z + 0.22), 'props_case', 0.06)
+    box((0.5, 0.05, 0.28), (-0.1, -0.18, z + 0.24), 'black', 0.03)
+    box((0.44, 0.04, 0.22), (-0.1, -0.2, z + 0.24), 'props_screen', 0.02)
+    text('?', 0.24, (-0.1, -0.225, z + 0.24), 'props_mint', (90, 0, 0))
+    for h, c in ((0.33, 'props_amber'), (0.2, 'props_gold')):
+        cyl(0.05, 0.05, (0.28, -0.18, z + h), c, 0.012, rot=(90, 0, 0))
+    # mast with a swivel
+    rod((0.1, 0.16, z + 0.4), (0.1, 0.16, z + 0.98), 0.06, 'props_gold', top=0.045)
+    torus(0.075, 0.03, (0.1, 0.16, z + 0.5), 'steel')
+    ball(0.1, (0.1, 0.16, z + 1.0), 'steel_dark')
+    dish = group((0.1, 0.1, z + 1.08), (52, 0, -28))
+    profile = [(0.09, 0.0), (0.26, 0.05), (0.42, 0.14), (0.54, 0.27)]
+    for (r0, h0), (r1, h1) in zip(profile, profile[1:]):
+        cyl(r0, h1 - h0, (0, 0, (h0 + h1) / 2), 'props_shell', 0, top=r1, parent=dish)
+    # the bowl, in steps that get darker towards the middle
+    for r, c in ((0.52, 'silk'), (0.4, 'props_shell'), (0.27, 'props_shell_dark'), (0.14, 'steel_dark')):
+        cyl(r, 0.012, (0, 0, 0.276 - r * 0.02 + (0.52 - r) * 0.06), c, 0.003, parent=dish)
+    torus(0.54, 0.035, (0, 0, 0.275), 'props_gold', parent=dish)
+    tube(bezier((0, -0.5, 0.27), (0, -0.42, 0.66), (0, -0.06, 0.6)), 0.026, 'steel_dark', parent=dish)
+    cyl(0.1, 0.12, (0, 0, 0.58), 'red', 0.03, parent=dish)
+    ball(0.07, (0, 0, 0.5), 'props_lamp', parent=dish)
+    # what it receives: two arcs above it
+    for r in (0.2, 0.33):
+        tube([(0.52 + r * math.cos(a), 0.05, z + 1.62 + r * math.sin(a)) for a in (math.radians(d) for d in range(5, 96, 10))], 0.026, 'props_mint')
+    ball(0.05, (0.52, 0.05, z + 1.62), 'props_mint')
+    # stray cable and a second, bent whip antenna
+    tube(bezier((-0.36, 0.3, z + 0.42), (-0.5, 0.34, z + 1.0), (-0.62, 0.2, z + 1.4)), 0.016, 'steel')
+    ball(0.045, (-0.62, 0.2, z + 1.41), 'red')
+    tube(bezier((0.42, 0.1, z + 0.1), (0.78, -0.1, z + 0.02), (0.5, -0.46, z + 0.03)), 0.03, 'rubber')
+    glow((-0.1, -0.4, z + 0.3), 2.5, '#58ffc0', 0.08)
+
+
+FIGURES = {'prop-shop': shop, 'prop-rest': rest, 'prop-event': event, 'prop-victory': victory, 'prop-cache': cache, 'prop-signal': signal}

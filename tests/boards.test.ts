@@ -7,7 +7,8 @@ import { ENEMIES } from '../src/game/combat/enemies';
 import { ENCOUNTERS } from '../src/game/data/encounters';
 import { BOARDS } from '../src/game/data/boards';
 import { HexGrid, hexLine, sameHex, type HexPos } from '../src/game/grid/HexGrid';
-import { assignBoards, generateRunPlan } from '../src/game/run/RunPlan';
+import { assignBoards } from '../src/game/run/RunPlan';
+import { generateRunPlan } from '../src/game/run/route';
 
 const START = { q: 0, r: 2 };
 const FIGHTS = ENEMIES.filter((e) => e.behavior !== 'minion').map((e) => e.id);
@@ -77,7 +78,7 @@ describe('boards', () => {
     for (const seed of ['a', 'b', 'c']) {
       const plain = generateRunPlan(new RNG(seed), ENCOUNTERS);
       const plan = assignBoards(plain, new RNG(`${seed}:boards`));
-      const ids = plan.flatMap((f) => f.nodes).filter((n) => n.enemyId).map((n) => n.boardId);
+      const ids = plan.flatMap((f) => f.nodes).map((n) => n.inside ?? n).filter((n) => n.enemyId).map((n) => n.boardId);
       expect(ids[0]).toBe('page-zero');
       expect(new Set(ids.slice(1, BOARDS.length)).size).toBe(BOARDS.length - 1);
       expect(plan.map((f) => f.nodes.map((n) => n.enemyId))).toEqual(plain.map((f) => f.nodes.map((n) => n.enemyId)));

@@ -1,47 +1,8 @@
 import { describe, expect, test } from 'vitest';
-import { RNG } from '../src/core/RNG';
 import { CombatSystem } from '../src/game/combat/CombatSystem';
 import { cardById } from '../src/game/cards/cardById';
 import { PATTERN_ENEMIES } from '../src/game/combat/enemies';
-import { ENCOUNTERS } from '../src/game/data/encounters';
-import { ACTS, FLOORS_PER_ACT, TOTAL_FLOORS, generateRunPlan } from '../src/game/run/RunPlan';
-
-describe('run plan', () => {
-  test('has 3 acts, a fixed opening fight and a boss at the end of each act', () => {
-    for (let i = 0; i < 30; i += 1) {
-      const plan = generateRunPlan(new RNG(`plan-${i}`), ENCOUNTERS);
-      expect(plan).toHaveLength(TOTAL_FLOORS);
-      expect(plan[0].nodes).toEqual([expect.objectContaining({ type: 'fight' })]);
-      for (let act = 0; act < ACTS; act += 1) {
-        const boss = plan[act * FLOORS_PER_ACT + FLOORS_PER_ACT - 1];
-        expect(boss.nodes).toHaveLength(1);
-        expect(boss.nodes[0].type).toBe('boss');
-      }
-    }
-  });
-
-  test('every choice floor offers a combat node and the pre-boss floor offers recovery', () => {
-    for (let i = 0; i < 60; i += 1) {
-      const plan = generateRunPlan(new RNG(`plan-${i}`), ENCOUNTERS);
-      for (const floor of plan) {
-        if (floor.nodes[0].type === 'boss') continue;
-        expect(floor.nodes.some((n) => n.type === 'fight' || n.type === 'elite')).toBe(true);
-        expect(floor.nodes.length).toBeLessThanOrEqual(3);
-        if (floor.actFloor === FLOORS_PER_ACT - 2) {
-          expect(floor.nodes.some((n) => n.type === 'rest' || n.type === 'shop')).toBe(true);
-        }
-      }
-    }
-  });
-
-  test('is deterministic per seed and every enemy id exists', () => {
-    const a = generateRunPlan(new RNG('same'), ENCOUNTERS);
-    const b = generateRunPlan(new RNG('same'), ENCOUNTERS);
-    expect(a).toEqual(b);
-    const ids = new Set(ENCOUNTERS.map((e) => e.members[0].id));
-    for (const floor of a) for (const n of floor.nodes) if (n.enemyId) expect(ids.has(n.enemyId)).toBe(true);
-  });
-});
+import { TOTAL_FLOORS } from '../src/game/run/route';
 
 describe('run flow in the engine', () => {
   const fresh = (seed = 'flow') => {
@@ -50,7 +11,7 @@ describe('run flow in the engine', () => {
     return c;
   };
 
-  test('selectModule starts floor 1 of 12 in combat', () => {
+  test('selectModule starts floor 1 of 15 in combat', () => {
     const snap = fresh().snapshot();
     expect(snap.encounterNumber).toBe(1);
     expect(snap.maxEncounters).toBe(TOTAL_FLOORS);
@@ -61,7 +22,7 @@ describe('run flow in the engine', () => {
   test('entering a non-combat node advances the floor without starting a fight', () => {
     for (let i = 0; i < 80; i += 1) {
       const c = fresh(`flow-${i}`);
-      const idx = c.snapshot().nextChoices.findIndex((n) => !n.enemyId);
+      const idx = c.snapshot().nextChoices.findIndex((n) => !(n.inside ?? n).enemyId);
       if (idx === -1) continue;
       const before = c.snapshot();
       const node = c.enterNode(idx);

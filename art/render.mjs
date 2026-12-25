@@ -13,7 +13,7 @@ const FIGURES = [
   'cron-d', 'heap-warden', 'ssh-agent', 'dockerd', 'ksoftirqd', 'rcu-gp',
   'proc-leak', 'zombie-proc', 'fork-bomb', 'watchdog-d', 'service',
   'oom-killer', 'mcelog', 'systemd', 'gc-daemon', 'kernel-panic',
-  'prop-shop', 'prop-rest', 'prop-event', 'prop-victory',
+  'prop-shop', 'prop-rest', 'prop-event', 'prop-victory', 'prop-cache', 'prop-signal',
 ];
 const TILES = ['0', '1', '2', '0x0D', '0x0A', '0x80', '0x00', '0xFF', '0x7F', 'wall'].map((t) => `tile-${t}`);
 

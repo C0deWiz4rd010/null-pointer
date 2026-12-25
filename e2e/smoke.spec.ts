@@ -377,6 +377,26 @@ test('the reward screen waits for the last blow', async ({ page }) => {
   await expect(page.locator('.draft-screen')).toBeVisible();
 });
 
+test('an elite leaves a relic and a card, and both can be taken', async ({ page }) => {
+  await startRun(page);
+  await page.locator('.tutorial-actions .action-button:not(.primary)').click();
+  await page.evaluate(() => {
+    interface Fight { currentEnemyTemplate: { tier: string }; enemies: Array<{ hp: number }>; endTurn: () => void }
+    const np = (window as unknown as { __np: { combat: Fight; render: () => void } }).__np;
+    const template = np.combat.currentEnemyTemplate;
+    Object.defineProperty(np.combat, 'currentEnemyTemplate', { get: () => ({ ...template, tier: 'elite' }) });
+    np.combat.enemies.forEach((e) => { e.hp = 0; });
+    np.combat.endTurn();
+    np.render();
+  });
+  await expect(page.locator('.draft-grid > *')).toHaveCount(3);
+  await page.keyboard.press('1'); // a card
+  await expect(page.locator('.draft-grid > *')).toHaveCount(1);
+  await expect(page.locator('.draft-reroll')).toHaveCount(0);
+  await page.keyboard.press('1'); // the relic
+  await expect(page.locator('.map-screen')).toBeVisible();
+});
+
 test('hostile challenge links are ignored', async ({ page }) => {
   await page.goto(`./?seed=${encodeURIComponent('<img src=x onerror=window.pwned=1>')}`);
   await expect(page.locator('.module-card')).toHaveCount(5);

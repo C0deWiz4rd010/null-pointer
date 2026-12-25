@@ -7,7 +7,7 @@ import type { EngineState } from '../src/game/combat/state';
 import { BOARDS } from '../src/game/data/boards';
 import { ENCOUNTERS } from '../src/game/data/encounters';
 import { sameHex, type HexPos } from '../src/game/grid/HexGrid';
-import { ACTS, generateRunPlan } from '../src/game/run/RunPlan';
+import { ACTS, generateRunPlan } from '../src/game/run/route';
 import { describePlan } from '../src/ui/engineText';
 
 const at = (q: number, r: number): HexPos => ({ q, r });
@@ -47,7 +47,7 @@ describe('encounters', () => {
   test('no floor offers the same group twice', () => {
     for (let i = 0; i < 400; i += 1) {
       for (const { nodes } of generateRunPlan(new RNG(`s${i}:plan`), ENCOUNTERS)) {
-        const ids = nodes.flatMap((n) => n.encounterId ?? []);
+        const ids = nodes.flatMap((n) => (n.inside ?? n).encounterId ?? []);
         expect(new Set(ids).size, `s${i}`).toBe(ids.length);
       }
     }
@@ -58,7 +58,7 @@ describe('encounters', () => {
       const plan = generateRunPlan(new RNG(`acts-${i}`), ENCOUNTERS);
       expect(ENCOUNTERS.find((e) => e.id === plan[0].nodes[0].encounterId)?.opening).toBe(true);
       for (const floor of plan) {
-        for (const node of floor.nodes.filter((n) => n.enemyId)) {
+        for (const node of floor.nodes.map((n) => n.inside ?? n).filter((n) => n.enemyId)) {
           const found = ENCOUNTERS.find((e) => e.id === node.encounterId);
           expect(found?.acts).toContain(floor.act);
           expect(found?.tier).toBe(node.type === 'fight' ? 'normal' : node.type);

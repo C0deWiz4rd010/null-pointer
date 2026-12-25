@@ -68,6 +68,8 @@ export interface RunState {
   ascension: number;
   plan: FloorPlan[];
   floorIndex: number;
+  /** The node taken on every floor so far. */
+  path: readonly number[];
   currentNode: MapNode;
   cycles: number;
   draftRerolls: number;

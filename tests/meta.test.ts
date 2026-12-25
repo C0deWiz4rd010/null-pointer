@@ -15,7 +15,8 @@ import {
   type RunRecord,
 } from '../src/game/meta/Meta';
 import { SaveService, migrateMeta, type StorageLike } from '../src/game/meta/SaveService';
-import { MAX_ASCENSION, TOTAL_FLOORS } from '../src/game/run/RunPlan';
+import { MAX_ASCENSION } from '../src/game/run/RunPlan';
+import { TOTAL_FLOORS } from '../src/game/run/route';
 
 class MemoryStorage implements StorageLike {
   readonly data = new Map<string, string>();
@@ -211,6 +212,45 @@ describe('run save and restore', () => {
     expect(node).not.toBeNull();
   });
 
+  test('a save remembers the way taken, and a way that the map does not have is refused', () => {
+    let refused = 0;
+    for (let i = 0; i < 20; i += 1) {
+      const c = new CombatSystem({ seed: `way-${i}` });
+      c.selectModule('ext4');
+      c.enterNode(c.snapshot().nextChoices.length - 1);
+      c.enterNode(0);
+      const { path, plan } = c.snapshot().route;
+      const save = c.serializeRun();
+      const restored = new CombatSystem();
+      expect(restored.restoreRun(save)).toBe(true);
+      expect(restored.snapshot().route.path).toEqual(path);
+      expect(restored.snapshot().nextChoices).toEqual(c.snapshot().nextChoices);
+      const wrong = plan[2].nodes.findIndex((_, n) => !plan[1].nodes[path[1]].next!.includes(n));
+      if (wrong === -1) continue;
+      refused += 1;
+      expect(restored.restoreRun({ ...save, path: [path[0], path[1], wrong] })).toBe(false);
+    }
+    expect(refused).toBeGreaterThan(3);
+  });
+
+  test('a signal turns out to be what the seed put there, also after a reload', () => {
+    let found = 0;
+    for (let i = 0; i < 40; i += 1) {
+      const c = new CombatSystem({ seed: `signal-${i}` });
+      c.selectModule('ext4');
+      const at = c.snapshot().nextChoices.findIndex((n) => n.type === 'signal');
+      if (at === -1) continue;
+      found += 1;
+      const inside = c.snapshot().nextChoices[at].inside!;
+      expect(c.enterNode(at)).toEqual(inside);
+      expect(c.snapshot().nodeType).toBe(inside.type);
+      const restored = new CombatSystem();
+      expect(restored.restoreRun(c.serializeRun())).toBe(true);
+      expect(restored.snapshot().nodeType).toBe(inside.type);
+    }
+    expect(found).toBeGreaterThan(2);
+  });
+
   test('invalid saves are rejected without changing the current run', () => {
     const c = new CombatSystem({ seed: 'keep' });
     c.selectModule('ext4');
@@ -219,15 +259,15 @@ describe('run save and restore', () => {
     expect(c.restoreRun({ ...good, moduleId: 'nope' })).toBe(false);
     expect(c.restoreRun({ ...good, deck: ['NOT-A-CARD'] })).toBe(false);
     expect(c.restoreRun({ ...good, relics: ['ghost'] })).toBe(false);
-    expect(c.restoreRun({ ...good, floorIndex: 999 })).toBe(false);
+    expect(c.restoreRun({ ...good, path: [0, 99] })).toBe(false);
     expect(c.restoreRun({ ...good, deck: [] })).toBe(false);
     const damaged: unknown[] = [
-      null, 'x', [], {}, { ...good, v: 2 },
+      null, 'x', [], {}, { ...good, v: 1 },
       { ...good, seed: '' }, { ...good, seed: 5 },
       { ...good, deck: 'OP-001' }, { ...good, deck: [null] },
       { ...good, relics: null }, { ...good, relics: [3] },
-      { ...good, floorIndex: null }, { ...good, floorIndex: 1.5 }, { ...good, floorIndex: TOTAL_FLOORS - 1 },
-      { ...good, currentNode: null }, { ...good, currentNode: { type: 'moon' } },
+      { ...good, path: null }, { ...good, path: [] }, { ...good, path: [0.5] }, { ...good, path: [1] }, { ...good, path: [0, -1] },
+      { ...good, path: Array(TOTAL_FLOORS).fill(0) },
       { ...good, hp: null }, { ...good, hp: Number.NaN },
     ];
     const untouched = JSON.stringify([c.getSeed(), c.snapshot()]);

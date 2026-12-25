@@ -9,7 +9,7 @@ import type { ModuleDefinition } from '../game/run/modules';
 import { RULES_VERSION } from '../game/run/rules';
 import type { CardDefinition } from '../game/cards/types';
 import type { GameEvent as CombatEvent } from '../game/combat/events';
-import { GAME_EVENTS, type GameEvent } from '../game/data/events';
+import { CACHE_EVENT, GAME_EVENTS, type GameEvent } from '../game/data/events';
 import {
   applyRunResult,
   dailyDateOfSeed,
@@ -25,7 +25,7 @@ import { SaveService, browserStorage } from '../game/meta/SaveService';
 import { templateOf } from '../game/combat/enemies';
 import { DROP_DAMAGE } from '../game/modules/moduleKits';
 import { sameHex, type HexPos } from '../game/grid/HexGrid';
-import { detectLang, getLang, setLang, t, type Lang } from '../i18n';
+import { detectLang, getLang, setLang, t, type Lang, type I18nKey } from '../i18n';
 import { fieldDescription } from '../i18n/content';
 import { PixiRenderer } from '../renderer/PixiRenderer';
 import { Announcer, captureFocusIndex, focusFirst, makeDialog, restoreFocusIndex, trapTab, rememberFocus, restoreFocus, type FocusMemory } from './a11y';
@@ -85,6 +85,8 @@ export class NullPointerApp {
 
   // Screen state
   private draftItems: DraftItem[] = [];
+  /** Something of the reward was taken, so the rest can no longer be rerolled. */
+  private draftOpened = false;
   private currentEvent: GameEvent = GAME_EVENTS[0];
   private shopRemoveIndex: number | null = null;
   private restPicking = false;
@@ -279,7 +281,7 @@ export class NullPointerApp {
     if (!saved) { this.startRun(mod); return; }
     this.askConfirm({
       title: t('confirm.newRunTitle'),
-      body: t('confirm.newRunBody', { floor: saved.floorIndex + 1 }),
+      body: t('confirm.newRunBody', { floor: saved.path.length }),
       confirmLabel: t('confirm.newRunYes'),
       onConfirm: () => this.startRun(mod),
     });
@@ -339,6 +341,7 @@ export class NullPointerApp {
       seed: this.combat.getSeed(),
       won,
       floors: won ? snap.maxEncounters : Math.max(0, snap.encounterNumber - 1),
+      of: snap.maxEncounters,
       cycles: snap.cycles,
       daily: this.runDaily,
     };
@@ -372,14 +375,21 @@ export class NullPointerApp {
   // ── Navigation actions ─────────────────────────────────────────────────────
 
   private chooseNode(index: number): void {
+    const unknown = this.combat.snapshot().nextChoices[index]?.type === 'signal';
     const node = this.combat.enterNode(index);
     if (!node) return;
     soundSystem.play('enterNode');
+    const source = unknown ? t('map.signalWas', { what: node.enemyId ? '' : t(`map.${node.type}` as I18nKey) }).trim() : '';
+    // A fight has a banner of its own: there the name of the enemy follows.
+    if (source && !node.enemyId) flashNotice(this.shell, t('map.signal'), source);
     if (node.enemyId) {
-      if (this.setState('combat')) this.beginCombat();
+      if (this.setState('combat')) this.beginCombat(source);
     } else if (node.type === 'rest') {
       this.restPicking = false;
       if (this.setState('rest')) this.render();
+    } else if (node.type === 'cache') {
+      this.currentEvent = CACHE_EVENT;
+      if (this.setState('event')) this.render();
     } else if (node.type === 'event') {
       this.currentEvent = GAME_EVENTS[this.combat.rollInt(GAME_EVENTS.length)];
       if (this.setState('event')) this.render();
@@ -397,7 +407,7 @@ export class NullPointerApp {
     this.render();
   }
 
-  private beginCombat(): void {
+  private beginCombat(source = ''): void {
     this.draftItems = [];
     this.undoStack = [];
     this.resetCombatTracking();
@@ -406,7 +416,7 @@ export class NullPointerApp {
     this.renderer.resetFight();
     this.render();
     const snap = this.combat.snapshot();
-    showCombatIntro(this.shell, snap);
+    showCombatIntro(this.shell, snap, source);
     this.announcer.say(t('say.engaged', { enemy: snap.enemies[0]?.name ?? t('hud.enemy'), floor: snap.encounterNumber, total: snap.maxEncounters }));
     if (!this.meta.settings.tutorialDone && snap.encounterNumber === 1 && !this.tutorial.active) {
       setTimeout(() => { if (this.appState === 'combat') this.tutorial.start(); }, 900);
@@ -879,10 +889,15 @@ export class NullPointerApp {
   private pickDraft(item: DraftItem): void {
     if (item.kind === 'card') { this.combat.addCardToDeck(item.card); soundSystem.play('cardPlay'); }
     else { this.combat.addRelic(item.relic); soundSystem.play('relic'); }
-    this.afterNode();
+    // Elites and bosses leave a relic and a card: whoever takes one still gets the other.
+    this.draftItems = this.draftItems.filter((other) => other.kind !== item.kind);
+    this.draftOpened = true;
+    if (this.draftItems.length === 0) this.afterNode();
+    else this.render();
   }
 
   private rerollDraft(): void {
+    if (this.draftOpened) return;
     const items = this.combat.rerollDraft();
     if (!items) { soundSystem.play('uiError'); return; }
     this.draftItems = items;
@@ -1196,6 +1211,7 @@ export class NullPointerApp {
           if (this.setState('victory')) this.finishRun(snap, true);
         } else if (this.setState('draft')) {
           this.draftItems = this.combat.getDraftItems();
+          this.draftOpened = false;
         }
       } else if (snap.combatOutcome === 'defeat' && this.prevOutcome !== 'defeat') {
         soundSystem.play('defeat');
@@ -1320,7 +1336,7 @@ export class NullPointerApp {
           pick: (item) => this.pickDraft(item),
           skip: () => this.afterNode(),
           reroll: () => this.rerollDraft(),
-          rerollCost: this.combat.draftRerollCost(),
+          rerollCost: this.draftOpened ? null : this.combat.draftRerollCost(),
         });
         break;
       case 'map':
