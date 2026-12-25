@@ -22,9 +22,10 @@ const duel = (relics: RelicId[] = [], deckId = 'OP-001') => {
 };
 
 describe('relic library', () => {
-  test('has 19 relics with unique ids', () => {
-    expect(RELIC_LIBRARY).toHaveLength(19);
-    expect(new Set(RELIC_LIBRARY.map((r) => r.id)).size).toBe(19);
+  test('has 27 relics with unique ids, eight of them from bosses', () => {
+    expect(RELIC_LIBRARY).toHaveLength(27);
+    expect(new Set(RELIC_LIBRARY.map((r) => r.id)).size).toBe(27);
+    expect(RELIC_LIBRARY.filter((r) => r.tier === 'boss')).toHaveLength(8);
   });
 });
 

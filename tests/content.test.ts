@@ -3,7 +3,7 @@ import { CARD_LIBRARY } from '../src/game/cards/CardLibrary';
 import { canUpgrade, upgradeCard } from '../src/game/cards/upgrades';
 import { CombatSystem } from '../src/game/combat/CombatSystem';
 import { cardById } from '../src/game/cards/cardById';
-import { GAME_EVENTS } from '../src/game/data/events';
+import { GAME_EVENTS, cardPickOf } from '../src/game/data/events';
 
 describe('card upgrades', () => {
   test('damage cards gain about 25% and the description follows', () => {
@@ -62,7 +62,10 @@ describe('events', () => {
         c.addCycles(300);
         const spend = choice.effects.reduce((sum, e) => (e.type === 'cycles' && e.value < 0 ? sum - e.value : sum), 0);
         if (spend > 0) expect(choice.requiresCycles).toBeGreaterThanOrEqual(spend);
-        expect(() => c.applyEventEffects(choice.effects)).not.toThrow();
+        const pick = cardPickOf(choice);
+        expect(c.canChoose(choice)).toBe(true);
+        const outcomes = c.applyEventEffects(choice.effects, pick ? c.cardsFor(pick)[0].id : undefined);
+        expect(outcomes.length, `${ev.id} ${choice.key}`).toBeGreaterThanOrEqual(choice.effects.length);
         expect(c.snapshot().player.hp).toBeGreaterThan(0);
       }
     }
@@ -82,7 +85,7 @@ describe('events', () => {
     const c = new CombatSystem({ seed: 'effects' });
     c.selectModule('ext4');
     const deck = c.snapshot().deckSize;
-    c.applyEventEffects([{ type: 'cycles', value: 40 }, { type: 'removeRandomCard' }, { type: 'upgradeRandomCard' }]);
+    c.applyEventEffects([{ type: 'cycles', value: 40 }, { type: 'removeCard' }, { type: 'upgradeRandomCard' }], c.snapshot().deckContents[0].id);
     const snap = c.snapshot();
     expect(snap.cycles).toBe(40);
     expect(snap.deckSize).toBe(deck - 1);
@@ -92,7 +95,7 @@ describe('events', () => {
   test('purging never shrinks the deck below the minimum size', () => {
     const c = new CombatSystem({ seed: 'purge' });
     c.selectModule('ext4');
-    for (let i = 0; i < 20; i += 1) c.applyEventEffects([{ type: 'removeRandomCard' }]);
+    for (let i = 0; i < 20; i += 1) c.applyEventEffects([{ type: 'removeCard' }], c.snapshot().deckContents[0].id);
     expect(c.snapshot().deckSize).toBeGreaterThanOrEqual(6);
   });
 

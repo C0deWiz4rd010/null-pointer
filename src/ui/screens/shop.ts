@@ -1,16 +1,14 @@
 import type { CombatSnapshot } from '../../game/combat/CombatSystem';
 import type { ShopItem } from '../../game/combat/state';
-import { cardDescription, rarityLabel } from '../../i18n/content';
+import { rarityLabel } from '../../i18n/content';
 import { t } from '../../i18n';
-import { buildCard, buildRelicCard, describe, pickCard } from '../components/cards';
+import { buildCard, buildRelicCard, describe } from '../components/cards';
 import { figure, icon, withKeys } from '../art/pictures';
 import { h } from '../dom';
 import type { KeyMap, Screen } from './types';
 
 export interface ShopActions {
   buy: (index: number) => void;
-  removeCard: (cardId: string) => void;
-  cancelRemove: () => void;
   leave: () => void;
 }
 
@@ -30,24 +28,13 @@ function serviceItem(item: Extract<ShopItem, { kind: 'remove' | 'heal' }>, index
     h('div', { class: 'draft-desc' }, ...describe(text)));
 }
 
-export function buildShopScreen(snap: CombatSnapshot, removeIndex: number | null, actions: ShopActions): Screen {
-  const picking = removeIndex !== null;
-
+export function buildShopScreen(snap: CombatSnapshot, actions: ShopActions): Screen {
   const header = h('header', { class: 'shop-header' },
     figure('prop-shop', 'place'),
     h('div', null,
       h('div', { class: 'outcome-tag', text: t('shop.tag') }),
       h('h2', { class: 'outcome-title', id: 'screen-title', text: t('shop.cycles', { n: snap.cycles }) }),
-      h('p', { class: `outcome-subtitle${picking ? '' : ' key-line'}` }, ...withKeys(picking ? t('shop.pickPurge') : t('shop.hint')))));
-
-  if (picking) {
-    const el = h('div', { class: 'outcome-screen shop-screen' },
-      header,
-      h('div', { class: 'shop-remove-list' },
-        ...snap.deckContents.map((card) => pickCard(card, t('shop.purgeAria', { name: card.name, desc: cardDescription(card) }), () => actions.removeCard(card.id)))),
-      h('button', { class: 'action-button', type: 'button', on: { click: actions.cancelRemove } }, ...withKeys(t('common.cancel'))));
-    return { el, keys: { escape: actions.cancelRemove, l: actions.cancelRemove } };
-  }
+      h('p', { class: 'outcome-subtitle key-line' }, ...withKeys(t('shop.hint')))));
 
   const items = snap.shopStock.map((item, idx) => {
     const affordable = snap.cycles >= item.price;

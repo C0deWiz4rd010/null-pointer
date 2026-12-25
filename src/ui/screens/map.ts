@@ -48,7 +48,7 @@ export function buildMapScreen(snap: CombatSnapshot, choose: (index: number) => 
   });
 
   const el = h('div', { class: 'outcome-screen map-screen' },
-    h('div', { class: 'outcome-tag', text: t('map.header', { act: act + 1, floor: actFloor + 1, total: FLOORS_PER_ACT, cycles: snap.cycles }) }),
+    h('div', { class: 'outcome-tag', text: t('map.header', { act: act + 1, floor: actFloor + 1, total: FLOORS_PER_ACT }) }),
     h('h2', { class: 'outcome-title', id: 'screen-title', text: t('map.title') }),
     h('p', { class: 'outcome-subtitle key-line' }, ...withKeys(t('map.subtitle'))),
     h('p', { class: 'sr-only', text: `${t('map.boss')}: ${getEnemyInfo(boss.enemyId ?? '').name}.` }),

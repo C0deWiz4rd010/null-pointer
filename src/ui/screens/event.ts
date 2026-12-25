@@ -5,23 +5,26 @@ import { figure, withKeys } from '../art/pictures';
 import { h } from '../dom';
 import { CHOICE_KEYS, type KeyMap, type Screen } from './types';
 
-export function buildEventScreen(event: GameEvent, cycles: number, choose: (index: number) => void): Screen {
+/** `open`: which choices can be taken right now. */
+export function buildEventScreen(event: GameEvent, open: readonly boolean[], choose: (index: number) => void): Screen {
   const text = eventText(event);
   const choices = event.choices.map((choice, idx) => {
-    const affordable = choice.requiresCycles === undefined || cycles >= choice.requiresCycles;
+    const affordable = open[idx];
+    const lack = t(choice.requiresCycles ? 'event.notEnough' : 'event.noCard');
     const label = text.choices[idx]?.label ?? choice.label;
     const sub = text.choices[idx]?.sub ?? choice.sub;
     return h('button', {
       class: `event-choice${affordable ? '' : ' unaffordable'}`,
       type: 'button',
       disabled: !affordable,
-      aria: { label: `${choice.key}: ${label}. ${sub}${affordable ? '' : ` ${t('event.notEnough')}`}`, keyshortcuts: choice.key },
+      aria: { label: `${choice.key}: ${label}. ${sub}${affordable ? '' : ` ${lack}`}`, keyshortcuts: choice.key },
       on: { click: () => choose(idx) },
     },
       h('div', { class: 'event-choice-key', text: choice.key, aria: { hidden: true } }),
       h('div', null,
         h('div', { class: 'event-choice-label', text: label }),
-        h('div', { class: 'event-choice-sub', text: sub })));
+        h('div', { class: 'event-choice-sub', text: sub }),
+        !affordable && h('div', { class: 'event-choice-lack', text: lack })));
   });
 
   const el = h('div', { class: 'outcome-screen event-screen' },
@@ -31,7 +34,7 @@ export function buildEventScreen(event: GameEvent, cycles: number, choose: (inde
       h('h2', { class: 'event-title', id: 'screen-title', text: event.title }),
       h('div', { class: 'event-body', text: text.body }),
       h('div', { class: 'event-choices' }, ...choices)),
-    h('p', { class: 'outcome-subtitle' }, ...withKeys(t('event.footer', { cycles }))),
+    h('p', { class: 'outcome-subtitle' }, ...withKeys(t('event.footer'))),
   );
 
   const keys: KeyMap = {};
