@@ -188,7 +188,7 @@ export const en = {
   'deck.title': '{n} cards in memory',
   'deck.close': 'Close [D / Esc]',
   'help.title': 'Keyboard',
-  'help.note': 'On touch screens the first tap on a hex shows what would happen there, the second one does it. Attacks start with one tap on the enemy; their damage is on the card. Where it differs between enemies, the first tap shows it. Press and hold a highlighted word for its explanation.',
+  'help.note': 'Cards can also be pulled out of the hand and dropped on the board. On touch screens the first tap on a hex shows what would happen there, the second one does it. Attacks start with one tap on the enemy; their damage is on the card. Where it differs between enemies, the first tap shows it. Press and hold a highlighted word for its explanation.',
   'confirm.newRunTitle': 'Abandon saved run?',
   'confirm.newRunBody': 'You have a saved run on floor {floor}. Starting a new run deletes it.',
   'confirm.newRunYes': 'Start new run',

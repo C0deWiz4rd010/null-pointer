@@ -156,7 +156,7 @@ describe('tweening', () => {
 describe('pictures', () => {
   test('every module, enemy, place and tile has a rendered picture', () => {
     const enemies = [...ENEMIES, ...MINIONS].map((e) => e.id);
-    const places = ['prop-shop', 'prop-rest', 'prop-event', 'prop-victory', 'board'];
+    const places = ['prop-shop', 'prop-rest', 'prop-event', 'prop-victory', 'board-userland', 'board-heap', 'board-ring0'];
     const tiles = ['0', '0x0D', '0x0A', '0x80', '0x00', '0xFF', '0x7F'].map((t) => `tile-${t}`);
     expect([...MODULES.map((m) => m.id), ...enemies, ...places, ...tiles].filter((id) => !artUrl(id))).toEqual([]);
   });

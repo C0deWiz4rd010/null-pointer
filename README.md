@@ -41,7 +41,7 @@ shows it: red striped hexes will be hit, a dashed line means that enemy follows 
 
 | Key | Action |
 |-----|--------|
-| `1`–`6` | Play or select a card (also picks modules, rewards and shop items) |
+| `1`–`9`, `0` | Play or select a card (also picks modules, rewards and shop items) |
 | `←` `↑` `↓` `→`, `Enter` | Move over the board; step there or play the selected card |
 | `U` / `Ctrl+Z` | Undo the last card or step |
 | `Q` | Module ability |
@@ -55,7 +55,7 @@ shows it: red striped hexes will be hit, a dashed line means that enemy follows 
 | `←` `→` | Change ascension on the module screen |
 | `M` / `O` / `?` | Mute / settings / help |
 
-Everything also works with mouse, touch (long-press a highlighted word for its explanation) and screen readers.
+Cards can be clicked or pulled onto the board. Everything also works with mouse, touch (long-press a highlighted word for its explanation) and screen readers.
 Six short lessons teach the rules by playing: small fights with one task each, from the start screen or the settings.
 The bestiary (`B`) lists every enemy you have met.
 

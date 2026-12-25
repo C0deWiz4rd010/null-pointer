@@ -22,7 +22,7 @@ interface Np {
   };
 }
 declare global {
-  interface Window { __np: Np; show: (state: string) => void; relics: Array<{ tier: string }>; events: Array<{ id: string }>; library: Array<{ id: string; module?: string }> }
+  interface Window { __np: Np; __npData: { RELIC_LIBRARY: Window['relics']; GAME_EVENTS: Window['events']; CARD_LIBRARY: Window['library'] }; show: (state: string) => void; relics: Array<{ tier: string }>; events: Array<{ id: string }>; library: Array<{ id: string; module?: string }> }
 }
 
 /** Starts a run and opens screens between two fights without playing up to them. */
@@ -32,11 +32,10 @@ async function begin(page: Page, lang = 'en'): Promise<void> {
   await expect(page.locator('.module-card')).toHaveCount(5);
   await page.keyboard.press('1');
   await expect(page.locator('.hand-grid .card')).toHaveCount(5);
-  await page.evaluate(async () => {
-    const load = (path: string) => import(/* @vite-ignore */ new URL(path, location.href).pathname);
-    window.relics = (await load('src/game/data/relics.ts')).RELIC_LIBRARY;
-    window.events = (await load('src/game/data/events.ts')).GAME_EVENTS;
-    window.library = (await load('src/game/cards/CardLibrary.ts')).CARD_LIBRARY;
+  await page.evaluate(() => {
+    window.relics = window.__npData.RELIC_LIBRARY;
+    window.events = window.__npData.GAME_EVENTS;
+    window.library = window.__npData.CARD_LIBRARY;
     window.show = (state) => { window.__np.appState = state; window.__np.screenId = ''; window.__np.render(); };
   });
 }
@@ -105,6 +104,19 @@ test('a double click takes one part of a boss reward, not a card nobody has seen
   await page.mouse.dblclick(relic!.x + relic!.width * 0.25, relic!.y + relic!.height / 2, { delay: 20 });
   await expect(page.locator('.draft-screen .draft-option')).toHaveCount(2);
   expect(await page.evaluate(() => window.__np.combat.snapshot().deckContents.length)).toBe(10);
+});
+
+test('a double click is one even if its second half comes late', async ({ page }) => {
+  await begin(page);
+  await showBossReward(page);
+  await page.locator('.relic-card').nth(1).click();
+  await expect(page.locator('.draft-screen .draft-option')).toHaveCount(2);
+  await page.waitForTimeout(500);
+  const click = (detail: number) => page.locator('.draft-screen .draft-card').first().evaluate((el, n) => { el.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: n })); }, detail);
+  await click(2);
+  await expect(page.locator('.draft-screen .draft-option')).toHaveCount(2);
+  await click(1);
+  await expect(page.locator('.draft-screen')).toHaveCount(0);
 });
 
 test('the cards of a boss can be drawn again once the relics are settled', async ({ page }) => {

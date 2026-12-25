@@ -186,7 +186,7 @@ export const de: Record<I18nKey, string> = {
   'deck.title': '{n} Karten im Speicher',
   'deck.close': 'Schließen [D / Esc]',
   'help.title': 'Tastatur',
-  'help.note': 'Auf Touchscreens zeigt der erste Tipp auf ein Feld, was dort passieren würde, der zweite führt es aus. Angriffe gehen mit einem Tipp auf den Gegner los; ihr Schaden steht auf der Karte. Trifft es die Gegner verschieden hart, zeigt der erste Tipp den Schaden. Halte ein hervorgehobenes Wort gedrückt, um es erklärt zu bekommen.',
+  'help.note': 'Karten lassen sich auch aus der Hand auf das Brett ziehen. Auf Touchscreens zeigt der erste Tipp auf ein Feld, was dort passieren würde, der zweite führt es aus. Angriffe gehen mit einem Tipp auf den Gegner los; ihr Schaden steht auf der Karte. Trifft es die Gegner verschieden hart, zeigt der erste Tipp den Schaden. Halte ein hervorgehobenes Wort gedrückt, um es erklärt zu bekommen.',
   'confirm.newRunTitle': 'Gespeicherten Run aufgeben?',
   'confirm.newRunBody': 'Du hast einen gespeicherten Run auf Etage {floor}. Ein neuer Run löscht ihn.',
   'confirm.newRunYes': 'Neuen Run starten',

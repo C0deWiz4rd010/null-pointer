@@ -16,7 +16,11 @@ if (!root) {
 }
 
 const app = new NullPointerApp(root);
-if (import.meta.env.DEV) (window as unknown as { __np: NullPointerApp }).__np = app; // dev-only debug hook
+// For the browser tests only: the game that players get has no such door (see playwright.config.ts).
+if (import.meta.env.DEV || import.meta.env.MODE === 'e2e') {
+  void Promise.all([import('./game/data/relics'), import('./game/data/events'), import('./game/cards/CardLibrary')])
+    .then((data) => Object.assign(window, { __np: app, __npData: Object.assign({}, ...data) }));
+}
 Promise.resolve(app.mount()).catch((err: unknown) => {
   console.error('NULL_POINTER failed to start', err);
   root.textContent = 'FATAL: failed to start NULL_POINTER. See console.';
