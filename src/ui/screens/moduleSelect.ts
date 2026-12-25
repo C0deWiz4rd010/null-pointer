@@ -22,6 +22,10 @@ export interface ModuleSelectView {
   /** Seed from a shared challenge link, shown as a banner. */
   challengeSeed?: string;
   challengeOutdated?: boolean;
+  /** The browser can install the game now. */
+  installable?: boolean;
+  /** A newer version waits for a restart. */
+  updated?: boolean;
 }
 
 export interface ModuleSelectActions {
@@ -36,6 +40,8 @@ export interface ModuleSelectActions {
   openSettings: () => void;
   openBestiary: () => void;
   playLessons: () => void;
+  install: () => void;
+  update: () => void;
 }
 
 /** What a click on a module does: choose it, and once it is chosen buy it or set off with it. */
@@ -162,6 +168,7 @@ export function buildModuleSelect(view: ModuleSelectView, actions: ModuleSelectA
       h('h2', { class: 'module-select-title', id: 'module-select-title', text: t('ms.title') }),
       h('div', { class: 'bounty-line', dataset: { tipTitle: t('ms.bountyTipTitle'), tip: t('ms.bountyTip') }, tabIndex: 0, text: t('ms.bounty', { bounty: meta.bounty, runs: meta.totals.runs, wins: meta.totals.wins }) })),
     view.challengeSeed && h('div', { class: 'challenge-banner', role: 'status', text: t('ms.challenge', { seed: view.challengeSeed }) + (view.challengeOutdated ? ` ${t('ms.challengeOld')}` : '') }),
+    view.updated && h('button', { class: 'action-button load-update', type: 'button', on: { click: actions.update } }, icon('install'), t('ms.update')),
     savedRun && h('button', {
       class: 'action-button primary continue-run',
       type: 'button',
@@ -176,7 +183,8 @@ export function buildModuleSelect(view: ModuleSelectView, actions: ModuleSelectA
     h('div', { class: 'module-select-footer' },
       h('button', { class: 'action-button', type: 'button', aria: { keyshortcuts: 'B' }, on: { click: actions.openBestiary } }, icon('boss'), ...withKeys(t('ms.bestiary'))),
       h('button', { class: 'action-button', type: 'button', on: { click: actions.playLessons } }, icon('help'), t('ms.lessons')),
-      h('button', { class: 'action-button', type: 'button', on: { click: actions.openSettings } }, icon('settings'), ...withKeys(t('ms.settings')))),
+      h('button', { class: 'action-button', type: 'button', on: { click: actions.openSettings } }, icon('settings'), ...withKeys(t('ms.settings'))),
+      view.installable && h('button', { class: 'action-button install-app', type: 'button', on: { click: actions.install } }, icon('install'), t('ms.install'))),
     records(meta),
   );
 

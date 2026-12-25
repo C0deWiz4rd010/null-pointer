@@ -104,6 +104,58 @@ test('a card goes back into the hand over the hand and with Escape, and the next
   await expect.poll(async () => (await state(page)).hand).toEqual(['mov', 'xchg']);
 });
 
+test('let go where it was taken, outside the window or on an enemy out of reach, a card stays in the hand', async ({ page }) => {
+  await begin(page);
+  await page.evaluate(() => {
+    const now = window.np.combat.capture();
+    now.combat.enemies.push({ ...now.combat.enemies[0], uid: 'far', position: { q: -1, r: -1 } } as never);
+    window.np.combat.load(now);
+    window.np.render();
+  });
+  const start = await state(page);
+  const card = page.locator('.hand-grid [data-card-uid="clc"]');
+  const pull = async (from: { x: number; y: number }, ...way: Array<{ x: number; y: number }>) => {
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    for (const p of way) await page.mouse.move(p.x, p.y, { steps: 6 });
+    await expect(page.locator('.held-card')).toHaveCount(1);
+    await page.mouse.up();
+    await expect(page.locator('.held-card')).toHaveCount(0);
+    await page.mouse.move(5, 300);
+    await page.waitForTimeout(250);
+    expect(await state(page)).toEqual(start);
+    await expect(page.locator('.is-away')).toHaveCount(0);
+  };
+  await card.hover();
+  await page.waitForTimeout(300);
+  const box = (await card.boundingBox())!;
+  const top = { x: box.x + box.width / 2, y: box.y + 22 };
+  await pull(top, { x: top.x, y: top.y - 90 }, top);
+  await pull(await grip(page, 'clc'), { x: 200, y: 200 }, { x: -40, y: 200 });
+  await pull(await grip(page, 'mov'), await hexAt(page, { q: -1, r: -1 }));
+});
+
+test('a held card without a target does not offer a step, and the right button puts it back', async ({ page }, info) => {
+  await begin(page);
+  const start = await state(page);
+  const from = await grip(page, 'clc');
+  const free = await hexAt(page, { q: 1, r: 1 });
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(free.x, free.y, { steps: 8 });
+  await expect(page.locator('.held-card')).toHaveCount(1);
+  await page.waitForTimeout(200);
+  await expect(page.locator('.tooltip')).toBeHidden();
+  if (info.project.name === 'desktop') {
+    await page.mouse.down({ button: 'right' });
+    await page.mouse.up({ button: 'right' });
+  } else await page.keyboard.press('Escape');
+  await expect(page.locator('.held-card')).toHaveCount(0);
+  await expect(page.locator('.is-away')).toHaveCount(0);
+  await page.mouse.up();
+  expect(await state(page)).toEqual(start);
+});
+
 test('a finger that moves up pulls the card, one that moves sideways scrolls the hand', async ({ page }, info) => {
   test.skip(info.project.name !== 'mobile', 'fingers only');
   await begin(page);
@@ -122,11 +174,13 @@ test('a finger that moves up pulls the card, one that moves sideways scrolls the
 });
 
 test('every act is played on a board of its own', async ({ page }) => {
-  const boards: string[] = [];
-  page.on('request', (request) => { const name = /board-[a-z0-9]+/.exec(request.url())?.[0]; if (name && !boards.includes(name)) boards.push(name); });
+  const shown = () => page.evaluate(() => {
+    const { shownAct, board } = window.np.renderer as unknown as { shownAct: number; board: { texture: { baseTexture: { textureCacheIds: string[] } } } };
+    return { act: shownAct, picture: /board-[a-z0-9]+/.exec(board.texture.baseTexture.textureCacheIds.join(' '))?.[0] };
+  });
   await begin(page);
-  await expect.poll(() => boards).toEqual(['board-userland']);
-  for (const [act, name] of [[1, 'board-heap'], [2, 'board-ring0']] as const) {
+  await expect.poll(shown).toEqual({ act: 0, picture: 'board-userland' });
+  for (const [act, name] of [[1, 'board-heap'], [2, 'board-ring0'], [0, 'board-userland']] as const) {
     await page.evaluate((wanted) => {
       const combat = window.np.combat as unknown as { capture: () => { run: { plan: Array<{ act: number }>; floorIndex: number } }; load: (s: unknown) => void };
       const now = combat.capture();
@@ -134,6 +188,17 @@ test('every act is played on a board of its own', async ({ page }) => {
       combat.load(now);
       window.np.render();
     }, act);
-    await expect.poll(() => boards).toContain(name);
+    await expect.poll(shown).toEqual({ act, picture: name });
   }
+});
+
+test('a board that could not be loaded is asked for again', async ({ page }) => {
+  let broken = true;
+  let asked = 0;
+  await page.route(/board-userland/, (route) => { asked += 1; return broken ? route.abort() : route.continue(); });
+  await begin(page);
+  await expect.poll(() => asked).toBeGreaterThan(0);
+  broken = false;
+  const before = asked;
+  await expect.poll(async () => { await page.evaluate(() => window.np.render()); return asked; }).toBeGreaterThan(before);
 });

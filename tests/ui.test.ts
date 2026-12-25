@@ -326,7 +326,7 @@ describe('screens', () => {
   const noop = () => undefined;
 
   test('module select lists every module, locks the paid ones and binds number keys', () => {
-    const actions = { pick: vi.fn(), continueRun: vi.fn(), changeAscension: vi.fn(), setSeed: vi.fn(), useDailySeed: vi.fn(), openSettings: noop, choose: vi.fn(), openBestiary: vi.fn(), playLessons: noop };
+    const actions = { pick: vi.fn(), continueRun: vi.fn(), changeAscension: vi.fn(), setSeed: vi.fn(), useDailySeed: vi.fn(), openSettings: noop, choose: vi.fn(), openBestiary: vi.fn(), playLessons: noop, install: noop, update: noop };
     const view = { meta: defaultMeta(), savedRun: null, ascension: 0, seedText: '', today: '2026-10-16', chosen: 'netfilter' };
     const screen = buildModuleSelect(view, actions);
     expect(screen.el.querySelectorAll('.module-card')).toHaveLength(5);
@@ -347,7 +347,7 @@ describe('screens', () => {
 
   test('the stage shows the chosen module with its whole starting deck, and never sells what the player cannot pay', () => {
     for (const mod of MODULES) {
-      const { el } = buildModuleSelect({ meta: defaultMeta(), savedRun: null, ascension: 0, seedText: '', today: '2026-10-16', chosen: mod.id }, { pick: noop, continueRun: noop, changeAscension: noop, setSeed: noop, useDailySeed: noop, openSettings: noop, choose: noop, openBestiary: noop, playLessons: noop });
+      const { el } = buildModuleSelect({ meta: defaultMeta(), savedRun: null, ascension: 0, seedText: '', today: '2026-10-16', chosen: mod.id }, { pick: noop, continueRun: noop, changeAscension: noop, setSeed: noop, useDailySeed: noop, openSettings: noop, choose: noop, openBestiary: noop, playLessons: noop, install: noop, update: noop });
       expect(el.querySelector('.module-name')?.textContent).toBe(mod.name);
       const copies = [...el.querySelectorAll('.deck-slip')].map((slip) => Number(/×(\d+)$/.exec(slip.textContent ?? '')?.[1] ?? 1));
       expect(copies.reduce((a, b) => a + b, 0), mod.id).toBe(startingDeckForModule(mod.id).length);
@@ -358,7 +358,7 @@ describe('screens', () => {
 
   test('achievements say in words whether they are done', () => {
     const view = { meta: { ...defaultMeta(), achievements: ['first_boot'] }, savedRun: null, ascension: 0, seedText: '', today: '2026-10-16', chosen: 'netfilter' };
-    const { el } = buildModuleSelect(view, { pick: noop, continueRun: noop, changeAscension: noop, setSeed: noop, useDailySeed: noop, openSettings: noop, choose: noop, openBestiary: noop, playLessons: noop });
+    const { el } = buildModuleSelect(view, { pick: noop, continueRun: noop, changeAscension: noop, setSeed: noop, useDailySeed: noop, openSettings: noop, choose: noop, openBestiary: noop, playLessons: noop, install: noop, update: noop });
     const rows = [...el.querySelectorAll('.records-col:first-child .record-row')].map((r) => r.textContent);
     expect(rows[0]).toContain('done: ');
     expect(rows[1]).toContain('open: ');
@@ -367,7 +367,7 @@ describe('screens', () => {
   test('recent runs count the floors their version had', () => {
     const record = { at: 0, moduleId: 'ext4', ascension: 0, seed: 's', cycles: 0 };
     const history = [{ ...record, won: true, floors: 15, of: 15 }, { ...record, won: true, floors: 12 }];
-    const { el } = buildModuleSelect({ meta: { ...defaultMeta(), history }, savedRun: null, ascension: 0, seedText: '', today: '2026-10-16', chosen: 'netfilter' }, { pick: noop, continueRun: noop, changeAscension: noop, setSeed: noop, useDailySeed: noop, openSettings: noop, choose: noop, openBestiary: noop, playLessons: noop });
+    const { el } = buildModuleSelect({ meta: { ...defaultMeta(), history }, savedRun: null, ascension: 0, seedText: '', today: '2026-10-16', chosen: 'netfilter' }, { pick: noop, continueRun: noop, changeAscension: noop, setSeed: noop, useDailySeed: noop, openSettings: noop, choose: noop, openBestiary: noop, playLessons: noop, install: noop, update: noop });
     const rows = [...el.querySelectorAll('.records-col:last-child .record-row')].map((r) => r.textContent);
     expect(rows[0]).toContain('floor 15/15');
     expect(rows[1]).toContain('floor 12/12');
@@ -378,7 +378,7 @@ describe('screens', () => {
     const saved = c.serializeRun();
     const screen = buildModuleSelect(
       { meta: defaultMeta(), savedRun: saved, ascension: 0, seedText: '', today: '2026-10-16', chosen: 'netfilter' },
-      { pick: noop, continueRun: noop, changeAscension: noop, setSeed: noop, useDailySeed: noop, openSettings: noop, choose: noop, openBestiary: noop, playLessons: noop },
+      { pick: noop, continueRun: noop, changeAscension: noop, setSeed: noop, useDailySeed: noop, openSettings: noop, choose: noop, openBestiary: noop, playLessons: noop, install: noop, update: noop },
     );
     expect(screen.el.querySelector('.continue-run')).not.toBeNull();
     expect('c' in screen.keys).toBe(true);
@@ -388,7 +388,7 @@ describe('screens', () => {
     const evil = '<script>window.hacked=1</script>';
     const screen = buildModuleSelect(
       { meta: defaultMeta(), savedRun: null, ascension: 0, seedText: evil, today: '2026-10-16', chosen: 'netfilter' },
-      { pick: noop, continueRun: noop, changeAscension: noop, setSeed: noop, useDailySeed: noop, openSettings: noop, choose: noop, openBestiary: noop, playLessons: noop },
+      { pick: noop, continueRun: noop, changeAscension: noop, setSeed: noop, useDailySeed: noop, openSettings: noop, choose: noop, openBestiary: noop, playLessons: noop, install: noop, update: noop },
     );
     expect(screen.el.querySelector('script')).toBeNull();
     expect((screen.el.querySelector('.seed-input') as HTMLInputElement).value).toBe(evil);

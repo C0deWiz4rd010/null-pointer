@@ -14,7 +14,7 @@
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
     "test:e2e": "playwright test",
-    "pictures": "playwright test e2e/pictures.spec.ts --update-snapshots",
+    "pictures": "playwright test e2e/pictures.spec.ts --update-snapshots=all",
     "budget": "node scripts/budget.mjs",
     "check": "node scripts/check.mjs",
     "bot": "vite-node tools/bot-report.ts",

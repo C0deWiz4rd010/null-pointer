@@ -25,7 +25,9 @@ export class PixiRenderer {
 
   private readonly world = new Container();
   private readonly board = new Sprite();
-  /** The act whose board is wanted, and the one whose board is there. */
+  private attached = false;
+  /** The act whose board is wanted, the one that is loading or there, and the one that is shown. */
+  private wantedAct = 0;
   private act: number | null = null;
   private shownAct: number | null = null;
   private readonly vignette = new Sprite();
@@ -94,7 +96,14 @@ export class PixiRenderer {
       this.relayout();
     });
     this.board.anchor.set(0.5, FRAME.board.anchorY);
-    void this.showBoard(this.snapshot?.act ?? 0);
+    this.attached = true;
+    void this.showBoard(this.wantedAct);
+  }
+
+  /** Loads the board of an act (from 0) before its first fight opens. */
+  prepareBoard(act: number): void {
+    this.wantedAct = act;
+    if (this.attached) void this.showBoard(act);
   }
 
   /** Every act is played on a board of its own. The old one stays until the new one is there. */
@@ -102,7 +111,15 @@ export class PixiRenderer {
     if (act === this.act) return;
     this.act = act;
     const picture = await loadBoard(act);
-    if (this.act !== act || !picture) return;
+    if (this.act !== act) {
+      if (this.shownAct !== act) dropBoard(act);
+      return;
+    }
+    if (!picture) {
+      // Asked for again later, but not with every step.
+      setTimeout(() => { if (this.act === act) this.act = null; }, 3000);
+      return;
+    }
     const old = this.shownAct;
     this.shownAct = act;
     this.board.texture = picture;
@@ -322,7 +339,8 @@ export class PixiRenderer {
     this.snapshot = snapshot;
     this.validTargets = validTargetHexes;
     if (this.width === 0) return;
-    if (this.act !== null) void this.showBoard(snapshot.act);
+    // While another screen covers the board, the next one may already be on its way.
+    if (this.active) this.prepareBoard(snapshot.act);
     this.syncTiles();
     this.figures.sync(snapshot, this.layout, validTargetHexes);
     this.events.sync(snapshot, this.layout);

@@ -119,6 +119,18 @@ test('a double click is one even if its second half comes late', async ({ page }
   await expect(page.locator('.draft-screen')).toHaveCount(0);
 });
 
+test('a double click on a button never reaches the next screen', async ({ page }) => {
+  await begin(page);
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await showBossReward(page);
+  await page.keyboard.press('s'); // the relics
+  await expect(page.locator('.draft-option')).not.toHaveCount(0);
+  await page.waitForTimeout(400);
+  await page.locator('.draft-skip').dblclick({ delay: 20 });
+  await page.waitForTimeout(400);
+  await expect(page.locator('.map-screen')).toBeVisible();
+});
+
 test('the cards of a boss can be drawn again once the relics are settled', async ({ page }) => {
   await begin(page);
   await page.evaluate(() => window.__np.combat.addCycles(100));

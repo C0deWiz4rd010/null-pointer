@@ -3,8 +3,8 @@ import { readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import type { Plugin } from 'vite';
 
-/** Files that must never be precached (the worker itself, source maps). */
-const EXCLUDED = /(^|\/)sw\.js$|\.map$/;
+/** Files that must never be precached: the worker itself, source maps and the pictures for the install dialog. */
+const EXCLUDED = /(^|\/)sw\.js$|\.map$|^screens\//;
 
 /**
  * Stable short id of a build, from file names and contents. Names alone are not enough: files from

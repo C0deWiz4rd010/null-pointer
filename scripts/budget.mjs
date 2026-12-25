@@ -24,7 +24,8 @@ const BUDGET = [
   // The boards of the acts; the larger icons in icons/ are only for installing the game.
   ['largest picture in the game', Math.max(...of('webp').map((f) => f.bytes.length)), 220],
   ['fonts', sum(of('woff2')), 220],
-  ['everything a player loads', sum(files.filter((f) => f.type !== 'woff')), 4000],
+  // screens/ is only shown by the browser before the game is installed.
+  ['everything a player loads', sum(files.filter((f) => f.type !== 'woff' && !/[\\/]screens[\\/]/.test(f.path))), 4000],
 ];
 
 let over = false;

@@ -6,13 +6,15 @@ export interface CardDragActions {
   lift: (uid: string) => boolean;
   /** The card is held above this point of the window; `overHand` means that letting go would put it back. */
   move: (clientX: number, clientY: number, overHand: boolean) => void;
+  /** True if the held card can be played on what lies under this point. */
+  aims: (clientX: number, clientY: number) => boolean;
   /** Let go above the board. */
   drop: (clientX: number, clientY: number) => void;
   /** Put back: over the hand, with Escape or because the browser took the pointer away. */
   cancel: () => void;
 }
 
-interface Press { id: number; uid: string; card: HTMLElement; x: number; y: number; touch: boolean }
+interface Press { id: number; uid: string; card: HTMLElement; x: number; y: number; touch: boolean; /** Where the card was, raised as it is under the mouse. */ home: DOMRect }
 
 /**
  * Lets the player pull a card out of the hand and drop it on the board. Clicks and taps stay as they are. A finger that
@@ -29,7 +31,7 @@ export class CardDrag {
       if (this.ghost || !e.isPrimary || e.button !== 0) return;
       const card = (e.target as Element).closest<HTMLButtonElement>('.hand-grid .card');
       const uid = card?.dataset.cardUid;
-      this.press = card && uid && !card.disabled ? { id: e.pointerId, uid, card, x: e.clientX, y: e.clientY, touch: e.pointerType === 'touch' } : null;
+      this.press = card && uid && !card.disabled ? { id: e.pointerId, uid, card, x: e.clientX, y: e.clientY, touch: e.pointerType === 'touch', home: card.getBoundingClientRect() } : null;
     });
     // On the document: the hand is built anew while a card is held.
     document.addEventListener('pointermove', (e) => { if (e.pointerId === this.press?.id) this.moved(e.clientX, e.clientY); });
@@ -41,6 +43,13 @@ export class CardDrag {
       e.preventDefault();
       e.stopImmediatePropagation();
       if (e.key === 'Escape') this.stop();
+    }, { capture: true });
+    // The right button cancels here as everywhere.
+    document.addEventListener('contextmenu', (e) => {
+      if (!this.ghost) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      this.stop();
     }, { capture: true });
     // The browser sends a click after the release if the pointer is still over the element it went down on.
     document.addEventListener('click', (e) => {
@@ -86,7 +95,7 @@ export class CardDrag {
       sheet.append(face);
       this.layer.append(sheet);
     }
-    const overHand = this.overHand(y);
+    const overHand = this.overHand(x, y);
     this.ghost.style.translate = `${x}px ${y}px`;
     this.ghost.classList.toggle('is-over-board', !overHand);
     this.actions.move(x, y, overHand);
@@ -94,7 +103,7 @@ export class CardDrag {
 
   private released(x: number, y: number): void {
     if (!this.ghost) { this.press = null; return; }
-    const back = this.overHand(y);
+    const back = this.overHand(x, y);
     this.end();
     this.swallow = true;
     setTimeout(() => { this.swallow = false; }, 0);
@@ -102,9 +111,15 @@ export class CardDrag {
     else this.actions.drop(x, y);
   }
 
-  /** The upper edge of the hand is the border: cards that stick out over it do not count. */
-  private overHand(y: number): boolean {
-    return y > this.hand.getBoundingClientRect().top + 24;
+  /**
+   * Letting go here puts the card back: over the hand, outside the window and where the card itself was. A raised card
+   * covers part of the board in low windows, so a target behind it counts as the target.
+   */
+  private overHand(x: number, y: number): boolean {
+    if (x < 0 || y < 0 || x >= window.innerWidth || y >= window.innerHeight) return true;
+    if (y > this.hand.getBoundingClientRect().top + 24) return true;
+    const home = this.press?.home;
+    return home !== undefined && x >= home.left && x <= home.right && y >= home.top && y <= home.bottom && !this.actions.aims(x, y);
   }
 
   private end(): void {

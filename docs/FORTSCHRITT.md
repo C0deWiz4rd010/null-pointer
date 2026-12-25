@@ -42,6 +42,7 @@ und welche Entscheidungen unterwegs gefallen sind.
 | W Modulkarten und Heap | erledigt |
 | X Belohnungen | erledigt |
 | Y Bühne und Einstieg | erledigt |
+| Z Abschluss | erledigt |
 
 ## A – Ausgangslage
 
@@ -333,9 +334,26 @@ Positions-Bot, 100 Läufe je Modul, vorher gegen nachher:
   Lektion lehrte eine Regel, die es nicht gibt (nicht gespielte Karten bleiben auf der Hand), das Bestiarium nannte bei Bossen zu
   niedrige Werte, die Zeitlupe lief in normalen Siegen nie, und mit großer Schrift verdeckte der Zettel auf Handys das Brett.
 
+## Z – Abschluss
+
+- Die Browser-Tests laufen jetzt gegen den echten Build statt gegen den Entwicklungsserver. Dazu gekommen sind: Spielen ohne Netz,
+  Kontraste, Tastaturbedienung, Speicher über viele Kämpfe und der Vergleich von sechs Bildschirmen je Gerät mit Vorlagen.
+- Größenlimit in der CI (`npm run budget`). Das ganze Spiel lädt rund 3 MB, davon 329 KB Skripte.
+- Karten lassen sich mit Maus oder Finger auf das Brett ziehen. Anklicken und Tasten gehen weiterhin.
+- Jeder Akt hat eine eigene Platine. Im Speicher liegt immer nur die aktuelle.
+- Gefunden durch die neuen Tests: Ein langsamer Doppelklick auf ein Boss-Relikt nahm die erste Karte gleich mit.
+- Drei Prüfer (Ziehen, Platinen, Prüfungen) meldeten 14 Punkte, alle bestätigt und behoben. Die wichtigsten: Eine zurückgelegte Karte wurde
+  manchmal doch gespielt, dem Startbildschirm fehlte sein Hintergrundbild, ein Doppelklick auf „Überspringen“ wählte gleich den
+  nächsten Weg, und der Bildvergleich war so großzügig, dass er eine falsche Platine durchließ.
+- Als App installierbar (PWA): Knopf auf dem Startbildschirm, auf iPhones eine Anleitung, Vorschaubilder im Installationsdialog
+  (`node scripts/install-pictures.mjs`) und ein Knopf, der eine neue Version lädt. Die Kennung der App war bisher die Wurzel der
+  Domain, also dieselbe wie bei jedem anderen Spiel dort. Auf echten Handys noch nicht ausprobiert.
+- Bewusst nicht umgesetzt: 150 Karten, Brett mit 37 Feldern, Blickrichtungen, geheimer Boss, Ascension 6–10, Verbrauchsgegenstände,
+  Skins, Wechsel auf eine neue Vite- oder PixiJS-Version.
+
 ## Offen für den Auftraggeber
 
-- Veröffentlichung: Online ist der Stand nach Q (25.12.2026). S, V, W, X, Y und alles Spätere liegt nur auf `develop`. Eine Versionsnummer wurde nicht vergeben.
+- Veröffentlichung: Online ist der Stand nach Q (25.12.2026). S, V, W, X, Y und Z liegen nur auf `develop`. Eine Versionsnummer wurde nicht vergeben.
 - Spielspaß (Tor 1) können nur Testspieler beurteilen.
 - Bildrate auf einem echten Mittelklasse-Handy.
 - Klang und Musik anhören.

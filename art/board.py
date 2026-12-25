@@ -13,6 +13,9 @@ THICK = 0.2
 TOP = THICK
 
 
+KIT_LOOKS = dict(LOOKS)
+
+
 def pad(top='face_mask', rim='gold', inner=True):
     """The body of every tile: a black carrier, a gold contact ring and the coloured face."""
     prism(hexagon(0.96), THICK - 0.05, (0, 0, 0), 'black', 0.03)
@@ -235,6 +238,7 @@ def sockets(low):
 
 
 def background(act):
+    LOOKS.update(KIT_LOOKS)  # the act before left its colours
     random.seed(act['seed'])
     for name, colour in act['looks'].items():
         _, metal, rough, coat, glow = LOOKS[name]

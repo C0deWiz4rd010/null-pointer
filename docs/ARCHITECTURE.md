@@ -73,6 +73,9 @@ machine. All other UI text and all game *content* (card/relic/event/module/enemy
   and wires events between them. Screens are built by functions that return `{ el, keys }`.
 - `appState.ts` is a validated state machine (`module-select → combat → draft → map → event|rest|shop → …`). Illegal
   transitions are refused. Help, settings and the deck viewer are *dialogs on top of* a state, never states themselves.
+- `src/pwa.ts` registers the service worker (`tools/pwa.ts` writes it) and keeps the browser's offer to install the game.
+- `cardDrag.ts` turns a mouse or finger into lift, move, drop and cancel; what a drop means is decided by the app. Moving
+  sideways with a finger scrolls the hand instead.
 - `keyboard.ts` is a pure `resolveKey(input, context)` function. The app only translates its result into actions.
 - `dom.ts` — `h(tag, props, ...children)`. All text goes through text nodes, never `innerHTML`.
 - `tooltip.ts`, `glossary.ts` — hover / focus / long-press tooltips and keyword highlighting inside card text.
@@ -92,7 +95,8 @@ PixiJS draws the hex board, entities, telegraphs and effects; HTML/CSS draws eve
 
 - A **retained scene graph**: tiles and entities are created once and updated (no per-frame rebuilds).
 - `Tiles.ts`, `Figures.ts` and `Effects.ts` draw one layer each; `PixiRenderer.ts` connects them to the snapshot. Sizes and
-  anchors of the rendered pictures live in `textures.ts`, colours in `theme.ts`.
+  anchors of the rendered pictures live in `textures.ts`, colours in `theme.ts`. Each act has a board picture of its own;
+  only the current one is in memory (`loadBoard`).
 - `hexGeometry.ts` and `tween.ts` are pure and unit-tested. The board leaves room for the panels around it (`Insets`).
 - Three effect levels (`full` / `low` / `off`, see `core/fx.ts`). `off` is also the default when the OS asks for
   reduced motion. `full` adds breathing figures, glowing plates and dust in the light.
@@ -136,13 +140,16 @@ navigations network-first (falling back to the cached shell), and everything els
 | Command | What it runs |
 |---------|--------------|
 | `npm test` | Vitest unit tests (rules, i18n, UI components with jsdom, PWA worker in a simulated scope, audio with a fake `AudioContext`, balance simulation). |
-| `npm run test:e2e` | Playwright smoke tests on desktop and mobile viewports (starts the dev server itself). |
+| `npm run test:e2e` | Playwright on desktop and mobile viewports against the production build (`vite build --mode e2e`, served by `vite preview`). Among them `offline.spec.ts` (plays without a network), `quality.spec.ts` (contrast, names, keyboard, no pile-up of nodes) and `pictures.spec.ts`. |
+| `npm run pictures` | Draws the comparison pictures in `e2e/pictures/` again. Look at them before committing. |
+| `npm run budget` | Fails if scripts, styles, pictures or fonts of `dist` outgrow the limits in `scripts/budget.mjs`. |
 | `npm run lint` / `npm run typecheck` | ESLint and `tsc -b`. |
 
 The balance test plays full runs with a greedy bot and asserts wide bounds (no module is hopeless, none is
 trivially safe). It is a guard rail, not a tuning tool: the bot plays worse than a human.
 
-In dev builds `window.__np` exposes the app for debugging and for the e2e tests. It does not exist in production.
+`window.__np` exposes the app for debugging and for the e2e tests. It exists in dev builds and in `--mode e2e`, not in the
+game that is published.
 
 ## Conventions
 

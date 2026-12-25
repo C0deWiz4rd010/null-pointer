@@ -190,7 +190,7 @@ describe('UI in German', () => {
     const noop = () => undefined;
     const screen = buildModuleSelect(
       { meta: defaultMeta(), savedRun: null, ascension: 0, seedText: '', today: '2026-10-16', challengeSeed: 'abc', chosen: 'netfilter' },
-      { pick: noop, continueRun: noop, changeAscension: noop, setSeed: noop, useDailySeed: noop, openSettings: noop, choose: noop, openBestiary: noop, playLessons: noop },
+      { pick: noop, continueRun: noop, changeAscension: noop, setSeed: noop, useDailySeed: noop, openSettings: noop, choose: noop, openBestiary: noop, playLessons: noop, install: noop, update: noop },
     );
     expect(screen.el.textContent).toContain('Wähle dein Modul');
     expect(screen.el.textContent).toContain('Paketfilter-Daemon');

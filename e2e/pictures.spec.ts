@@ -16,7 +16,7 @@ async function compare(page: Page, name: string): Promise<void> {
     (document.activeElement as HTMLElement | null)?.blur();
   });
   await page.mouse.move(0, 0);
-  await expect(page).toHaveScreenshot(`${name}.png`, { maxDiffPixelRatio: 0.03, threshold: 0.25, animations: 'disabled', timeout: 40_000 });
+  await expect(page).toHaveScreenshot(`${name}.png`, { maxDiffPixelRatio: 0.01, threshold: 0.1, animations: 'disabled', timeout: 40_000 });
 }
 
 test('the screens look like their pictures', async ({ page }) => {
