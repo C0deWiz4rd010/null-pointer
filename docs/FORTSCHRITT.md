@@ -6,7 +6,8 @@ und welche Entscheidungen unterwegs gefallen sind.
 ## Rahmen (vom Auftraggeber entschieden, 2026-12-24)
 
 - Ohne Stopps durcharbeiten; Entscheidungen an I, J und L trifft der Bearbeiter und hält sie hier fest.
-- Nach jedem Schritt `develop` pushen. `main`, Tags und Releases nur auf ausdrückliche Ansage (ein Push nach `main` veröffentlicht das Spiel).
+- Nach jedem Schritt `develop` pushen. Seit dem 25.12.2026 kommt jeder Stand, dessen Prüfungen auf GitHub grün sind, sofort nach `main` und ist damit
+  online. Tags und Versionsnummern nur auf ausdrückliche Ansage.
 - Die Tabelle „Vorgaben, die ich so annehme“ gilt komplett.
 - Blender 4.5 für Brett-Kacheln, Symbole als SVG statt Aseprite.
 - Gitflow: `main` ist der Produktions-Branch (kein eigener Branch `master`), Features unter `feature/<buchstabe>-<name>`.
