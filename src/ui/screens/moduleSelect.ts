@@ -102,7 +102,7 @@ function records(meta: MetaState): HTMLElement {
   const history = h('div', { class: 'records-col' },
     h('h4', { text: t('ms.recentRuns') }),
     meta.history.length === 0 && h('div', { class: 'record-row', text: t('ms.noRuns') }),
-    ...meta.history.slice(0, 6).map((r) => h('div', { class: `record-row${r.won ? ' done' : ''}`, text: t('ms.runRow', { result: r.won ? t('ms.win') : t('ms.loss'), module: r.moduleId, asc: r.ascension, floors: r.floors, max: 12, seed: r.seed }) })));
+    ...meta.history.slice(0, 6).map((r) => h('div', { class: `record-row${r.won ? ' done' : ''}`, text: t('ms.runRow', { result: r.won ? t('ms.win') : t('ms.loss'), module: r.moduleId, asc: r.ascension, floors: r.floors, max: r.of ?? 12, seed: r.seed }) })));
   return h('div', { class: 'records' }, achievements, history);
 }
 

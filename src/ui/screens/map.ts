@@ -44,13 +44,14 @@ export function buildMapScreen(snap: CombatSnapshot, choose: (index: number) => 
       h('h3', { class: 'map-node-title', text: title }),
       h('div', { class: 'map-node-sub', text: detail }),
       h('div', { class: 'map-node-reward', text: reward }),
-      next.length > 0 && h('div', { class: 'map-node-then' }, h('span', { text: t('map.thenShort') }), ...next.map((type) => h('span', { class: `then ${type}`, dataset: { tipTitle: nameOf(type) } }, icon(type)))));
+      next.length > 0 && h('div', { class: 'map-node-then' }, h('span', { text: t('map.thenShort') }), ...next.map((type) => h('span', { class: `then ${type}`, dataset: { tipTitle: nameOf(type), tip: t(`map.${type}Sub` as I18nKey) } }, icon(type)))));
   });
 
   const el = h('div', { class: 'outcome-screen map-screen' },
     h('div', { class: 'outcome-tag', text: t('map.header', { act: act + 1, floor: actFloor + 1, total: FLOORS_PER_ACT, cycles: snap.cycles }) }),
     h('h2', { class: 'outcome-title', id: 'screen-title', text: t('map.title') }),
-    h('p', { class: 'outcome-subtitle key-line' }, ...withKeys(t('map.subtitle')), h('span', { class: 'sr-only', text: ` ${t('map.boss')}: ${getEnemyInfo(boss.enemyId ?? '').name}.` })),
+    h('p', { class: 'outcome-subtitle key-line' }, ...withKeys(t('map.subtitle'))),
+    h('p', { class: 'sr-only', text: `${t('map.boss')}: ${getEnemyInfo(boss.enemyId ?? '').name}.` }),
     route.el,
     h('div', { class: 'map-nodes', style: { '--map-cols': String(Math.max(1, nodes.length)) } }, ...nodes),
   );

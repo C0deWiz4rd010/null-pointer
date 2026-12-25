@@ -19,6 +19,8 @@ export interface RunRecord {
   won: boolean;
   /** Floors fully cleared. */
   floors: number;
+  /** How many floors a run had back then; missing in records from the time of 12 floors. */
+  of?: number;
   cycles: number;
   /** Set to the date string for daily runs. */
   daily?: string;

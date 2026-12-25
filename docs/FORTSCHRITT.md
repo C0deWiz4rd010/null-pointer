@@ -264,9 +264,24 @@ Positions-Bot, 100 Läufe je Modul, vorher gegen nachher:
   Todesklang, und `ROWHAMMER` blinkte zu schnell (Grenze: drei Blitze je Sekunde).
 - Bewusst nicht geändert: Flächenkarten mit Brennen klingen einmal je getroffenem Gegner.
 
+## V – Karte mit Wegen
+
+- Ein Run hat drei Akte mit je fünf Etagen (15 statt 12). Die Karte verzweigt: Von jedem Punkt führen nur manche Wege weiter, die
+  gewählte Strecke schließt andere aus. Neu sind das unbewachte Lager und das unbekannte Signal.
+- Was jeder Akt verspricht, steht als Liste in `ROUTE_RULES` (`src/game/run/route.ts`): zwei Eliten, nie auf demselben Weg und nie
+  erzwungen, auf jedem Weg Rast oder Markt vor dem Boss, mindestens zwei Kämpfe, an jeder Gabelung Verschiedenes. Der Generator
+  zieht, bis alles gilt, die Tests prüfen dieselbe Liste.
+- Eliten und Bosse geben jetzt Relikt **und** Karte. So stand es schon immer auf der Karte, bekommen hat man nur eines davon.
+- Speicherstand Version 2 mit dem gegangenen Weg, `RULES_VERSION` 4. Läufe aus der veröffentlichten Version werden nicht fortgesetzt.
+- Gegner je Akt neu eingestellt (Akt 2: HP ×1,25, Schaden ×1,15; Akt 3: ×1,65 und ×1,5). Positions-Bot, 40 Läufe je Modul:
+  netfilter 68 %, ext4 55 %, nvidia 45 %, wireguard 65 %, bpf 50 %, Mittel 56 % (gemessen nach der Prüfung; bei 40 Läufen
+  schwankt ein einzelnes Modul um rund 8 Punkte). Nach W wird neu gemessen, weil neue Karten dazukommen.
+- Drei Prüfer (Ablauf, Oberfläche, Balance) fanden zusammen zwölf verschiedene Punkte, alle behoben. Der wichtigste: Rund 40 % aller Runs
+  begannen mit genau demselben ersten Akt, weil der Generator dort zu oft aufgab. Jetzt findet er über 500 verschiedene.
+
 ## Offen für den Auftraggeber
 
-- Veröffentlichung: Online ist der Stand nach Q (25.12.2026). S und alles Spätere liegt nur auf `develop`. Eine Versionsnummer wurde nicht vergeben.
+- Veröffentlichung: Online ist der Stand nach Q (25.12.2026). S, V und alles Spätere liegt nur auf `develop`. Eine Versionsnummer wurde nicht vergeben.
 - Spielspaß (Tor 1) können nur Testspieler beurteilen.
 - Bildrate auf einem echten Mittelklasse-Handy.
 - Klang und Musik anhören.

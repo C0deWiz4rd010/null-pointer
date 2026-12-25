@@ -23,6 +23,7 @@ import type { EngineState } from '../src/game/combat/state';
 import { cardById } from '../src/game/cards/cardById';
 import { getEnemyInfo } from '../src/game/combat/enemies';
 import { CACHE_EVENT, GAME_EVENTS } from '../src/game/data/events';
+import { RELIC_LIBRARY } from '../src/game/data/relics';
 import { defaultMeta } from '../src/game/meta/Meta';
 import { DEFAULT_AUDIO } from '../src/audio/audioSettings';
 
@@ -342,6 +343,15 @@ describe('screens', () => {
     expect(rows[1]).toContain('open: ');
   });
 
+  test('recent runs count the floors their version had', () => {
+    const record = { at: 0, moduleId: 'ext4', ascension: 0, seed: 's', cycles: 0 };
+    const history = [{ ...record, won: true, floors: 15, of: 15 }, { ...record, won: true, floors: 12 }];
+    const { el } = buildModuleSelect({ meta: { ...defaultMeta(), history }, savedRun: null, ascension: 0, seedText: '', today: '2026-10-16' }, { pick: noop, continueRun: noop, changeAscension: noop, setSeed: noop, useDailySeed: noop, openSettings: noop });
+    const rows = [...el.querySelectorAll('.records-col:last-child .record-row')].map((r) => r.textContent);
+    expect(rows[0]).toContain('floor 15/15');
+    expect(rows[1]).toContain('floor 12/12');
+  });
+
   test('module select offers continue only with a saved run', () => {
     const c = run();
     const saved = c.serializeRun();
@@ -513,6 +523,18 @@ describe('screens', () => {
     expect(pick).toHaveBeenCalledWith(items[1]);
     screen.keys.s();
     expect(skip).toHaveBeenCalled();
+  });
+
+  test('a relic and a card can both be taken: what is left says so and cannot be rerolled', () => {
+    const c = run();
+    const actions = { pick: vi.fn(), skip: vi.fn(), reroll: vi.fn(), rerollCost: null };
+    const relic = { kind: 'relic', relic: RELIC_LIBRARY[0] } as const;
+    const left = buildDraftScreen({ ...c.snapshot(), cycles: 99 }, [relic], actions);
+    expect(left.el.textContent).toContain('The relic is yours as well.');
+    expect(left.el.querySelector('.draft-reroll')).toBeNull();
+    expect(Object.keys(left.keys).sort()).toEqual(['1', 's']);
+    const both = buildDraftScreen(c.snapshot(), [...c.getDraftItems(), relic], { ...actions, rerollCost: 25 });
+    expect(both.el.textContent).toContain('Take the relic and one of the cards.');
   });
 
   test('game over screen shows the seed, a copy button and a focus target', () => {

@@ -85,6 +85,8 @@ export class NullPointerApp {
 
   // Screen state
   private draftItems: DraftItem[] = [];
+  /** Something of the reward was taken, so the rest can no longer be rerolled. */
+  private draftOpened = false;
   private currentEvent: GameEvent = GAME_EVENTS[0];
   private shopRemoveIndex: number | null = null;
   private restPicking = false;
@@ -339,6 +341,7 @@ export class NullPointerApp {
       seed: this.combat.getSeed(),
       won,
       floors: won ? snap.maxEncounters : Math.max(0, snap.encounterNumber - 1),
+      of: snap.maxEncounters,
       cycles: snap.cycles,
       daily: this.runDaily,
     };
@@ -376,9 +379,11 @@ export class NullPointerApp {
     const node = this.combat.enterNode(index);
     if (!node) return;
     soundSystem.play('enterNode');
-    if (unknown) flashNotice(this.shell, t('map.signal'), t('map.signalWas', { what: t(`map.${node.type}` as I18nKey) }));
+    const source = unknown ? t('map.signalWas', { what: node.enemyId ? '' : t(`map.${node.type}` as I18nKey) }).trim() : '';
+    // A fight has a banner of its own: there the name of the enemy follows.
+    if (source && !node.enemyId) flashNotice(this.shell, t('map.signal'), source);
     if (node.enemyId) {
-      if (this.setState('combat')) this.beginCombat();
+      if (this.setState('combat')) this.beginCombat(source);
     } else if (node.type === 'rest') {
       this.restPicking = false;
       if (this.setState('rest')) this.render();
@@ -402,7 +407,7 @@ export class NullPointerApp {
     this.render();
   }
 
-  private beginCombat(): void {
+  private beginCombat(source = ''): void {
     this.draftItems = [];
     this.undoStack = [];
     this.resetCombatTracking();
@@ -411,7 +416,7 @@ export class NullPointerApp {
     this.renderer.resetFight();
     this.render();
     const snap = this.combat.snapshot();
-    showCombatIntro(this.shell, snap);
+    showCombatIntro(this.shell, snap, source);
     this.announcer.say(t('say.engaged', { enemy: snap.enemies[0]?.name ?? t('hud.enemy'), floor: snap.encounterNumber, total: snap.maxEncounters }));
     if (!this.meta.settings.tutorialDone && snap.encounterNumber === 1 && !this.tutorial.active) {
       setTimeout(() => { if (this.appState === 'combat') this.tutorial.start(); }, 900);
@@ -884,10 +889,15 @@ export class NullPointerApp {
   private pickDraft(item: DraftItem): void {
     if (item.kind === 'card') { this.combat.addCardToDeck(item.card); soundSystem.play('cardPlay'); }
     else { this.combat.addRelic(item.relic); soundSystem.play('relic'); }
-    this.afterNode();
+    // Elites and bosses leave a relic and a card: whoever takes one still gets the other.
+    this.draftItems = this.draftItems.filter((other) => other.kind !== item.kind);
+    this.draftOpened = true;
+    if (this.draftItems.length === 0) this.afterNode();
+    else this.render();
   }
 
   private rerollDraft(): void {
+    if (this.draftOpened) return;
     const items = this.combat.rerollDraft();
     if (!items) { soundSystem.play('uiError'); return; }
     this.draftItems = items;
@@ -1201,6 +1211,7 @@ export class NullPointerApp {
           if (this.setState('victory')) this.finishRun(snap, true);
         } else if (this.setState('draft')) {
           this.draftItems = this.combat.getDraftItems();
+          this.draftOpened = false;
         }
       } else if (snap.combatOutcome === 'defeat' && this.prevOutcome !== 'defeat') {
         soundSystem.play('defeat');
@@ -1325,7 +1336,7 @@ export class NullPointerApp {
           pick: (item) => this.pickDraft(item),
           skip: () => this.afterNode(),
           reroll: () => this.rerollDraft(),
-          rerollCost: this.combat.draftRerollCost(),
+          rerollCost: this.draftOpened ? null : this.combat.draftRerollCost(),
         });
         break;
       case 'map':

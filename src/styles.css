@@ -550,6 +550,7 @@ button.draft-card:hover, button.draft-card:focus-visible { transform: translateY
 .map-node-then { display: flex; align-items: center; gap: 9px; margin-top: 4px; color: var(--muted); font: 600 0.98rem/1 var(--title); }
 .then { --tone: var(--danger); display: grid; color: var(--tone); font-size: 1.3rem; --paper: #2c1d49; }
 
+.map-screen { grid-template-columns: minmax(0, 1fr); }
 .map-nodes { display: flex; flex-wrap: wrap; justify-content: center; gap: 26px; margin-top: 60px; }
 .map-node {
   --tone: var(--danger);
@@ -836,6 +837,12 @@ button[data-gloss], button[data-tip], button [data-gloss] { cursor: pointer; }
   .hand-table { --side: calc(200px + var(--more) * 60px); padding: 0 12px; }
   .end-turn { min-width: 160px; font-size: 1.25rem; }
   .boot .encounter-label { display: none; }
+  .pad { margin-right: 8px; }
+  .pad:not(:last-child)::after { width: 8px; }
+}
+@media (max-width: 1080px) {
+  .track { display: none; }
+  .boot .encounter-label { display: block; }
 }
 
 @media (max-height: 800px) {
@@ -884,7 +891,7 @@ button[data-gloss], button[data-tip], button [data-gloss] { cursor: pointer; }
   .route-pad { border-width: 2px; }
   .route-pad.boss { width: 78px; height: 88px; margin: -58px -39px -30px; }
   .route-boss { width: 78px; height: 88px; }
-  .route-boss-name { bottom: -16px; right: -4px; padding: 1px 6px; font-size: 0.82rem; }
+  .route-boss-name { bottom: -16px; right: 4px; padding: 1px 6px; font-size: 0.82rem; }
   .route-key { top: -9px; right: -9px; min-width: 18px; padding: 0 4px; font-size: 0.72rem; }
   .trace { stroke-width: 4; }
   .map-node-then { font-size: 0.92rem; margin-top: 2px; }
@@ -898,6 +905,7 @@ button[data-gloss], button[data-tip], button [data-gloss] { cursor: pointer; }
   .map-minion-2 { left: auto; right: -8px; }
   .map-minion-3 { left: 38px; width: 54px; height: 60px; bottom: -6px; }
   .map-node-icon { position: absolute; right: 12px; top: 12px; width: 34px; height: 34px; margin: 0; font-size: 1.05rem; }
+  .map-node-title { max-width: calc(100% - 40px); overflow-wrap: anywhere; hyphens: auto; }
   .map-node-sub { min-height: 0; text-align: left; }
   .map-node-reward { text-align: left; padding-top: 6px; }
 
@@ -1128,7 +1136,7 @@ button[data-gloss], button[data-tip], button [data-gloss] { cursor: pointer; }
 }
 
 /* Low windows: the choices lie on their side, so that the map and all of them fit. */
-@media (max-height: 820px) and (min-width: 560px) {
+@media (max-height: 910px) and (min-width: 560px) {
   .map-screen { gap: 12px; }
   .map-screen .key-line { display: none; }
   .map-screen .outcome-title { font-size: 2rem; }

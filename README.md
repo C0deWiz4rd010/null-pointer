@@ -17,11 +17,12 @@
 
 ## Gameplay
 
-You are a rogue kernel module. A run takes you through **3 acts** (12 floors). On every floor you choose a node on
-the route map: a fight, an elite, an event, a rest stop or the Black Market. Every act ends with a boss.
+You are a rogue kernel module. A run takes you through **3 acts** (15 floors). The route map
+branches: from every node only some ways lead on, to a fight, an elite, an event, a rest stop, the Black Market, an
+unguarded store or an unknown signal. The way you take closes others. Every act ends with a boss.
 
 In a fight you play **opcode cards** on a hex board, spending CPU. Enemies announce their next move, and the board
-shows it: red striped hexes will be hit, a dashed line means that enemy follows you. Win, take a card (or a relic), and pick your next node.
+shows it: red striped hexes will be hit, a dashed line means that enemy follows you. Win, take a card (elites and bosses add a relic), and pick your next node.
 
 | System | What it does |
 |--------|--------------|

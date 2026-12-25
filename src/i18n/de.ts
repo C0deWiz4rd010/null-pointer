@@ -116,7 +116,8 @@ export const de: Record<I18nKey, string> = {
   // ── Kartenwahl ─────────────────────────────────────────────────────────────
   'draft.tag': 'Modul bereinigt · Etage {floor} von {total}',
   'draft.title': 'Wähle deine Belohnung',
-  'draft.cardOrRelic': 'Wähle eine Karte oder installiere ein Relikt. ',
+  'draft.cardAndRelic': 'Nimm das Relikt und eine der Karten. ',
+  'draft.relicOnly': 'Das Relikt gehört dir auch noch. ',
   'draft.cardOnly': 'Installiere einen neuen Opcode. ',
   'draft.routeFollows': 'Danach folgt die Routenwahl.',
   'draft.keys': '[1] [2] [3] wählen · [R] neu würfeln · [S] überspringen',

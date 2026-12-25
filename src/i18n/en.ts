@@ -118,7 +118,8 @@ export const en = {
   // ── Draft ──────────────────────────────────────────────────────────────────
   'draft.tag': 'Module purged · floor {floor} of {total}',
   'draft.title': 'Choose your reward',
-  'draft.cardOrRelic': 'Choose a card or install a relic. ',
+  'draft.cardAndRelic': 'Take the relic and one of the cards. ',
+  'draft.relicOnly': 'The relic is yours as well. ',
   'draft.cardOnly': 'Install a new opcode. ',
   'draft.routeFollows': 'Route selection follows.',
   'draft.keys': '[1] [2] [3] pick · [R] reroll · [S] skip',
