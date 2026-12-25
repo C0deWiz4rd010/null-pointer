@@ -119,6 +119,8 @@ export interface CombatState {
   drawPile: DeckCard[];
   discardPile: DeckCard[];
   hand: DeckCard[];
+  /** Services that run until the fight ends, oldest first. */
+  heap: DeckCard[];
   selectedUid: string | null;
   enemySkipTurns: number;
   /** True right after a skipped enemy turn: the next skip attempt fizzles (no permanent lock-out). */
@@ -188,6 +190,7 @@ export function cloneCombat(combat: CombatState): CombatState {
     drawPile: [...combat.drawPile],
     discardPile: [...combat.discardPile],
     hand: [...combat.hand],
+    heap: [...combat.heap],
     pendingTriggers: combat.pendingTriggers.map((t) => ({ ...t })),
     fieldsUsed: [...combat.fieldsUsed],
     plans: { ...combat.plans },

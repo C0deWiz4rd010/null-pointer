@@ -1,5 +1,6 @@
 import type { CardDefinition } from './types';
 import { EXPANSION_CARDS } from './CardLibraryExpansion';
+import { HEAP_CARDS, MODULE_CARDS } from './ModuleCards';
 
 const BASE_CARDS: CardDefinition[] = [
   // ── OPCODES ─────────────────────────────────────────────────────────────────
@@ -96,11 +97,15 @@ const BASE_CARDS: CardDefinition[] = [
     ascii: 'NOP',
     cost: 0,
     rarity: 'common',
-    description: 'No operation. Gain 1 CPU cycle.',
-    tags: ['opcode', 'cpu'],
+    description: 'No operation. Gain 1 CPU and draw 1 card.',
+    tags: ['opcode', 'cpu', 'draw'],
     target: 'none',
     range: { min: 0, max: 0 },
-    effects: [{ type: 'gainCpu', value: 1 }],
+    ephemeral: true,
+    effects: [
+      { type: 'gainCpu', value: 1 },
+      { type: 'draw', value: 1 },
+    ],
   },
   {
     id: 'OP-019',
@@ -123,14 +128,14 @@ const BASE_CARDS: CardDefinition[] = [
     ascii: 'INT 0x80',
     cost: 2,
     rarity: 'uncommon',
-    description: 'Broadcast interrupt. Select a hex; deal 5 damage and Burn 3 to all enemies on it and next to it.',
-    tags: ['opcode', 'aoe', 'damage', 'burn', 'interrupt'],
+    description: 'Broadcast interrupt. Select a hex; deal 5 damage to all enemies on it and next to it and root them for 1 round.',
+    tags: ['opcode', 'aoe', 'damage', 'root', 'interrupt'],
     target: 'aoe',
     range: { min: 0, max: 3 },
     radius: 1,
     effects: [
       { type: 'damage', value: 5 },
-      { type: 'applyStatus', value: 3, status: 'burn', target: 'enemy' },
+      { type: 'applyStatus', value: 1, status: 'root', duration: 1, target: 'enemy' },
     ],
   },
   {
@@ -239,13 +244,15 @@ const BASE_CARDS: CardDefinition[] = [
     id: 'OP-033',
     name: 'CLC',
     ascii: 'CLC',
-    cost: 2,
+    cost: 1,
     rarity: 'common',
-    description: 'Clear Carry: gain 3 armor.',
+    description: 'Clear Carry: gain 6 armor.',
     tags: ['opcode', 'armor'],
     target: 'none',
     range: { min: 0, max: 0 },
-    effects: [{ type: 'armor', value: 3 }],
+    effects: [
+      { type: 'armor', value: 6 },
+    ],
   },
   {
     id: 'OP-034',
@@ -295,10 +302,11 @@ const BASE_CARDS: CardDefinition[] = [
     ascii: 'AND ??, 0xFF',
     cost: 1,
     rarity: 'common',
-    description: 'Bitwise AND: deal 2 damage and drain 2 enemy CPU.',
-    tags: ['opcode', 'damage', 'cpu', 'ranged'],
-    target: 'enemy',
+    description: 'Bit mask: select a hex; all enemies on it and next to it take 2 damage and lose 2 CPU.',
+    tags: ['opcode', 'aoe', 'damage', 'cpu'],
+    target: 'aoe',
     range: { min: 1, max: 3 },
+    radius: 1,
     effects: [
       { type: 'damage', value: 2 },
       { type: 'enemyCpuLoss', value: 2 },
@@ -470,15 +478,15 @@ const BASE_CARDS: CardDefinition[] = [
     id: 'DP-009',
     name: '0x80',
     ascii: '0x80 HIGH',
-    cost: 2,
+    cost: 1,
     rarity: 'uncommon',
-    description: 'High Bit: gain 2 armor. The next damage card deals double damage.',
-    tags: ['packet', 'armor', 'buff'],
-    target: 'none',
-    range: { min: 0, max: 0 },
+    description: 'High Bit: write 0x80 to a hex up to 2 hexes away. Whoever plays cards there pays double for double the effect. Gain 3 armor.',
+    tags: ['packet', 'field', 'armor'],
+    target: 'hex',
+    range: { min: 0, max: 2 },
     effects: [
-      { type: 'armor', value: 2 },
-      { type: 'onNextPlayDamage', value: 2 },
+      { type: 'writeField', value: 1, field: '0x80' },
+      { type: 'armor', value: 3 },
     ],
   },
   {
@@ -518,15 +526,16 @@ const BASE_CARDS: CardDefinition[] = [
     id: 'SC-010',
     name: 'nice()',
     ascii: 'nice(-20)',
-    cost: 2,
+    cost: 1,
     rarity: 'uncommon',
-    description: 'Renice to highest priority: gain 3 CPU cycles and 1 armor.',
-    tags: ['syscall', 'cpu', 'armor', 'utility'],
-    target: 'none',
+    description: 'Lowest priority for everybody else: all enemies lose 2 CPU. Gain 2 armor.',
+    tags: ['syscall', 'cpu', 'armor', 'control'],
+    target: 'aoe',
     range: { min: 0, max: 0 },
+    radius: 4,
     effects: [
-      { type: 'gainCpu', value: 3 },
-      { type: 'armor', value: 1 },
+      { type: 'enemyCpuLoss', value: 2 },
+      { type: 'armor', value: 2 },
     ],
   },
   {
@@ -568,6 +577,7 @@ const BASE_CARDS: CardDefinition[] = [
     tags: ['syscall', 'draw', 'cpu', 'utility'],
     target: 'none',
     range: { min: 0, max: 0 },
+    ephemeral: true,
     effects: [
       { type: 'draw', value: 2 },
       { type: 'gainCpu', value: 2 },
@@ -662,6 +672,7 @@ const BASE_CARDS: CardDefinition[] = [
     tags: ['exploit', 'cpu', 'draw', 'armor', 'utility'],
     target: 'none',
     range: { min: 0, max: 0 },
+    ephemeral: true,
     effects: [
       { type: 'gainCpu', value: 1 },
       { type: 'draw', value: 1 },
@@ -689,13 +700,13 @@ const BASE_CARDS: CardDefinition[] = [
     ascii: 'ptr->fn()',
     cost: 2,
     rarity: 'rare',
-    description: 'Access freed memory: deal 5 damage. If the enemy has any status effect, deal 7 more.',
-    tags: ['exploit', 'damage', 'conditional', 'ranged'],
+    description: 'Use what was already freed: deal 7 damage and take the last card you discarded back into your hand.',
+    tags: ['exploit', 'damage', 'draw', 'ranged'],
     target: 'enemy',
     range: { min: 1, max: 3 },
     effects: [
-      { type: 'damage', value: 5 },
-      { type: 'damage', value: 7, condition: { kind: 'enemyHasStatus' } },
+      { type: 'damage', value: 7 },
+      { type: 'recall', value: 0 },
     ],
   },
   {
@@ -749,14 +760,14 @@ const BASE_CARDS: CardDefinition[] = [
     ascii: 'SIGSEGV',
     cost: 1,
     rarity: 'rare',
-    description: 'Segmentation fault: take 6 damage yourself but deal 9 damage and push enemy 2 hexes.',
-    tags: ['exploit', 'damage', 'push', 'risky'],
-    target: 'enemy',
+    description: 'Segmentation fault: take 6 damage yourself. Select a hex; all enemies on it and next to it take 11 damage.',
+    tags: ['exploit', 'aoe', 'damage', 'risky'],
+    target: 'aoe',
     range: { min: 1, max: 3 },
+    radius: 1,
     effects: [
       { type: 'selfDamage', value: 6 },
-      { type: 'damage', value: 9 },
-      { type: 'push', value: 2 },
+      { type: 'damage', value: 11 },
     ],
   },
   {
@@ -801,14 +812,15 @@ const BASE_CARDS: CardDefinition[] = [
     ascii: 'DRAM[row]++',
     cost: 3,
     rarity: 'rare',
-    description: 'Hammer DRAM rows: select a hex and blast all enemies within 2 hexes of it for 5 damage + Burn 4.',
-    tags: ['exploit', 'aoe', 'damage', 'burn', 'hardware'],
+    description: 'Hammer DRAM rows: select a hex and hit all enemies within 2 hexes of it for 4 damage 3 times.',
+    tags: ['exploit', 'aoe', 'damage', 'multihit', 'hardware'],
     target: 'aoe',
     range: { min: 0, max: 3 },
     radius: 2,
     effects: [
-      { type: 'damage', value: 5 },
-      { type: 'applyStatus', value: 4, status: 'burn', target: 'enemy' },
+      { type: 'damage', value: 4 },
+      { type: 'damage', value: 4 },
+      { type: 'damage', value: 4 },
     ],
   },
 
@@ -846,7 +858,7 @@ const BASE_CARDS: CardDefinition[] = [
 ];
 
 /** The full draftable pool: base set plus the expansion (exhaust cards are appended below). */
-export const CARD_LIBRARY: CardDefinition[] = [...BASE_CARDS, ...EXPANSION_CARDS];
+export const CARD_LIBRARY: CardDefinition[] = [...BASE_CARDS, ...EXPANSION_CARDS, ...MODULE_CARDS, ...HEAP_CARDS];
 
 // ── EXHAUST CARDS ────────────────────────────────────────────────────────────
 

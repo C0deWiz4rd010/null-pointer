@@ -206,7 +206,11 @@ kbd {
   background: linear-gradient(80deg, rgba(31, 18, 52, 0.94), rgba(62, 40, 98, 0.94));
   box-shadow: inset 5px 0 0 var(--mint), 0 6px 16px rgba(8, 2, 16, 0.4);
 }
-.stat-card .chips, .field-note { margin-left: 14px; }
+.stat-card .chips, .field-note, .heap { margin-left: 14px; }
+/* Services in the heap: small paper slips under the player. */
+.heap { display: flex; flex-wrap: wrap; gap: 4px; }
+.heap-slip { display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px 2px; border-radius: 4px; background: var(--paper); color: var(--ink); --paper: #f4e9d2; font: 700 0.82rem/1.3 var(--title); box-shadow: inset 0 0 0 1.5px #1d6b57; }
+.heap-slip .icon { color: #1d6b57; }
 .fighter-name { font: 700 1.5rem/1 var(--title); }
 .fighter-kind { color: var(--silk); font-size: 0.9rem; }
 .hp-line { white-space: nowrap; display: flex; align-items: baseline; gap: 6px; color: var(--mint); font: 600 1.15rem/1 var(--title); }
@@ -377,7 +381,7 @@ kbd {
 .targeting-hint { color: #8b2612; font-weight: 700; }
 .kw { cursor: help; text-decoration: underline dotted 1.5px; text-underline-offset: 2px; font-weight: 600; }
 .card-shortcut { position: absolute; top: -9px; right: 24px; z-index: 1; background: var(--mask-3); color: var(--silk); }
-.exhaust-badge {
+.fate-badge {
   position: absolute;
   left: 7px;
   top: 6px;
@@ -389,6 +393,9 @@ kbd {
   font: 800 0.8rem/1.3 var(--title);
   transform: rotate(-7deg);
 }
+.fate-badge.is-heap { border-color: #1d6b57; color: #1d6b57; }
+.fate-badge.is-ephemeral { border-color: var(--ink-soft); color: var(--ink-soft); }
+.chip.is-module { display: inline-flex; align-items: center; gap: 4px; font-weight: 700; }
 .preview-row { position: absolute; right: 22px; bottom: -9px; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 3px; }
 .preview-chip { padding: 1px 7px; border-radius: 20px; background: var(--ink); color: #fff; font: 700 0.86rem/1.35 var(--title); box-shadow: 0 0 0 2px var(--paper); }
 .preview-chip.dmg { background: var(--spot); }
@@ -866,7 +873,8 @@ button[data-gloss], button[data-tip], button [data-gloss] { cursor: pointer; }
   .draft-grid .draft-card { display: grid; grid-template-columns: 132px minmax(0, 1fr); gap: 8px 12px; width: min(100%, 420px); padding: 10px 12px; text-align: left; justify-items: start; align-content: start; }
   .draft-grid .card-header { grid-column: 1 / -1; }
   .draft-grid .card-window { margin: 0 0 0 -12px; padding: 2px 6px 2px 12px; border-right: 2px solid var(--ink); align-self: start; }
-  .draft-grid .card-tags, .draft-grid .punches { display: none; }
+  .draft-grid .chip:not(.is-module), .draft-grid .punches { display: none; }
+  .draft-grid .card-tags { grid-column: 2; }
   .draft-grid .card-foot { grid-column: 2; }
   .draft-grid .relic-stage { width: 100px; height: 100px; grid-row: span 4; justify-self: center; }
   .shop-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9.4rem), 1fr)); gap: 20px 12px; }
@@ -959,7 +967,9 @@ button[data-gloss], button[data-tip], button [data-gloss] { cursor: pointer; }
   .stat-card { top: calc(54px + var(--more) * 44px); width: calc(46% - 14px); padding: 0; gap: 5px; }
   .stat-card .portrait { position: absolute; left: 2px; top: -4px; width: 58px; height: 64px; margin: 0; }
   .stat-body { padding: 7px 8px 8px 60px; border-radius: 0 10px 10px 0; }
-  .stat-card .chips { margin-left: 6px; gap: 3px; }
+  .stat-card .chips, .heap { margin-left: 6px; gap: 3px; }
+  .heap-slip { padding: 1px 6px; font-size: 0.76rem; }
+  .heap-slip .icon { display: none; }
   .stat-body .fighter-name { font-size: 1rem; overflow: hidden; text-overflow: ellipsis; }
   .fighter-kind { display: none; }
   .hp-line { gap: 4px; font-size: 0.88rem; }
@@ -1058,7 +1068,9 @@ button[data-gloss], button[data-tip], button [data-gloss] { cursor: pointer; }
   .hp-line { gap: 4px; font-size: 0.85rem; }
   .hp-line strong { font-size: 1.35rem; }
   .stat-card .bar { height: 7px; margin-left: -44px; }
-  .stat-card .chips { margin-left: 6px; gap: 3px; }
+  .stat-card .chips, .heap { margin-left: 6px; gap: 3px; }
+  .heap-slip { padding: 1px 6px; font-size: 0.76rem; }
+  .heap-slip .icon { display: none; }
   .status-chip { padding: 1px 6px 1px 4px; font-size: 0.74rem; }
   .overlay-top { top: 50px; right: 6px; width: 186px; gap: 4px; }
   .round-box { font-size: 0.9rem; }

@@ -240,7 +240,7 @@ describe('card face', () => {
     const up = buildCard({ card: cardById('OP-001+') });
     expect(up.classList.contains('is-upgraded')).toBe(true);
     const ex = buildCard({ card: cardById('SC-030') });
-    expect(ex.querySelector('.exhaust-badge')).not.toBeNull();
+    expect(ex.querySelector('.fate-badge.is-exhaust')).not.toBeNull();
   });
 });
 

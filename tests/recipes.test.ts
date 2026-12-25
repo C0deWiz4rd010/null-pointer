@@ -12,7 +12,7 @@ describe('effect recipes', () => {
   test('cards without a target show something on the own figure', () => {
     const silent = CARD_LIBRARY.filter((c) => c.target === 'none' && recipeOf(c).cast === null).map((c) => c.name);
     // Healing cards have their own rising lights.
-    expect(silent.every((name) => cardById(CARD_LIBRARY.find((c) => c.name === name)!.id).effects.some((e) => ['heal', 'regen'].includes(e.type))), silent.join()).toBe(true);
+    expect(silent.every((name) => cardById(CARD_LIBRARY.find((c) => c.name === name)!.id).effects.some((e) => ['heal', 'regen', 'healLoss'].includes(e.type))), silent.join()).toBe(true);
   });
 
   test('at most twelve cards have a picture of their own, and all of them exist', () => {

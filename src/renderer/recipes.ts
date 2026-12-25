@@ -43,15 +43,15 @@ export function recipeOf(card: CardDefinition): Recipe {
   const area = card.target === 'aoe';
   const form: StrikeForm = area ? 'blast'
     : has('push') ? 'shove'
-      : has('pull', 'skipEnemyTurn') || puts('root') ? 'chain'
-        : puts('burn') ? 'ember'
+      : has('pull', 'skipEnemyTurn', 'swap') || puts('root') ? 'chain'
+        : puts('burn') || has('burnNow') ? 'ember'
           : has('damagePerStack', 'stackPop') ? 'plates'
             : has('enemyCpuLoss') ? 'drain'
               : (card.range?.max ?? 0) <= 1 ? 'slash' : 'packet';
-  const cast: CastForm | null = area ? 'blast'
+  const cast: CastForm | null = area || has('fireDrops') ? 'blast'
     : has('onNextPlayDamage') ? 'charge'
-      : has('armor') ? 'guard'
-        : has('gainCpu', 'draw', 'stackPush', 'cleanse') && card.target !== 'enemy' ? 'surge' : null;
+      : has('armor', 'armorPerDrop', 'armorDouble', 'armorPerStack', 'armorByRoll') ? 'guard'
+        : card.service || has('setDrop', 'gainCpu', 'draw', 'stackPush', 'cleanse') && card.target !== 'enemy' ? 'surge' : null;
   const signature = (SIGNATURES as Partial<Record<string, Signature>>)[card.id.replace(UPGRADE_SUFFIX, '')] ?? null;
   return { form, cast, radius: area ? card.radius ?? 1 : 0, signature };
 }

@@ -274,6 +274,7 @@ export const EXPANSION_CARDS: CardDefinition[] = [
     tags: ['exploit', 'draw', 'cheap', 'engine'],
     target: 'none',
     range: { min: 0, max: 0 },
+    ephemeral: true,
     effects: [{ type: 'draw', value: 1 }],
   },
   {
@@ -391,13 +392,13 @@ export const EXPANSION_CARDS: CardDefinition[] = [
     ascii: 'AAAA…AAAA',
     cost: 2,
     rarity: 'uncommon',
-    description: 'Smash the stack: deal 12 damage and push the target 1 hex.',
-    tags: ['exploit', 'damage', 'push', 'adjacent'],
+    description: 'Smash the stack: deal 10 damage. With at least 5 armor, deal 7 more.',
+    tags: ['exploit', 'damage', 'armor', 'adjacent'],
     target: 'enemy',
     range: { min: 1, max: 1 },
     effects: [
-      { type: 'damage', value: 12 },
-      { type: 'push', value: 1 },
+      { type: 'damage', value: 10 },
+      { type: 'damage', value: 7, condition: { kind: 'armorAtLeast', value: 5 } },
     ],
   },
   {
@@ -528,8 +529,9 @@ export const EXPANSION_CARDS: CardDefinition[] = [
     tags: ['exploit', 'field', 'draw'],
     target: 'hex',
     range: { min: 0, max: 3 },
+    ephemeral: true,
     effects: [
-      { type: 'freeCell', value: 1 },
+      { type: 'freeCell', value: 0 },
       { type: 'draw', value: 1 },
     ],
   },

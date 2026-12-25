@@ -24,13 +24,17 @@ describe('card upgrades', () => {
   });
 
   test('utility cards without scaling numbers get cheaper instead', () => {
-    const ret = cardById('OP-044'); // RET: draw 2, cost 1
-    const up = upgradeCard(ret);
-    expect(up.cost).toBe(ret.cost - 1);
+    const poke = cardById('EX-046');
+    expect(upgradeCard(poke).cost).toBe(poke.cost - 1);
+  });
+
+  test('cards that only draw draw one more at the same cost', () => {
+    const up = upgradeCard(cardById('OP-044')); // RET: draw 2, cost 1
+    expect(up).toMatchObject({ cost: 1, effects: [{ type: 'draw', value: 3 }] });
   });
 
   test('free utility cards and exhaust cards cannot be upgraded', () => {
-    expect(canUpgrade(cardById('OP-018'))).toBe(false); // NOP, cost 0
+    for (const c of CARD_LIBRARY.filter((x) => x.cost === 0 && !x.effects.some((e) => ['damage', 'armor', 'heal', 'draw', 'regen', 'enemyCpuLoss'].includes(e.type)))) expect(canUpgrade(c), c.id).toBe(false);
     expect(CARD_LIBRARY.filter((c) => c.exhaust).every((c) => !canUpgrade(c))).toBe(true);
   });
 

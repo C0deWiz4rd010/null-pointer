@@ -8,7 +8,20 @@ const SCALING_EFFECTS: ReadonlySet<CardEffectType> = new Set<CardEffectType>([
   'regen',
   'damagePerStack',
   'enemyCpuLoss',
+  'armorPerDrop',
+  'fireDrops',
+  'healLoss',
+  'armorPerStack',
+  'armorByRoll',
 ]);
+
+/** `kworker` counts cards and `oom_killer` hands out one of each: they get cheaper instead. */
+const SCALING_SERVICES: ReadonlySet<string> = new Set(['swapd', 'atd', 'inotify', 'cpuidle']);
+
+/** The effects of a card and, for the text, the number of its service. */
+export function numbersOf(card: CardDefinition): readonly CardEffect[] {
+  return card.service ? [...card.effects, { type: 'damage', value: card.service.value }] : card.effects;
+}
 
 export const UPGRADE_SUFFIX = '+';
 
@@ -19,7 +32,7 @@ function upgradedValue(value: number): number {
 /** True when the card has numbers to boost, or a cost that can drop. Already-upgraded cards cannot be upgraded again. */
 export function canUpgrade(card: CardDefinition): boolean {
   if (card.id.endsWith(UPGRADE_SUFFIX) || card.exhaust) return false;
-  return card.effects.some((e) => SCALING_EFFECTS.has(e.type)) || card.cost > 0;
+  return card.effects.some((e) => SCALING_EFFECTS.has(e.type) || e.type === 'draw') || card.cost > 0;
 }
 
 interface NumberInText {
@@ -83,8 +96,8 @@ export function upgradeDescription(
 const cache = new Map<string, CardDefinition>();
 
 /**
- * Builds the upgraded ("+") version of a card: numbers +25% (min +1) on scaling effects, or -1 CPU
- * for cards without scaling numbers. The result is memoized so identity is stable per id.
+ * Builds the upgraded ("+") version of a card: numbers +25% (min +1) on scaling effects, one more card for
+ * those that only draw, or -1 CPU for the rest. The result is memoized so identity is stable per id.
  */
 export function upgradeCard(card: CardDefinition): CardDefinition {
   if (!canUpgrade(card)) return card;
@@ -99,11 +112,24 @@ export function upgradeCard(card: CardDefinition): CardDefinition {
     return { ...effect, value: upgradedValue(effect.value) };
   });
 
+  let { service } = card;
+  if (service && SCALING_SERVICES.has(service.kind)) {
+    changed = true;
+    service = { ...service, value: upgradedValue(service.value) };
+  }
+  // Whoever only draws draws more. If it got cheaper instead, two of them would draw the deck for nothing.
+  const draws = changed ? -1 : effects.findIndex((e) => e.type === 'draw');
+  if (draws >= 0) {
+    changed = true;
+    effects[draws] = { ...effects[draws], value: effects[draws].value + 1 };
+  }
+
   const cost = changed ? card.cost : Math.max(0, card.cost - 1);
-  const description = upgradeDescription(card.description, card.effects, effects, cost);
+  const description = upgradeDescription(card.description, numbersOf(card), numbersOf({ ...card, effects, service }), cost);
 
   const upgraded: CardDefinition = {
     ...card,
+    ...(service && { service }),
     id,
     name: `${card.name}+`,
     cost,
