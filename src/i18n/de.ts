@@ -215,7 +215,6 @@ export const de: Record<I18nKey, string> = {
   'hud.hp': 'HP {hp}/{max}',
   'hud.cpu': 'CPU {cpu}/{max}',
   'hud.cpuDrain': '−{n} schwächt',
-  'hud.cpuWeak': 'geschwächt',
   'hud.armor': 'Rüstung',
   'hud.stack': 'Stapel',
   'hud.phase2': 'Phase 2',

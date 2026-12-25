@@ -85,8 +85,7 @@ function roleChips(enemy: Fighter, guarded: number, forks: boolean): HTMLElement
 /** CPU of an enemy and how much of it has to go before its action gets weak. */
 function cpuText(enemy: Fighter, intent: CombatSnapshot['intents'][number] | undefined): string {
   const n = intent ? drainNeeded(intent, enemy) : 0;
-  const what = intent?.starved ? t('hud.cpuWeak') : n > 0 ? t('hud.cpuDrain', { n }) : '';
-  return t('hud.cpu', { cpu: enemy.cpu, max: enemy.cpuMax }) + (what && ` · ${what}`);
+  return t('hud.cpu', { cpu: enemy.cpu, max: enemy.cpuMax }) + (n > 0 ? ` · ${t('hud.cpuDrain', { n })}` : '');
 }
 
 /** Everything that is attached to a fighter: armor, stack, statuses, and the CPU of an enemy if it matters. */

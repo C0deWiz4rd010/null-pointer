@@ -217,7 +217,6 @@ export const en = {
   'hud.hp': 'HP {hp}/{max}',
   'hud.cpu': 'CPU {cpu}/{max}',
   'hud.cpuDrain': '−{n} weakens',
-  'hud.cpuWeak': 'weakened',
   'hud.armor': 'Armor',
   'hud.stack': 'Stack',
   'hud.phase2': 'Phase 2',
