@@ -1,0 +1,2 @@
+import { drawAct } from '../src/game/run/route.ts'; import { RNG } from '../src/core/RNG.ts';
+const n=400; for (const act of [0,1]) { const c={}; let tries=0; for (let i=0;i<n;i++){ const r=new RNG('x'+i+act); const s=drawAct(r,act); s.types.forEach((f,k)=>f.forEach(t=>{c[k+t]=(c[k+t]??0)+1/n;})); if(i<3) console.log(s.types.map((f,k)=>f.map((t,j)=>t+'>'+(s.ways[k]?.[j]??''))).map(x=>x.join(' ')).join(' | ')); } console.log(act, Object.entries(c).sort().map(([k,v])=>k+' '+v.toFixed(2)).join(', ')); }

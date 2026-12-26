@@ -1,0 +1,2 @@
+import { chromium } from '@playwright/test'; import { readFileSync } from 'node:fs';
+const b=await chromium.launch({ channel: 'chrome', args: ['--disable-gpu'] });const p=await b.newPage({viewport:{width:1200,height:470}});const u=(n)=>'data:image/webp;base64,'+readFileSync('src/assets/art/'+n+'.webp').toString('base64');await p.setContent('<body style="margin:0;background:#271a40;display:flex">'+process.argv.slice(3).map((n)=>`<img width=300 src="${u(n)}">`).join('')+'</body>');await p.waitForTimeout(300);await p.screenshot({path:process.argv[2]});await b.close();

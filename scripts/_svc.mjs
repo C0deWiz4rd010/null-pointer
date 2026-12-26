@@ -1,0 +1,8 @@
+// node vite-node scripts/_svc.mjs <runs per module> <card…>: win rate of the position bot with one more card in the starting deck ("-" = none)
+import { execFile } from 'node:child_process';
+import { simulateRun } from '../src/game/sim/simulate.ts'; import { CombatSystem } from '../src/game/combat/CombatSystem.ts'; import { cardById } from '../src/game/cards/cardById.ts';
+const a = process.argv.slice(2);
+if (a[0] === 'job') { const [, m, id, from, to] = a; let w = 0; for (let i = +from; i < +to; i += 1) { const c = new CombatSystem(); const sel = c.selectModule.bind(c); c.selectModule = (x) => { sel(x); for (const k of id === '-' ? [] : id.split('*')) c.addCardToDeck(cardById(k)); }; if (simulateRun(m, `svc-${m}-${i}`, undefined, c, 'position').won) w += 1; } console.log(w); }
+else { const n = +a[0]; const M = ['netfilter', 'ext4', 'nvidia', 'wireguard', 'bpf']; const jobs = []; const res = {}; for (const id of a.slice(1)) for (const m of M) for (let i = 0; i < n; i += 10) jobs.push([m, id, i, Math.min(n, i + 10)]);
+  await Promise.all(Array.from({ length: 24 }, async () => { for (let j = jobs.shift(); j; j = jobs.shift()) { const w = await new Promise((ok, no) => execFile(process.execPath, ['node_modules/vite-node/vite-node.mjs', 'scripts/_svc.mjs', 'job', ...j.map(String)], (e, o) => (e ? no(e) : ok(+o)))); ((res[j[1]] ??= {})[j[0]] ??= 0); res[j[1]][j[0]] += w; } }));
+  for (const id of a.slice(1)) console.log(id.padEnd(12), `${Math.round(M.reduce((s, m) => s + res[id][m], 0) / M.length / n * 100)}%`, M.map((m) => `${m} ${Math.round(res[id][m] / n * 100)}`).join(' ')); }
